@@ -1979,8 +1979,14 @@ public class FirstPersonController : MonoBehaviour
                 return;
             }
 
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+            Vector3 positionAfterInstantiate = predictedProjectile.transform.position;
+#endif
             predictedProjectile.transform.parent =
                 GhostBridgeBootstrap.Instance.ClientGameObjectHierarchy.transform;
+            // The instance can have moved before the Addressables continuation resumes.
+            // Start prediction from the launch pose captured for this shot.
+            predictedProjectile.transform.SetPositionAndRotation(spawnPosition, spawnRotation);
 
             var projectile = predictedProjectile.GetComponent<Projectile>();
             projectile.SetWeaponId(weaponId);
@@ -1995,6 +2001,16 @@ public class FirstPersonController : MonoBehaviour
                 trajectoryInitialVelocity, trajectoryAcceleration,
                 gravityWellPullStrength);
 
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+            if (pelletIndex == 0 && weaponId == WeaponManager.ScatterWeaponId)
+            {
+                Debug.Log($"[ScatterPellet] clientSpawn tick={spawnTick} frame={Time.frameCount} " +
+                    $"spawnArgument={spawnPosition:F4} afterInstantiate={positionAfterInstantiate:F4} " +
+                    $"afterSetup={predictedProjectile.transform.position:F4}");
+                projectile.BeginScatterTrace(spawnTick, gravityWellPullStrength,
+                    trajectoryInitialVelocity, trajectoryAcceleration);
+            }
+#endif
             var projectileInfo = new Projectile.PredictedProjectileInfo
             {
                 Instance = predictedProjectile,

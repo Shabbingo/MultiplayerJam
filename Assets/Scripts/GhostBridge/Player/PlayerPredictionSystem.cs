@@ -362,6 +362,9 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                 shotOriginPosition = playerGhost.ApplyShotOriginClearance(
                                     shotOriginPosition,
                                     abilityWeaponId);
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                                float3 predictionComputedOrigin = shotOriginPosition;
+#endif
                                 if (input.HasProjectileLaunchRequest != 0 &&
                                     math.all(math.isfinite(
                                         input.ProjectileLaunchPosition)) &&
@@ -405,6 +408,17 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                         ? weaponData.GuidedTargetRange
                                         : 1000f;
 
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                                    bool traceScatter = sourceWeaponId == WeaponManager.ScatterWeaponId ||
+                                        runtimeProfile.FireMode == Unity.MP_FPS.Cards.WeaponFireMode.Scatter;
+                                    long pelletLoopStart = traceScatter
+                                        ? System.Diagnostics.Stopwatch.GetTimestamp()
+                                        : 0L;
+                                    int aimHits = 0;
+                                    int activePredictedBefore = traceScatter
+                                        ? Projectile.PredictedProjectiles.Count
+                                        : 0;
+#endif
                                     for (int pelletIndex = 0; pelletIndex < pelletCount; pelletIndex++)
                                     {
                                         Vector3 pelletDirection = ProjectileShotBuilder
@@ -416,6 +430,10 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                                 s_ProjectileTargetLayerMask))
                                         {
                                             targetPoint = aimHit.point;
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                                            if (traceScatter)
+                                                aimHits++;
+#endif
                                         }
                                         else
                                         {
@@ -468,6 +486,21 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                             !runtimeProfile.TracksPlayers,
                                             shotOutput.GravityWellPullStrength);
                                     }
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                                    if (traceScatter)
+                                    {
+                                        double dispatchMs = (System.Diagnostics.Stopwatch.GetTimestamp() -
+                                            pelletLoopStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                                        Debug.Log($"[ScatterShot] tick={shotTick} frame={UnityEngine.Time.frameCount} " +
+                                            $"client={localNetworkId} weapon={sourceWeaponId} pellets={pelletCount} " +
+                                            $"gravityPull={shotOutput.GravityWellPullStrength:F2} " +
+                                            $"aimHits={aimHits} predictedBefore={activePredictedBefore} " +
+                                            $"hasLaunchRequest={input.HasProjectileLaunchRequest != 0} " +
+                                            $"requestOrigin={input.ProjectileLaunchPosition} " +
+                                            $"computedOrigin={predictionComputedOrigin} selectedOrigin={shotOriginPosition} " +
+                                            $"pelletDispatchMs={dispatchMs:F3}");
+                                    }
+#endif
                                 }
                             }
 

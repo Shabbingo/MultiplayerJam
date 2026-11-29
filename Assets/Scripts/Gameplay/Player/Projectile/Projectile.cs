@@ -109,6 +109,58 @@ namespace Unity.MP_FPS
             }
         }
 
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+        private uint _scatterTraceTick;
+        private bool _scatterTraceHandoffPending;
+        private int _scatterTraceFramesRemaining;
+        private Vector3 _scatterTracePreviousPosition;
+        private float _scatterTracePreviousAge;
+
+        internal void BeginScatterTrace(uint shotTick, float gravityPull,
+            float3 initialVelocity, float3 acceleration)
+        {
+            _scatterTraceTick = shotTick;
+            _scatterTraceHandoffPending = true;
+            _scatterTraceFramesRemaining = 12;
+            _scatterTracePreviousPosition = transform.position;
+            _scatterTracePreviousAge = _localTime;
+            Debug.Log($"[ScatterPellet] launch tick={shotTick} frame={Time.frameCount} " +
+                $"startTick={shotTick} trajectory={_trajectoryInitialized} " +
+                $"gravityPull={gravityPull:F2} origin={transform.position:F3} " +
+                $"velocity={initialVelocity} acceleration={acceleration}");
+        }
+
+        private void LateUpdate()
+        {
+            if (_scatterTraceFramesRemaining <= 0)
+                return;
+
+            _scatterTraceFramesRemaining--;
+            Vector3 position = transform.position;
+            bool linked = GhostGameObject != null && GhostGameObject.IsGhostLinked();
+            Debug.Log($"[ScatterPellet] tick={_scatterTraceTick} frame={Time.frameCount} " +
+                $"linked={linked} trajectory={_trajectoryInitialized} frameMs={Time.unscaledDeltaTime * 1000f:F2} " +
+                $"age={_localTime:F5} ageDelta={_localTime - _scatterTracePreviousAge:F5} " +
+                $"position={position:F3} movement={(position - _scatterTracePreviousPosition):F3}");
+            _scatterTracePreviousPosition = position;
+            _scatterTracePreviousAge = _localTime;
+        }
+
+        internal void TraceScatterHandoff(Vector3 before, in ProjectileData serverData)
+        {
+            if (!_scatterTraceHandoffPending)
+                return;
+
+            _scatterTraceHandoffPending = false;
+            Debug.Log($"[ScatterPellet] handoff tick={_scatterTraceTick} serverSpawnTick={serverData.SpawnTick} " +
+                $"frame={Time.frameCount} before={before:F3} after={transform.position:F3} " +
+                $"snapshot={serverData.Position:F3} snapshotAge={serverData.Age:F5} " +
+                $"serverTrajectory={serverData.UsesTrajectory != 0} serverStartTick={serverData.TrajectoryStartTick} " +
+                $"serverOrigin={serverData.TrajectoryOrigin} serverVelocity={serverData.TrajectoryInitialVelocity} " +
+                $"serverAcceleration={serverData.TrajectoryAcceleration}");
+        }
+#endif
+
         public void SetWeaponId(uint weaponId)
         {
             _weaponId = weaponId;
@@ -243,7 +295,14 @@ namespace Unity.MP_FPS
                 projectileData.WallDamageRetention);
             _runtimeAcceleration = projectileData.TrajectoryAcceleration;
             transform.localScale = Vector3.one * _runtimeProjectileScale;
+            bool correctPredictedLaunch = GhostGameObject.Role == MultiplayerRole.ClientOwned &&
+                _trajectoryInitialized && projectileData.UsesTrajectory != 0 &&
+                (_predictedTrajectoryStartTick != projectileData.TrajectoryStartTick ||
+                 math.distancesq(_trajectory.Origin, projectileData.TrajectoryOrigin) > 0.000001f ||
+                 math.distancesq(_trajectory.InitialVelocity, projectileData.TrajectoryInitialVelocity) > 0.000001f);
             ApplyTrajectoryState(projectileData);
+            if (correctPredictedLaunch)
+                _pendingTrajectoryVisualCorrection = true;
             ApplyServerMotionState(projectileData);
         }
 

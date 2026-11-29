@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Gameplay.Leaderboard;
 using Unity.Entities;
@@ -23,6 +24,10 @@ namespace Unity.MP_FPS
         private InputAction m_ToggleAction;
         private float m_RefreshTimer;
         private string m_LastFilter = string.Empty;
+        private string m_BuiltFilter;
+        private CardModifierCatalog m_BuiltCatalog;
+        private readonly List<(CardModifierDefinition Card, ModifierTarget Target,
+            Button Remove, Label Stack)> m_StackControls = new();
         private bool m_Disposed;
 
         public CardTestingPanelController(VisualElement hudRoot)
@@ -180,12 +185,28 @@ namespace Unity.MP_FPS
             {
                 m_Status.text = "Waiting for local player card state...";
                 m_List.Clear();
+                m_StackControls.Clear();
+                m_BuiltCatalog = null;
                 return;
             }
 
             m_Status.text =
                 "Use − and + to remove or add one stack. Server confirmation updates the counts.";
+            if (m_BuiltCatalog == catalog && m_BuiltFilter == m_LastFilter)
+            {
+                foreach (var control in m_StackControls)
+                {
+                    int count = modifiers.GetStacks(control.Card.Kind, control.Target);
+                    control.Stack.text = count.ToString();
+                    control.Remove.SetEnabled(count > 0);
+                }
+                return;
+            }
+
+            m_BuiltCatalog = catalog;
+            m_BuiltFilter = m_LastFilter;
             m_List.Clear();
+            m_StackControls.Clear();
             var cards = catalog.Cards.Where(card => card != null &&
                 MatchesFilter(card, m_LastFilter))
                 .OrderBy(card => card.Category)
@@ -249,7 +270,7 @@ namespace Unity.MP_FPS
             return row;
         }
 
-        private static void AddTargetControls(VisualElement parent,
+        private void AddTargetControls(VisualElement parent,
             CardModifierDefinition card, ModifierTarget target, string label,
             in PlayerModifierStacks modifiers)
         {
@@ -274,6 +295,7 @@ namespace Unity.MP_FPS
                 modifiers.GetStacks(card.Kind, target).ToString());
             stack.AddToClassList("card-test-stack");
             group.Add(stack);
+            m_StackControls.Add((card, target, remove, stack));
 
             var add = new Button(() => RequestChange(card, target, 1))
                 { text = "+" };

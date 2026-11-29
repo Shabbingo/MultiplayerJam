@@ -197,6 +197,16 @@ public partial class ClientInputReaderSystem : SystemBase
                                 launchProfile.ProjectileSpeed;
                             playerInput.ProjectileDownwardAcceleration =
                                 launchProfile.ProjectileDownwardAcceleration;
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                            if (launchProfile.FireMode == WeaponFireMode.Scatter ||
+                                WeaponManager.Instance.GetWeaponId(launchProfile.SourceProfile,
+                                    WeaponManager.PrimaryWeaponId) == WeaponManager.ScatterWeaponId)
+                            {
+                                Debug.Log($"[ScatterPellet] inputCapture frame={UnityEngine.Time.frameCount} " +
+                                    $"camera={(float3)playerGhost.CameraTarget.position} " +
+                                    $"requestOrigin={launchPosition} requestAim={launchDirection}");
+                            }
+#endif
                         }
                     }
                 }

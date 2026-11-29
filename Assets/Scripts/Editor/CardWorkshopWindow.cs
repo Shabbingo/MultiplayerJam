@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Unity.MP_FPS.Cards.EditorTools
 {
@@ -32,6 +34,9 @@ namespace Unity.MP_FPS.Cards.EditorTools
         private int m_RarityFilter;
         private bool m_UtilityOnly;
         private bool m_ShowAllTuning;
+        private Scene m_PreviewScene;
+        private WeaponManager m_PreviewWeaponManager;
+        private int m_PreviewHand;
         private GUIStyle m_TitleStyle;
         private GUIStyle m_CardNameStyle;
         private GUIStyle m_MutedStyle;
@@ -58,6 +63,8 @@ namespace Unity.MP_FPS.Cards.EditorTools
         private void OnDisable()
         {
             EditorApplication.projectChanged -= HandleProjectChanged;
+            if (m_PreviewScene.IsValid())
+                EditorSceneManager.ClosePreviewScene(m_PreviewScene);
         }
 
         private void HandleProjectChanged()
@@ -272,16 +279,17 @@ namespace Unity.MP_FPS.Cards.EditorTools
                 "m_Category");
 
             EditorGUILayout.Space(4f);
-            GUILayout.Label("Effect", EditorStyles.boldLabel);
+            GUILayout.Label("Gameplay Effect", EditorStyles.boldLabel);
             DrawProperty("m_Kind", "Modifier Kind");
             DrawProperty("m_AllowedTargets", "Allowed Targets");
+            DrawEffectSummary(m_SelectedCard.Kind);
             DrawProperty("m_ValuePerStack", GetValueLabel(
                 m_SelectedCard.Kind));
             DrawRelevantTuning(m_SelectedCard.Kind);
 
             EditorGUILayout.Space(4f);
             m_ShowAllTuning = EditorGUILayout.Foldout(m_ShowAllTuning,
-                "All advanced tuning fields", true);
+                "Raw serialized tuning (includes unused fields)", true);
             if (m_ShowAllTuning)
             {
                 using (new EditorGUI.IndentLevelScope())
@@ -291,6 +299,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
             }
 
             bool changed = m_SelectedSerializedObject.ApplyModifiedProperties();
+            DrawWeaponPreview();
             EditorGUILayout.EndScrollView();
 
             if (changed)
@@ -301,6 +310,78 @@ namespace Unity.MP_FPS.Cards.EditorTools
             }
 
             DrawSelectedCardIssues();
+        }
+
+        private static void DrawEffectSummary(CardModifierKind kind)
+        {
+            string summary = kind switch
+            {
+                CardModifierKind.ScatterWeapon => "When the selected hand fires, it uses the Scatter weapon profile. Tune the pellet count, spread, and magazine size below.",
+                CardModifierKind.GravityWell => "Projectiles from the selected hand pull nearby players. Each stack increases pull strength.",
+                CardModifierKind.RapidFire => "When the selected hand fires, this effect changes the interval between shots, damage, and magazine size. An interval multiplier below 1 makes it fire faster.",
+                _ => null
+            };
+            if (summary != null)
+                EditorGUILayout.HelpBox(summary, MessageType.Info);
+        }
+
+        private void DrawWeaponPreview()
+        {
+            var kind = m_SelectedCard.Kind;
+            if (kind is not (CardModifierKind.ScatterWeapon or
+                CardModifierKind.GravityWell or CardModifierKind.RapidFire))
+                return;
+
+            EditorGUILayout.Space(8f);
+            GUILayout.Label("Weapon preview", EditorStyles.boldLabel);
+            if (m_PreviewWeaponManager == null && !m_PreviewScene.IsValid())
+            {
+                m_PreviewScene = EditorSceneManager.OpenPreviewScene("Assets/Scenes/Persistents.unity");
+                m_PreviewWeaponManager = m_PreviewScene.GetRootGameObjects()
+                    .Select(root => root.GetComponentInChildren<WeaponManager>(true))
+                    .FirstOrDefault(manager => manager != null);
+            }
+
+            if (m_PreviewWeaponManager == null || m_PreviewWeaponManager.WeaponRegistry == null ||
+                m_PreviewWeaponManager.CardModifierCatalog == null ||
+                m_PreviewWeaponManager.CardModifierCatalog.FindByKind(kind) != m_SelectedCard)
+            {
+                EditorGUILayout.HelpBox("Preview requires this card to supply its modifier tuning in the game's catalog.", MessageType.Info);
+                return;
+            }
+
+            bool left = m_SelectedCard.Allows(ModifierTarget.LeftHand);
+            bool right = m_SelectedCard.Allows(ModifierTarget.RightHand);
+            if (!left && !right)
+                return;
+            if (left && right)
+                m_PreviewHand = EditorGUILayout.Popup("Hand", m_PreviewHand, new[] { "Left", "Right" });
+            bool useRight = right && (!left || m_PreviewHand == 1);
+            uint weaponId = useRight ? WeaponManager.SecondaryWeaponId : WeaponManager.PrimaryWeaponId;
+            ModifierTarget target = useRight ? ModifierTarget.RightHand : ModifierTarget.LeftHand;
+            var stacks = default(PlayerModifierStacks);
+            var baseline = m_PreviewWeaponManager.ResolveRuntimeProfile(weaponId, in stacks);
+            stacks.TryIncrement(kind, target);
+            var one = m_PreviewWeaponManager.ResolveRuntimeProfile(weaponId, in stacks);
+            stacks.TryIncrement(kind, target);
+            var two = m_PreviewWeaponManager.ResolveRuntimeProfile(weaponId, in stacks);
+
+            EditorGUILayout.LabelField("Stat", "Base   →   1 stack   →   2 stacks");
+            if (kind == CardModifierKind.ScatterWeapon)
+            {
+                DrawPreviewStat("Pellets per shot", baseline.PelletCount, one.PelletCount, two.PelletCount);
+                DrawPreviewStat("Spread half-angle (°)", baseline.ScatterHalfAngleDegrees, one.ScatterHalfAngleDegrees, two.ScatterHalfAngleDegrees);
+            }
+            if (kind == CardModifierKind.GravityWell)
+                DrawPreviewStat("Pull strength", baseline.GravityWellPullStrength, one.GravityWellPullStrength, two.GravityWellPullStrength);
+            DrawPreviewStat("Magazine (rounds)", baseline.MagazineSize, one.MagazineSize, two.MagazineSize);
+            DrawPreviewStat("Shot interval (s)", baseline.FireInterval, one.FireInterval, two.FireInterval);
+            DrawPreviewStat("Resolved damage", baseline.Damage, one.Damage, two.Damage);
+        }
+
+        private static void DrawPreviewStat(string label, float baseline, float one, float two)
+        {
+            EditorGUILayout.LabelField(label, $"{baseline:0.###}   →   {one:0.###}   →   {two:0.###}");
         }
 
         private void DrawRelevantTuning(CardModifierKind kind)
@@ -776,6 +857,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
                 CardModifierKind.DamagePercent => "Damage Percent / Stack",
                 CardModifierKind.MagazineCapacity => "Rounds / Stack",
                 CardModifierKind.ScatterWeapon => "Projectile Count / Stack",
+                CardModifierKind.GravityWell => "Pull Strength / Stack",
                 _ => "Primary Value / Stack"
             };
         }

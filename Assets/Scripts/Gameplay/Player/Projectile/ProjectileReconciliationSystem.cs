@@ -109,7 +109,18 @@ namespace Unity.MP_FPS
                     }
 
                     // Call LinkGhost now that the component exists
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                    Vector3 beforeLink = link.LinkedInstance.transform.position;
+#endif
                     link.LinkedInstance.LinkGhost(World, entity, MultiplayerRole.ClientOwned);
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                    var serverData = EntityManager.GetComponentData<Projectile.ProjectileData>(entity);
+                    if (serverData.PelletIndex == 0 && serverData.WeaponID == WeaponManager.ScatterWeaponId &&
+                        link.LinkedInstance.TryGetComponent(out Projectile projectile))
+                    {
+                        projectile.TraceScatterHandoff(beforeLink, in serverData);
+                    }
+#endif
                 }
                 else
                 {

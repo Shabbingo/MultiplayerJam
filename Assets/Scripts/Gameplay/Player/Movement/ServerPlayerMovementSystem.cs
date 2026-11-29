@@ -728,6 +728,10 @@ namespace Unity.MP_FPS
                             float downwardAcceleration =
                                 runtimeProfile.ProjectileDownwardAcceleration;
                             bool acceptedClientLaunchMotion = false;
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                            float3 serverComputedOrigin = shotOriginPosition;
+                            bool acceptedClientLaunchPose = false;
+#endif
                             // Accept the exact predicting-client launch pose when it
                             // is plausible for this authoritative player state. Card
                             // stats, pellet count, damage and acceleration remain
@@ -758,6 +762,9 @@ namespace Unity.MP_FPS
                                         k_MinClientLaunchDirectionDot;
                                     if (positionIsPlausible && directionIsPlausible)
                                     {
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                                        acceptedClientLaunchPose = true;
+#endif
                                         shotOriginPosition = requestedPosition;
                                         aimDirection = requestedDirection;
                                         float requestedSpeed = commandInput.PlayerInput
@@ -920,6 +927,32 @@ namespace Unity.MP_FPS
                                         Quaternion spawnRotation = Quaternion.LookRotation(
                                             shotSpec.Direction);
 
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                                        if (pelletIndex == 0 && sourceWeaponId == WeaponManager.ScatterWeaponId)
+                                        {
+                                            var request = commandInput.PlayerInput;
+                                            uint firstShootTick = 0;
+                                            for (int index = 0; index < predictedClient.InputCount; index++)
+                                            {
+                                                var bufferedCommand = commands[predictedClient.BeginInputIndex + index];
+                                                if (bufferedCommand.PlayerInput.Shoot)
+                                                {
+                                                    firstShootTick = bufferedCommand.Tick.TickIndexForValidTick;
+                                                    break;
+                                                }
+                                            }
+                                            Debug.Log($"[ScatterPellet] serverLaunch tick={shotTick} owner={shooterNetworkId} " +
+                                                $"startTick={commandInput.Tick.TickIndexForValidTick} gravityPull={shotOutput.GravityWellPullStrength:F2} " +
+                                                $"hasRequest={request.HasProjectileLaunchRequest != 0} poseAccepted={acceptedClientLaunchPose} " +
+                                                $"motionAccepted={acceptedClientLaunchMotion} requestedOrigin={request.ProjectileLaunchPosition} " +
+                                                $"computedOrigin={serverComputedOrigin} origin={shotOriginPosition} " +
+                                                $"velocity={shotSpec.InitialVelocity} acceleration={shotSpec.Acceleration}");
+                                            Debug.Log($"[ScatterPellet] serverCommand tick={shotTick} owner={shooterNetworkId} " +
+                                                $"simulationTick={serverTick} batchCount={predictedClient.InputCount} " +
+                                                $"firstCommandTick={commands[predictedClient.BeginInputIndex].Tick.TickIndexForValidTick} " +
+                                                $"firstShootTick={firstShootTick}");
+                                        }
+#endif
                                         projectileSpawnList.Add(new ProjectileSpawnData
                                         {
                                             Prefab = prefabEntity,
