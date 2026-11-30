@@ -66,6 +66,7 @@ namespace Unity.MP_FPS
             [GhostField] public float SlowDuration;
             [GhostField] public float ProjectileSpeed;
             public float ProjectileLifetime;
+            [GhostField] public ulong CardParticleMask;
             [GhostField] public int MaxBounces;
             [GhostField] public float ProjectileScale;
             [GhostField] public byte GrowsOverDistance;
@@ -275,9 +276,30 @@ namespace Unity.MP_FPS
                    gravityWellPullStrength <= 0f;
         }
 
+        private GameObject _cardParticleTrails;
+        private ulong _cardParticleMask;
+
+        internal void SetCardParticleTrails(ulong mask)
+        {
+            if (mask == _cardParticleMask) return;
+            _cardParticleMask = mask;
+            if (_cardParticleTrails != null)
+            {
+                _cardParticleTrails.SetActive(false);
+                Destroy(_cardParticleTrails);
+            }
+            if (!Cards.CardParticleEffects.HasLayers(mask, Cards.CardParticleTrigger.ProjectileTrail)) return;
+            _cardParticleTrails = new GameObject("Card Particle Trails");
+            _cardParticleTrails.transform.SetParent(transform, false);
+            Cards.CardParticleEffects.Play(mask, Cards.CardParticleTrigger.ProjectileTrail,
+                transform.position, transform.rotation, _cardParticleTrails.transform);
+        }
+
         public override void OnGhostLinked()
         {
             var projectileData = GhostGameObject.ReadGhostComponentData<ProjectileData>();
+            if (GhostGameObject.Role != MultiplayerRole.Server)
+                SetCardParticleTrails(projectileData.CardParticleMask);
             _weaponId = projectileData.WeaponID;
             SetGuidedTarget(projectileData.TargetPosition,
                 projectileData.HasHomingTarget != 0);
@@ -1188,6 +1210,12 @@ namespace Unity.MP_FPS
             Vector3 normal = impactNormal.sqrMagnitude > 0.0001f
                 ? impactNormal.normalized
                 : -_velocity.normalized;
+            if (GhostGameObject != null && GhostGameObject.IsGhostLinked() &&
+                GhostGameObject.Role == MultiplayerRole.Server)
+            {
+                var data = GhostGameObject.ReadGhostComponentData<ProjectileData>();
+                RequestCardParticles(in data, Cards.CardParticleTrigger.Bounce, impactPosition, normal);
+            }
             transform.position = impactPosition + normal *
                 (CurrentCollisionRadius + BounceSurfaceOffset);
             if (trajectoryImpactElapsedSeconds >= 0f)
@@ -1344,6 +1372,8 @@ namespace Unity.MP_FPS
             var playerGhostLookup = movementSystem.GetComponentLookup<PredictedPlayerGhost>();
             var ghostOwnerLookup = movementSystem.GetComponentLookup<GhostOwner>();
             Vector3 detonationPosition = transform.position;
+            RequestCardParticles(in projectileData, Cards.CardParticleTrigger.Expiry,
+                detonationPosition, -transform.forward);
             RequestImpactSound(detonationPosition, weaponData, projectileData);
 
             if (HasExplosion(weaponData, projectileData))
@@ -1408,6 +1438,7 @@ namespace Unity.MP_FPS
             ComponentLookup<GhostOwner> ghostOwnerLookup)
         {
             var hitObject = hitCollider.gameObject;
+            RequestCardParticles(in projectileData, Cards.CardParticleTrigger.Impact, impactPosition, impactNormal);
             RequestImpactSound(impactPosition, weaponData, projectileData);
             if (HasExplosion(weaponData, projectileData))
             {
@@ -1492,6 +1523,14 @@ namespace Unity.MP_FPS
         {
             DrawGizmoAtPosition(impactPosition);
             GhostGameObject.DestroyEntity();
+        }
+
+        private static void RequestCardParticles(in ProjectileData data, Cards.CardParticleTrigger trigger,
+            Vector3 position, Vector3 direction)
+        {
+            if (Cards.CardParticleEffects.HasLayers(data.CardParticleMask, trigger))
+                VisualEffectManager.ServerInstance?.Server_RequestCardParticles(data.CardParticleMask,
+                    trigger, position, direction);
         }
 
         private void RequestImpactSound(Vector3 impactPosition,

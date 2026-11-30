@@ -1886,7 +1886,7 @@ public class FirstPersonController : MonoBehaviour
         float growthPerMetre = 0f, float bounceVelocityRetention = 1f,
         int wallPenetrations = 0, float wallDamageRetention = 0.4f,
         bool hasHomingTarget = true,
-        float gravityWellPullStrength = 0f)
+        float gravityWellPullStrength = 0f, ulong cardParticleMask = 0)
     {
         try
         {
@@ -1951,6 +1951,7 @@ public class FirstPersonController : MonoBehaviour
 
             var projectile = predictedProjectile.GetComponent<Projectile>();
             projectile.SetWeaponId(weaponId);
+            projectile.SetCardParticleTrails(cardParticleMask);
             projectile.SetDebugPelletIndex(pelletIndex);
             projectile.SetGuidedTarget(targetPosition, hasHomingTarget);
             projectile.SetRuntimeMotion(isHoming, homingTurnSpeed);

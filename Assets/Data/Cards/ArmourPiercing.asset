@@ -37,6 +37,7 @@ MonoBehaviour:
     WallDamageRetention: 0.5
     EffectStrength: 0
     DurationSeconds: 0
+    BaseProjectileLifetime: 0
     SecondaryRadius: 0
     Force: 0
     CooldownSeconds: 0
@@ -48,6 +49,7 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
+  m_ParticleLayers: []
   m_CardId: 25
   m_DisplayName: Armour Piercing
   m_Description: Projectiles pass through one wall per stack. Each wall passed reduces

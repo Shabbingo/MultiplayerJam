@@ -28,12 +28,21 @@ namespace Unity.MP_FPS
         public byte SizeTier;
     }
 
+    public struct ClientCardParticlesRpc : IRpcCommand
+    {
+        public ulong Mask;
+        public byte Trigger;
+        public float3 Position;
+        public float3 Direction;
+    }
+
     public class VisualEffectManager : GhostSingleton<VisualEffectManager>, IUpdateServer, IUpdateClient, IGhostManager
     {
         private Queue<ClientSpawnVfxRpc> _vfxQueue = new();
         private Queue<ClientSpawnPlayerExplosionRpc> m_PlayerExplosionQueue = new();
         private Queue<ClientProjectileImpactSoundRpc> m_ProjectileImpactSoundQueue = new();
         private Queue<ClientHitConfirmedRpc> m_HitConfirmationQueue = new();
+        private readonly Queue<ClientCardParticlesRpc> m_CardParticlesQueue = new();
         private HashSet<ulong> m_PendingHitConfirmationKeys = new();
 
         [SerializeField] private GameObject m_PlayerExplosionPrefab;
@@ -93,6 +102,18 @@ namespace Unity.MP_FPS
             });
         }
 
+        public void Server_RequestCardParticles(ulong mask, Cards.CardParticleTrigger trigger,
+            Vector3 position, Vector3 direction)
+        {
+            m_CardParticlesQueue.Enqueue(new ClientCardParticlesRpc
+            {
+                Mask = mask,
+                Trigger = (byte)trigger,
+                Position = position,
+                Direction = direction
+            });
+        }
+
         public void UpdateServer(float deltaTime)
         {
             while (_vfxQueue.Count > 0)
@@ -116,10 +137,20 @@ namespace Unity.MP_FPS
                 GhostGameObject.BroadcastRPC(m_HitConfirmationQueue.Dequeue());
             }
             m_PendingHitConfirmationKeys.Clear();
+            while (m_CardParticlesQueue.Count > 0)
+                GhostGameObject.BroadcastRPC(m_CardParticlesQueue.Dequeue());
         }
 
         public void UpdateClient(float deltaTime)
         {
+            while (GhostGameObject.ConsumeRPC(out ClientCardParticlesRpc particles))
+            {
+                Vector3 direction = particles.Direction;
+                Quaternion rotation = direction.sqrMagnitude > 0.0001f
+                    ? Quaternion.LookRotation(direction) : Quaternion.identity;
+                Cards.CardParticleEffects.Play(particles.Mask, (Cards.CardParticleTrigger)particles.Trigger,
+                    particles.Position, rotation);
+            }
             int localPlayerNetworkId = GetLocalPlayerNetworkId();
 
             while (GhostGameObject.ConsumeRPC(out ClientHitConfirmedRpc hitRpc))

@@ -404,6 +404,10 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                     uint sourceWeaponId = WeaponManager.Instance.GetWeaponId(
                                         runtimeProfile.SourceProfile, abilityWeaponId);
                                     int pelletCount = Mathf.Max(1, runtimeProfile.PelletCount);
+                                    ulong cardParticleMask = Unity.MP_FPS.Cards.CardParticleEffects.ResolveMask(
+                                        WeaponManager.Instance.CardModifierCatalog, in modifiers.ValueRO,
+                                        runtimeProfile.Hand == Unity.MP_FPS.Cards.WeaponHand.Right ?
+                                            Unity.MP_FPS.Cards.ModifierTarget.RightHand : Unity.MP_FPS.Cards.ModifierTarget.LeftHand);
                                     float targetRange = runtimeProfile.IsHoming
                                         ? weaponData.GuidedTargetRange
                                         : 1000f;
@@ -484,7 +488,7 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                             runtimeProfile.WallPenetrations,
                                             runtimeProfile.WallDamageRetention,
                                             !runtimeProfile.TracksPlayers,
-                                            shotOutput.GravityWellPullStrength);
+                                            shotOutput.GravityWellPullStrength, cardParticleMask);
                                     }
 #if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
                                     if (traceScatter)

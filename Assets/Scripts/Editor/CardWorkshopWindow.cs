@@ -360,6 +360,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
                 DrawWorkshopEffects();
             }
 
+            DrawParticleLayers();
             bool changed = m_SelectedSerializedObject.ApplyModifiedProperties();
             DrawWeaponPreview();
             EditorGUILayout.EndScrollView();
@@ -372,6 +373,54 @@ namespace Unity.MP_FPS.Cards.EditorTools
             }
 
             DrawSelectedCardIssues();
+        }
+
+        private void DrawParticleLayers()
+        {
+            EditorGUILayout.Space(8f);
+            GUILayout.Label("Projectile Particle Layers", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Layers from equipped cards play together. Launch plays once per shot. Other triggers play per projectile event. Stacks do not duplicate layers.",
+                EditorStyles.wordWrappedMiniLabel);
+            if (m_Catalog != null && m_Catalog.Cards.Count > CardParticleEffects.CatalogCapacity)
+                EditorGUILayout.HelpBox("Projectile particle layers are supported on the first 64 catalog entries.", MessageType.Warning);
+
+            var layers = m_SelectedSerializedObject.FindProperty("m_ParticleLayers");
+            for (int i = 0; i < layers.arraySize; i++)
+            {
+                var layer = layers.GetArrayElementAtIndex(i);
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                {
+                    var trigger = layer.FindPropertyRelative("Trigger");
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        EditorGUILayout.PropertyField(trigger, new GUIContent("Play on"));
+                        if (GUILayout.Button("Remove", GUILayout.Width(65f)))
+                        {
+                            layers.DeleteArrayElementAtIndex(i);
+                            break;
+                        }
+                    }
+                    var prefab = layer.FindPropertyRelative("Prefab");
+                    prefab.objectReferenceValue = EditorGUILayout.ObjectField("Particle prefab",
+                        prefab.objectReferenceValue, typeof(ParticleSystem), false);
+                    EditorGUILayout.PropertyField(layer.FindPropertyRelative("Offset"), new GUIContent("Local offset"));
+                    EditorGUILayout.PropertyField(layer.FindPropertyRelative("Scale"));
+                    if ((CardParticleTrigger)trigger.intValue != CardParticleTrigger.ProjectileTrail)
+                        EditorGUILayout.PropertyField(layer.FindPropertyRelative("CleanupSeconds"), new GUIContent("Cleanup after (s)"));
+                }
+            }
+
+            if (GUILayout.Button("Add particle layer"))
+            {
+                int index = layers.arraySize;
+                layers.InsertArrayElementAtIndex(index);
+                var layer = layers.GetArrayElementAtIndex(index);
+                layer.FindPropertyRelative("Trigger").intValue = (int)CardParticleTrigger.ProjectileTrail;
+                layer.FindPropertyRelative("Prefab").objectReferenceValue = null;
+                layer.FindPropertyRelative("Offset").vector3Value = Vector3.zero;
+                layer.FindPropertyRelative("Scale").floatValue = 1f;
+                layer.FindPropertyRelative("CleanupSeconds").floatValue = 3f;
+            }
         }
 
         private void DrawWorkshopEffects()

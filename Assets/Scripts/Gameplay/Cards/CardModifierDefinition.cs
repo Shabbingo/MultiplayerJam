@@ -172,17 +172,35 @@ namespace Unity.MP_FPS.Cards
         public float MirageWobble;
     }
 
+    public enum CardParticleTrigger
+    {
+        ProjectileTrail, Impact, Expiry, Bounce, Launch
+    }
+
+    [System.Serializable]
+    public struct CardParticleLayer
+    {
+        public CardParticleTrigger Trigger;
+        public ParticleSystem Prefab;
+        public Vector3 Offset;
+        [Min(0.01f)] public float Scale;
+        [Min(0.1f)] public float CleanupSeconds;
+    }
+
     [CreateAssetMenu(fileName = "CardModifier", menuName = "Multiplayer Jam/Card Modifier")]
     public sealed class CardModifierDefinition : ScriptableObject
     {
         [SerializeField] private bool m_IsWorkshopCard;
         [SerializeField] private bool m_UsesEffectRecipe;
         [SerializeField] private WorkshopEffect[] m_WorkshopEffects = System.Array.Empty<WorkshopEffect>();
+        [SerializeField] private CardParticleLayer[] m_ParticleLayers = System.Array.Empty<CardParticleLayer>();
+        public System.Collections.Generic.IReadOnlyList<CardParticleLayer> ParticleLayers => m_ParticleLayers;
+        public bool HasParticleLayers => System.Array.Exists(m_ParticleLayers, layer => layer.Prefab != null);
 
         public bool IsWorkshopCard => m_IsWorkshopCard;
         public bool UsesEffectRecipe => m_UsesEffectRecipe;
         public System.Collections.Generic.IReadOnlyList<WorkshopEffect> WorkshopEffects => m_WorkshopEffects;
-        public bool HasEnabledWorkshopEffect => System.Array.Exists(m_WorkshopEffects, effect => effect.Enabled);
+        public bool HasEnabledWorkshopEffect => System.Array.Exists(m_WorkshopEffects, effect => effect.Enabled) || HasParticleLayers;
 
         public bool TryGetEffect(WorkshopEffectKind kind, out WorkshopEffect effect)
         {

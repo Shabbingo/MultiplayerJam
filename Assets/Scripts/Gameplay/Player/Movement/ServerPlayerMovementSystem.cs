@@ -37,6 +37,7 @@ namespace Unity.MP_FPS
         public float SlowDuration;
         public float ProjectileSpeed;
         public float ProjectileLifetime;
+        public ulong CardParticleMask;
         public int MaxBounces;
         public float ProjectileScale;
         public byte GrowsOverDistance;
@@ -800,6 +801,9 @@ namespace Unity.MP_FPS
 
                             int pelletCount = Mathf.Max(1, runtimeProfile.PelletCount);
                             uint shotTick = commandInput.Tick.TickIndexForValidTick;
+                            ulong cardParticleMask = Cards.CardParticleEffects.ResolveMask(
+                                WeaponManager.Instance.CardModifierCatalog, in modifiers.ValueRO,
+                                runtimeProfile.Hand == Cards.WeaponHand.Right ? Cards.ModifierTarget.RightHand : Cards.ModifierTarget.LeftHand);
                             uint sourceWeaponId = WeaponManager.Instance.GetWeaponId(
                                 runtimeProfile.SourceProfile,
                                 abilityWeaponId);
@@ -929,6 +933,13 @@ namespace Unity.MP_FPS
                                         }
                                         Quaternion spawnRotation = Quaternion.LookRotation(
                                             shotSpec.Direction);
+                                        if (pelletIndex == 0 && Cards.CardParticleEffects.HasLayers(
+                                                cardParticleMask, Cards.CardParticleTrigger.Launch))
+                                        {
+                                            VisualEffectManager.ServerInstance?.Server_RequestCardParticles(
+                                                cardParticleMask, Cards.CardParticleTrigger.Launch,
+                                                shotOriginPosition, shotSpec.Direction);
+                                        }
 
 #if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
                                         if (pelletIndex == 0 && sourceWeaponId == WeaponManager.ScatterWeaponId)
@@ -980,6 +991,7 @@ namespace Unity.MP_FPS
                                             SlowDuration = runtimeProfile.SlowDuration,
                                             ProjectileSpeed = runtimeProfile.ProjectileSpeed,
                                             ProjectileLifetime = runtimeProfile.ProjectileLifetime,
+                                            CardParticleMask = cardParticleMask,
                                             MaxBounces = runtimeProfile.MaxBounces,
                                             ProjectileScale = shotOutput.ProjectileScale,
                                             GrowsOverDistance = runtimeProfile.GrowsOverDistance ? (byte)1 : (byte)0,
@@ -1063,6 +1075,7 @@ namespace Unity.MP_FPS
                             SlowDuration = spawnData.SlowDuration,
                             ProjectileSpeed = spawnData.ProjectileSpeed,
                             ProjectileLifetime = spawnData.ProjectileLifetime,
+                            CardParticleMask = spawnData.CardParticleMask,
                             MaxBounces = spawnData.MaxBounces,
                             ProjectileScale = spawnData.ProjectileScale,
                             GrowsOverDistance = spawnData.GrowsOverDistance,

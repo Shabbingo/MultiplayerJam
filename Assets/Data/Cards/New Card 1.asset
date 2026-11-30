@@ -117,6 +117,12 @@ MonoBehaviour:
     MirageDistortion: 0.012
     MirageOpacity: 0.78
     MirageWobble: 0.009
+  m_ParticleLayers:
+  - Trigger: 0
+    Prefab: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 1
+    CleanupSeconds: 3
   m_CardId: 41
   m_DisplayName: Airburst
   m_Description: 'Bullet explodes mid-air '
