@@ -83,10 +83,11 @@ public partial class ClientInputReaderSystem : SystemBase
 
                 var playerInput = new PlayerInput();
 
-                if (LeaderboardManager.ClientInstance?.BlocksGameplayInput == true)
+                if (LeaderboardManager.ClientInstance?.BlocksGameplayInput == true ||
+                    Unity.MP_FPS.UI.LeaderboardUi.IsInspectingCards)
                 {
-                    // UI Toolkit still receives mouse input, but no gameplay input
-                    // reaches prediction or the server while the lobby is open.
+                    // Keep mouse input available to UI Toolkit without forwarding it
+                    // to gameplay while a full-screen menu owns the pointer.
                     _shrinkInputHeld = false;
                     _growInputHeld = false;
                     playerInput.LookYawPitchDegrees = _accumulatedLook;
@@ -155,6 +156,8 @@ public partial class ClientInputReaderSystem : SystemBase
                 var addedDelta = (float2)controls.Player.LookDelta.ReadValue<Vector2>();
 
                 var lookDelta = addedDelta * GameSettings.Instance.MouseSensitivity;
+                if (GameSettings.Instance.InvertLookY)
+                    lookDelta.y = -lookDelta.y;
 
                 // Accumulate the delta to our persistent rotation value
                 _accumulatedLook.x += lookDelta.x;

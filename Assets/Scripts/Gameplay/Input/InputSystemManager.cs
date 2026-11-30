@@ -173,17 +173,84 @@ public class InputSystemManager : Singleton<InputSystemManager>
         EnsureAction(fpsMap, UtilityActionName, "<Mouse>/rightButton");
         EnsureAction(fpsMap, CardTestingActionName, "<Keyboard>/f1");
 
-        ApplySavedBinding(GetGameplayAction(controls, SelfShrinkActionName),
-            k_SelfShrinkBindingOverridesKey);
-        ApplySavedBinding(GetGameplayAction(controls, SelfGrowActionName),
-            k_SelfGrowBindingOverridesKey);
         ApplySavedBinding(GetGameplayAction(controls, ReflectActionName),
             k_ReflectBindingOverridesKey);
         ApplySavedBinding(GetGameplayAction(controls, UtilityActionName),
             k_UtilityBindingOverridesKey);
         ApplySavedBinding(GetGameplayAction(controls, CardTestingActionName),
             k_CardTestingBindingOverridesKey);
+        LoadMenuBindings(controls);
     }
+
+    public static System.Collections.Generic.IEnumerable<(InputAction Action, int Index, string Label)>
+        MenuBindings(InputSystem_Actions controls)
+    {
+        foreach (var (action, label) in new[]
+        {
+            (GetGameplayAction(controls, SelfGrowActionName), "Grow"),
+            (GetGameplayAction(controls, SelfShrinkActionName), "Shrink"),
+            (controls.Player.Move, "Move"),
+            (controls.Player.Jump, "Jump"),
+            (controls.FPS.ShootSingle, "Fire"),
+            (controls.FPS.Reload, "Reload"),
+            (controls.UI.ShowLeaderboard, "Scoreboard")
+        })
+        {
+            var labels = new System.Collections.Generic.HashSet<string>();
+            for (int index = 0; index < action.bindings.Count; index++)
+            {
+                var binding = action.bindings[index];
+                if (string.IsNullOrEmpty(binding.path) ||
+                    (!binding.path.StartsWith("<Keyboard>/", System.StringComparison.OrdinalIgnoreCase) &&
+                     !binding.path.StartsWith("<Mouse>/", System.StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                string name = binding.isPartOfComposite ? $"{label} {binding.name}" : label;
+                if (!labels.Add(name))
+                    name += " (alternate)";
+                yield return (action, index, name);
+            }
+        }
+    }
+
+    public static void SaveMenuBindings(InputSystem_Actions draft)
+    {
+        foreach (var (action, index, _) in MenuBindings(draft))
+        {
+            var binding = action.bindings[index];
+            string key = MenuBindingKey(action, binding);
+            if (binding.overridePath == null)
+                PlayerPrefs.DeleteKey(key);
+            else
+                PlayerPrefs.SetString(key, binding.overridePath);
+        }
+
+        LoadMenuBindings(GameInput.Actions);
+        foreach (var user in InputUser.all)
+        {
+            if (user.actions is InputSystem_Actions controls)
+                LoadMenuBindings(controls);
+        }
+    }
+
+    static void LoadMenuBindings(InputSystem_Actions controls)
+    {
+        foreach (var (action, index, _) in MenuBindings(controls))
+        {
+            string key = MenuBindingKey(action, action.bindings[index]);
+            if (PlayerPrefs.HasKey(key))
+                action.ApplyBindingOverride(index, PlayerPrefs.GetString(key));
+            else if (action.bindings[index].overridePath != null)
+                action.RemoveBindingOverride(index);
+        }
+    }
+
+    static string MenuBindingKey(InputAction action, InputBinding binding) => action.name switch
+    {
+        SelfGrowActionName => k_SelfGrowBindingOverridesKey,
+        SelfShrinkActionName => k_SelfShrinkBindingOverridesKey,
+        _ => $"Controls.Binding.{binding.id:N}"
+    };
 
     public static InputAction GetGameplayAction(InputSystem_Actions controls,
         string actionName)

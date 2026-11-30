@@ -10,8 +10,7 @@ public class SoundMixer
     [ConfigVar(Name = "sound.mute", DefaultValue = "-1", Description = "Is audio enabled. -1 causes default behavior (on when window has focus)", Flags = ConfigVar.Flags.None)]
     public static ConfigVar soundMute;
 
-    // Debugging only
-    [ConfigVar(Name = "sound.mastervol", DefaultValue = "1", Description = "Master volume", Flags = ConfigVar.Flags.None)]
+    [ConfigVar(Name = "sound.mastervol", DefaultValue = "1", Description = "Master volume", Flags = ConfigVar.Flags.Save)]
     public static ConfigVar soundMasterVol;
 
     // Exposed in options menu

@@ -24,6 +24,10 @@ namespace Unity.MP_FPS.UI
         private Label m_LobbyPlayerListLabel;
         private Label m_LobbyStatusLabel;
         private Button m_LobbyStartButton;
+        private Button m_LobbyCopyButton;
+        private Button m_LobbyLeaveButton;
+        private Label m_LobbyTitle;
+        private Label m_LobbyArena;
 
         private bool m_IsRespawning;
         private uint m_LastRespawnSequence;
@@ -74,6 +78,12 @@ namespace Unity.MP_FPS.UI
             m_LobbyPlayerListLabel = m_RespawnScreen.Q<Label>("LobbyPlayerList");
             m_LobbyStatusLabel = m_RespawnScreen.Q<Label>("LobbyStatus");
             m_LobbyStartButton = m_RespawnScreen.Q<Button>("LobbyStartButton");
+            m_LobbyTitle = m_RespawnScreen.Q<Label>("LobbyTitle");
+            m_LobbyArena = m_RespawnScreen.Q<Label>("LobbyArena");
+            m_LobbyCopyButton = m_RespawnScreen.Q<Button>("LobbyCopyCode");
+            m_LobbyLeaveButton = m_RespawnScreen.Q<Button>("LobbyLeave");
+            m_LobbyCopyButton.clicked += CopyLobbyCode;
+            m_LobbyLeaveButton.clicked += LeaveLobby;
             if (m_LobbyStartButton != null)
             {
                 m_LobbyStartButton.clicked += OnLobbyStartClicked;
@@ -87,6 +97,8 @@ namespace Unity.MP_FPS.UI
 
         private void OnDisable()
         {
+            if (m_LobbyCopyButton != null) m_LobbyCopyButton.clicked -= CopyLobbyCode;
+            if (m_LobbyLeaveButton != null) m_LobbyLeaveButton.clicked -= LeaveLobby;
             if (m_LobbyStartButton != null)
             {
                 m_LobbyStartButton.clicked -= OnLobbyStartClicked;
@@ -266,11 +278,15 @@ namespace Unity.MP_FPS.UI
                     : "Waiting for players...";
             }
 
-            string sessionCode = GameManager.GameConnection?.Session?.Code;
-            if (string.IsNullOrWhiteSpace(sessionCode))
-            {
-                sessionCode = ConnectionSettings.Instance.SessionCode;
-            }
+            var session = GameManager.GameConnection?.Session;
+            string sessionCode = session?.Code;
+            m_LobbyTitle.text = session?.Name ?? "Match Lobby";
+            m_LobbyTitle.enableRichText = false;
+            m_LobbyArena.text = session?.Properties != null &&
+                session.Properties.TryGetValue(GameConnection.ArenaProperty, out var arena)
+                ? arena.Value : roundManager.IsLocalLobbyHost ? GameManager.ActiveServerMapSceneName : "Host selected";
+            m_LobbyArena.enableRichText = false;
+            m_LobbyCopyButton.style.display = string.IsNullOrEmpty(sessionCode) ? DisplayStyle.None : DisplayStyle.Flex;
             if (m_LobbySessionLabel != null)
             {
                 m_LobbySessionLabel.text = string.IsNullOrWhiteSpace(sessionCode)
@@ -295,6 +311,18 @@ namespace Unity.MP_FPS.UI
                         : "WAITING FOR AT LEAST 2 PLAYERS"
                     : "WAITING FOR THE HOST TO START THE MATCH";
             }
+        }
+
+        private static void CopyLobbyCode()
+        {
+            string code = GameManager.GameConnection?.Session?.Code;
+            if (!string.IsNullOrEmpty(code)) GUIUtility.systemCopyBuffer = code;
+        }
+
+        private static void LeaveLobby()
+        {
+            if (GameSettings.Instance.GameState == GlobalGameState.InGame)
+                GameManager.Instance.ReturnToMainMenuAsync();
         }
 
         private void HideLobby(bool lockCursorForGame)

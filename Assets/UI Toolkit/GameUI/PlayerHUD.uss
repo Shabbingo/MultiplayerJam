@@ -1,297 +1,186 @@
-#hud-root {
+#reticle-container, #hud-top, #center-dock {
     position: absolute;
-    width: 100%;
-    height: 100%;
-}
-
-.ability-side-panel,
-#health-info-container {
-    position: absolute;
-    bottom: 20px;
-    background-color: rgba(0, 0, 0, 0.0);
-    padding: 15px;
-    border-radius: 5px;
-    width: 300px;
-}
-
-#left-ability-container {
-    left: 20px;
-    right: auto;
-    align-items: flex-start;
-}
-
-#right-resize-container {
-    right: 20px;
-    left: auto;
-    align-items: flex-end;
-}
-
-.utility-ability-slot {
-    position: absolute;
-    right: 35px;
-    bottom: 145px;
-    width: 270px;
-    padding: 10px;
-    background-color: rgba(5, 18, 24, 0.82);
-    border-width: 2px;
-    border-color: rgba(50, 190, 220, 0.6);
-    border-radius: 6px;
-}
-
-.utility-ability-slot.utility-ready {
-    border-color: rgb(60, 235, 255);
-    background-color: rgba(5, 35, 42, 0.9);
-}
-
-.utility-ability-slot.utility-active {
-    border-color: rgb(120, 255, 255);
-    background-color: rgba(10, 75, 88, 0.94);
-}
-
-.utility-ability-label,
-.utility-status-label {
-    color: white;
-    -unity-font-style: bold;
-}
-
-.utility-ability-label {
-    font-size: 14px;
-    margin-bottom: 4px;
-}
-
-.utility-status-label {
-    align-self: flex-end;
-    margin-top: 3px;
-    font-size: 11px;
-    color: rgb(125, 235, 255);
-}
-
-.utility-cooldown-bar {
-    width: 100%;
-    height: 15px;
-    min-height: 15px;
-}
-
-.utility-cooldown-bar .unity-progress-bar__progress {
-    background-color: rgb(35, 195, 225);
-}
-
-#health-info-container {
-    left: 50%;
-    margin-left: -170px;
-    width: 340px;
-}
-
-#player-health-bar {
-    width: 100%;
-    height: 30px;
-    min-height: 30px;
-    -unity-background-image-tint-color: rgb(255, 255, 255);
-    flex-shrink: 0;
-    justify-content: center;
-}
-
-#reflect-shield-frame {
-    position: relative;
-    width: 100%;
-    padding: 3px;
-    border-width: 3px;
-    border-color: rgba(90, 205, 255, 0);
-    border-radius: 12px;
-}
-
-#reflect-shield-frame.reflect-shield-active {
-    border-color: rgb(90, 205, 255);
-    background-color: rgba(90, 205, 255, 0.18);
-}
-
-#reflect-shield-frame.grace-shield-active {
-    border-color: rgb(255, 211, 72);
-    background-color: rgba(255, 179, 24, 0.24);
-}
-
-#grace-shield-label {
-    display: none;
-    position: absolute;
-    left: 10px;
-    top: 7px;
-    color: rgb(255, 225, 112);
-    font-size: 11px;
-    -unity-font-style: bold;
-}
-
-#grace-shield-bar {
-    width: 100%;
-    height: 14px;
-    min-height: 14px;
-    margin-bottom: 2px;
-}
-
-#grace-shield-bar .unity-progress-bar,
-#grace-shield-bar .unity-progress-bar__background {
-    min-height: 14px;
-    max-height: 14px;
-}
-
-#grace-shield-bar .unity-progress-bar__progress {
-    height: 10px;
-    background-color: rgba(255, 194, 38, 0.95);
-}
-
-#reflect-cooldown-wheel,
-#reflect-ready-glow {
-    position: absolute;
-    left: -7px;
-    right: -7px;
-    top: -7px;
-    bottom: -7px;
-    border-radius: 15px;
-}
-
-#reflect-cooldown-wheel {
-    overflow: visible;
-}
-
-.reflect-cooldown-segment {
-    position: absolute;
-    background-color: rgb(90, 205, 255);
-}
-
-#reflect-cooldown-top {
-    top: 0;
     left: 0;
-    height: 4px;
-}
-
-#reflect-cooldown-right {
-    top: 0;
     right: 0;
-    width: 4px;
-}
-
-#reflect-cooldown-bottom {
-    right: 0;
-    bottom: 0;
-    height: 4px;
-}
-
-#reflect-cooldown-left {
-    left: 0;
-    bottom: 0;
-    width: 4px;
-}
-
-#reflect-ready-glow {
-    display: none;
-    border-width: 5px;
-    border-color: rgb(90, 205, 255);
-    background-color: rgba(90, 205, 255, 0.14);
-}
-
-#player-stamina-bar {
-    width: 100%;
-    height: 24px;
-    min-height: 24px;
-    margin-top: 6px;
-    flex-shrink: 0;
-    justify-content: center;
-}
-
-.self-resize-ammo-label {
-    color: white;
-    font-size: 13px;
-    -unity-font-style: bold;
-    text-shadow: 1px 1px 2px rgb(0, 0, 0);
-    margin-top: 8px;
-}
-
-#player-ammo-bar {
-    width: 85%;
-    height: 30px;
-    min-height: 30px;
-    -unity-background-image-tint-color: rgb(255, 255, 255);
-    flex-shrink: 0;
-    justify-content: center;
-}
-
-.ability-ammo-label {
-    font-size: 15px;
-    color: white;
-    -unity-font-style: bold;
-    text-shadow: 1px 1px 2px rgb(0, 0, 0);
-    margin-bottom: 5px;
-}
-
-.ability-ammo-bar {
-    width: 240px;
-    height: 22px;
-    min-height: 22px;
-}
-
-.side-label-left {
-    -unity-text-align: middle-left;
-}
-
-.side-label-right {
-    -unity-text-align: middle-right;
-}
-
-#ammo-label {
-    font-size: 16px;
-    color: white;
-    -unity-font-style: bold;
-    text-shadow: 1px 1px 2px rgb(0, 0, 0);
-    margin-right: 10px; /* Space between label and bar */
-    flex-shrink: 0; /* Prevent text from shrinking */
-}
-
-#weapon-type-label {
-    font-size: 24px;
-    color: white;
-    -unity-font-style: bold;
-    text-shadow: 1px 1px 2px rgb(0, 0, 0);
-    margin-bottom: 5px;
-}
-
-#weapon-icon {
-    height: 48px;
-    width: 256px;
-    background-size: 75% 75%;
-    align-self: flex-end;
-}
-
-#ammo-reserve-label {
-    font-size: 16px;
-    color: rgb(200, 200, 200);
-    text-shadow: 1px 1px 2px rgb(0, 0, 0);
-    margin-left: 15px;
-    align-self: center;
-}
-
-#reloading-label {
-    font-size: 20px;
-    color: rgb(255, 200, 0);
-    -unity-font-style: bold;
-    text-shadow: 1px 1px 2px rgb(0, 0, 0);
-    margin-top: 5px;
-    -unity-text-align: middle-center;
-    width: 85%;
-
-    /* Animation for blinking effect */
-    transition-property: opacity;
-    transition-duration: 0.5s;
-}
-
-
-#reticle-container {
-    position: relative;
-    width: 100%;
-    height: 100%;
-    display: flex;
-    justify-content: center;
     align-items: center;
 }
-
+#reticle-container {
+    top: 0;
+    bottom: 0;
+    justify-content: center;
+}
+#player-reticle {
+    -unity-background-scale-mode: scale-to-fit;
+}
+#reload-ring, #utility-active-ring {
+    position: absolute;
+    width: 88px;
+    height: 88px;
+    left: 50%;
+    top: 50%;
+    translate: -50% -50%;
+}
+#utility-active-ring {
+    width: 106px;
+    height: 106px;
+}
+#reflect-reticle {
+    position: absolute;
+    width: 64px;
+    height: 42px;
+    left: 50%;
+    top: 50%;
+    translate: -50% -98px;
+    display: none;
+}
+#utility-reticle-time {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    translate: -50% 57px;
+    margin: 0;
+    font-size: 14px;
+    color: rgb(255, 209, 111);
+    text-shadow: 1px 1px 2px black;
+}
+#hud-top {
+    top: 22px;
+}
+#center-dock {
+    bottom: 30px;
+    color: rgb(239, 243, 248);
+}
+#hud-round, #reflect-charge-label {
+    font-size: 14px;
+    color: rgb(239, 243, 248);
+    background-color: rgba(11, 16, 23, 0.68);
+    padding: 3px 9px;
+    margin-bottom: 5px;
+    border-radius: 3px;
+}
+#hud-cards {
+    position: absolute;
+    top: 0;
+    right: 24px;
+    flex-direction: row;
+}
+.dock-card {
+    width: 34px;
+    height: 34px;
+    margin-left: 5px;
+    background-color: rgba(11, 16, 23, 0.74);
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+    color: white;
+    justify-content: flex-end;
+    align-items: flex-end;
+}
+.dock-card Label {
+    margin: 0;
+    padding: 0 2px;
+    background-color: rgba(11, 16, 23, 0.74);
+    font-size: 11px;
+}
+.dock-row, .dock-ammo, .dock-vitals, .dock-utility-readouts {
+    flex-direction: row;
+    align-items: center;
+}
+.dock-row {
+    max-width: 95%;
+    background-color: rgba(11, 16, 23, 0.78);
+    padding: 7px 4px;
+    border-radius: 4px;
+}
+.dock-side, .dock-vitals {
+    padding: 2px 12px;
+    min-width: 0;
+}
+.dock-side {
+    width: 182px;
+}
+.dock-ammo {
+    justify-content: space-between;
+}
+.dock-vitals {
+    width: 245px;
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-left-color: rgba(222, 235, 253, 0.23);
+    border-right-color: rgba(222, 235, 253, 0.23);
+}
+.dock-vital {
+    flex: 1;
+    min-width: 0;
+    padding: 0 5px;
+}
+.dock-caption, .dock-meter-label, .dock-utility-status {
+    font-size: 13px;
+}
+.dock-caption {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dock-value {
+    font-size: 19px;
+}
+.dock-meter-label {
+    color: rgb(169, 222, 166);
+}
+#grace-shield-label {
+    color: rgb(155, 218, 248);
+}
+.dock-meter {
+    flex-grow: 1;
+    height: 5px;
+    min-width: 0;
+    margin: 0 3px;
+}
+.dock-meter .unity-progress-bar__container,
+.dock-meter .unity-progress-bar__background {
+    min-height: 5px;
+    height: 5px;
+}
+.dock-meter .unity-progress-bar__background {
+    background-color: rgba(220, 228, 241, 0.19);
+    border-width: 0;
+    border-radius: 0;
+}
+.dock-meter .unity-progress-bar__progress {
+    height: 5px;
+    margin: 0;
+    border-radius: 0;
+    background-color: rgb(132, 198, 119);
+}
+#grace-shield-bar .unity-progress-bar__progress {
+    background-color: rgb(106, 183, 243);
+}
+.dock-meter .unity-progress-bar__title {
+    display: none;
+}
+.dock-utility-status {
+    color: rgb(208, 165, 255);
+    flex-shrink: 0;
+}
+.dock-utility {
+    width: 235px;
+    align-items: stretch;
+}
+.dock-utility .dock-caption {
+    -unity-text-align: middle-center;
+    padding-bottom: 2px;
+}
+.dock-utility-readouts {
+    justify-content: center;
+    margin-bottom: 3px;
+}
+#utility-cooldown-dial {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    margin-right: 7px;
+}
 #damage-indicator-layer {
     position: absolute;
     left: 0;
@@ -350,92 +239,6 @@
     border-top-right-radius: 55px;
 }
 
-#player-reticle {
-    position: relative;
-    width: 256px;
-    height: 256px;
-    -unity-background-scale-mode: scale-to-fit;
-    background-size: 100% 100%;
-    transform-origin: center;
-}
-
-/* Low ammo warning style */
-.low-ammo {
-    color: rgb(255, 100, 0);
-}
-
-/* No ammo style */
-.no-ammo {
-    color: rgb(255, 0, 0);
-}
-
-/* FROM Kits TODO: Cleanup*/
-
-:root{
-    --color-progressbar-background: rgba(16, 16, 16, 0.75);
-    --color-progressbar-border-color: rgba(0, 0, 0, 0);
-    --color-progressbar-fill: rgba(145, 213, 97, 0.75);
-    --color-progressbar-text: rgb(255, 255, 255);
-    --color-progressbar-text-low: rgb(255, 0, 0);
-    --color-progressbar-ammo-blue: rgba(19, 181, 231, 0.75);
-    --color-progressbar-shrink-purple: rgba(166, 91, 255, 0.85);
-}
-
-.kits-progress-bar .unity-progress-bar{
-    position: relative;
-    width: 100%;
-    background-color: black;
-    border-radius: 10px;
-    min-height: 16px;
-    max-height: 16px;
-    overflow: hidden;
-    justify-content: center;
-}
-
-.kits-progress-bar .unity-progress-bar__container {
-    justify-content: center;
-}
-
-.kits-progress-bar .unity-progress-bar__background {
-    position: absolute;
-    width: 100%;
-    min-height: 16px;
-    max-height: 16px;
-    background-color: var(--color-progressbar-background);
-    border-radius: 10px;
-    overflow: hidden;
-    border-width: 4px;
-    border-color: var(--color-progressbar-border-color);
-}
-
-.kits-progress-bar .unity-progress-bar__progress {
-    position: absolute;
-    height: 8px;
-    margin: 0px;
-    border-radius: 5px;
-    padding: 0px;
-    top: 0;
-    left: 0;
-    background-color: var(--color-progressbar-fill);
-    transition: width 0.3s ease-in-out;
-}
-
-.kits-progress-bar .unity-progress-bar__title {
-    display: none;
-}
-
-#player-stamina-bar .unity-progress-bar__title {
-    display: flex;
-}
-
-.kits-ammo-bar .unity-progress-bar__progress {
-    background-color: var(--color-progressbar-ammo-blue);
-}
-
-.kits-shrink-resource-bar .unity-progress-bar__progress {
-    background-color: var(--color-progressbar-shrink-purple);
-}
-
 .kits-reticle-cross{
     background-image: url("../../Art/Textures/reticle_cross.png");
 }
@@ -450,8 +253,4 @@
 
 .kits-reticle-circularcross{
     background-image: url("../../Art/Textures/reticle_circularcross.png");
-}
-
-.kits-icon-reload{
-    background-image: url("../../Art/Textures/reticle_reload_circle.png");
 }

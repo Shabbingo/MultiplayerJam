@@ -1,16 +1,40 @@
 <ui:UXML xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" noNamespaceSchemaLocation="../../../../UIElementsSchema/UIElements.xsd" editor-extension-mode="False">
     <Style src="project://database/Assets/UI%20Toolkit/GameUI/Leaderboard/table.uss?fileID=7433441132597879392&amp;guid=ae0f7f1b297840a4f85f4c14cf0a086f&amp;type=3#table"/>
     <ui:VisualElement name="root" style="flex-grow: 1; align-self: stretch; justify-content: center; align-items: center; align-content: stretch;">
-        <ui:VisualElement name="score-table" class="score-table">
-            <ui:Label text="MATCH TIME: 10:00" name="match-timer" style="font-size: 18px; color: rgb(255, 255, 255); -unity-font-style: bold; -unity-text-align: middle-center; margin-bottom: 8px;"/>
-            <ui:Label text="WINNER: PLAYER" name="match-result" style="font-size: 28px; color: rgb(255, 170, 40); -unity-font-style: bold; -unity-text-align: middle-center; margin-bottom: 8px; display: none;"/>
-            <ui:Label text="NEXT ROUND IN 8" name="match-restart" style="font-size: 16px; color: rgb(255, 255, 255); -unity-text-align: middle-center; margin-bottom: 12px; display: none;"/>
-            <ui:VisualElement class="table-header" style="flex-direction: row; justify-content: flex-start; align-self: auto; align-content: auto; margin-right: 3px;">
-                <ui:Label text="Name" name="Label" class="header-cell" style="flex-basis: 200px; flex-grow: 2; color: rgb(255, 255, 255);"/>
-                <ui:Label text="Wins" class="header-cell" style="flex-basis: 50px; flex-grow: 1; color: rgb(255, 255, 255);"/>
-                <ui:Label text="Kills" class="header-cell" style="flex-basis: 50px; flex-grow: 1; color: rgb(255, 255, 255);"/>
+        <ui:VisualElement name="score-table" class="score-layout">
+            <ui:VisualElement name="held-card-edge" class="held-card-edge">
+                <ui:VisualElement name="held-card-drawer" class="held-card-drawer">
+                    <ui:ListView name="held-card-rows" virtualization-method="FixedHeight" fixed-item-height="30"/>
+                    <ui:VisualElement name="held-card-connector" picking-mode="Ignore" class="held-card-connector"/>
+                    <ui:VisualElement name="held-card-details" picking-mode="Ignore" class="held-card-details">
+                        <ui:VisualElement picking-mode="Ignore" class="held-card-heading">
+                            <ui:Label name="held-card-detail-icon" picking-mode="Ignore" class="held-card-detail-icon"/>
+                            <ui:VisualElement picking-mode="Ignore" class="held-card-heading-text">
+                                <ui:Label name="held-card-name" class="held-card-name"/>
+                                <ui:Label name="held-card-stacks" class="held-card-stacks"/>
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                        <ui:Label name="held-card-description" class="held-card-description"/>
+                        <ui:VisualElement name="held-card-stats" picking-mode="Ignore" class="held-card-stats"/>
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement name="held-card-tab" class="held-card-tab">
+                    <ui:Label text="‹" picking-mode="Ignore" class="held-card-tab-arrow"/>
+                    <ui:Label text="CARDS" picking-mode="Ignore" class="held-card-tab-label"/>
+                </ui:VisualElement>
             </ui:VisualElement>
-            <ui:ListView name="score-items" virtualization-method="DynamicHeight" fixed-item-height="22" style="flex-grow: 1;"/>
+            <ui:VisualElement class="score-board">
+                <ui:Label name="match-timer" class="slim-round"/>
+                <ui:Label text="WINNER: PLAYER" name="match-result" style="font-size: 28px; color: rgb(255, 170, 40); -unity-font-style: bold; -unity-text-align: middle-center; margin-bottom: 8px; display: none;"/>
+                <ui:Label text="NEXT ROUND IN 8" name="match-restart" style="font-size: 16px; color: rgb(255, 255, 255); -unity-text-align: middle-center; margin-bottom: 12px; display: none;"/>
+                <ui:VisualElement class="slim-score-header">
+                    <ui:Label text="PLAYER" class="slim-player"/>
+                    <ui:Label text="W" tooltip="Round wins" class="slim-score"/>
+                    <ui:Label text="K" tooltip="Kills" class="slim-score"/>
+                    <ui:Label text="D" tooltip="Deaths" class="slim-score"/>
+                </ui:VisualElement>
+                <ui:ListView name="score-items" virtualization-method="FixedHeight" fixed-item-height="30"/>
+            </ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement name="draft-panel" class="score-table" style="display: none; width: 920px; margin-top: 14px; padding: 18px;">
             <ui:Label text="ROUND DRAFT" name="draft-title" style="font-size: 28px; color: rgb(255, 170, 40); -unity-font-style: bold; -unity-text-align: middle-center;"/>

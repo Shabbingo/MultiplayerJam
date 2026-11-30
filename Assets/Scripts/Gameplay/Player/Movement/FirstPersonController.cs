@@ -993,7 +993,7 @@ public class FirstPersonController : MonoBehaviour
         };
     }
 
-    public float GetModifiedReloadTime(float baseReloadTime,
+    public static float GetModifiedReloadTime(float baseReloadTime,
         in PredictedPlayerGhost predictedPlayer,
         in Unity.MP_FPS.Cards.PlayerModifierStacks modifiers)
     {

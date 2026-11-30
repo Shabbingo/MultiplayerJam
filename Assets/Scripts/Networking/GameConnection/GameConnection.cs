@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using System.Threading;
 using Unity.Networking.Transport;
 using Unity.Services.Authentication;
 using Unity.Services.Core;
@@ -31,12 +32,14 @@ namespace Unity.MP_FPS
     /// </remarks>
     public class GameConnection
     {
+        public const string ArenaProperty = "arena";
+        static readonly SemaphoreSlim ServicesLock = new SemaphoreSlim(1);
         public ISession Session { get; private set; }
         public NetworkEndpoint ListenEndpoint { get; private set; }
         public NetworkEndpoint ConnectEndpoint { get; private set; }
         public NetworkType SessionConnectionType { get; private set; }
 
-        public static async Task<GameConnection> CreateorJoinGameAsync()
+        public static async Task<GameConnection> CreateorJoinGameAsync(bool createOnly = false, bool privateSession = false)
         {
             var gameConnection = new GameConnection();
             await StartServicesAsync();
@@ -45,9 +48,14 @@ namespace Unity.MP_FPS
             var options = new SessionOptions()
             {
                 Name = GameSettings.Instance.SessionName,
-                MaxPlayers = GameManager.MaxPlayer
+                MaxPlayers = GameManager.MaxPlayer,
+                IsPrivate = privateSession,
+                SessionProperties = { [ArenaProperty] = new SessionProperty(
+                    GameManager.ActiveServerMapSceneName) }
             }.WithRelayNetwork().WithNetworkHandler(networkHandler);
-            gameConnection.Session = await MultiplayerService.Instance.CreateOrJoinSessionAsync(options.Name, options);
+            gameConnection.Session = createOnly
+                ? await MultiplayerService.Instance.CreateSessionAsync(options)
+                : await MultiplayerService.Instance.CreateOrJoinSessionAsync(options.Name, options);
 
             gameConnection.ConnectEndpoint = await networkHandler.ConnectEndpoint;
             gameConnection.ListenEndpoint = await networkHandler.ListenEndpoint;
@@ -55,7 +63,7 @@ namespace Unity.MP_FPS
             return gameConnection;
         }
 
-        public static async Task<GameConnection> JoinGameAsync()
+        public static async Task<GameConnection> JoinGameAsync(string sessionId = null)
         {
             var gameConnection = new GameConnection();
             await StartServicesAsync();
@@ -65,7 +73,9 @@ namespace Unity.MP_FPS
 
 
             options.WithNetworkHandler(networkHandler);
-            gameConnection.Session = await MultiplayerService.Instance.JoinSessionByCodeAsync(ConnectionSettings.Instance.SessionCode, options);
+            gameConnection.Session = sessionId == null
+                ? await MultiplayerService.Instance.JoinSessionByCodeAsync(ConnectionSettings.Instance.SessionCode, options)
+                : await MultiplayerService.Instance.JoinSessionByIdAsync(sessionId, options);
             gameConnection.ConnectEndpoint = await networkHandler.ConnectEndpoint;
             gameConnection.ListenEndpoint = await networkHandler.ListenEndpoint;
             gameConnection.SessionConnectionType = await networkHandler.SessionConnectionType;
@@ -112,16 +122,28 @@ namespace Unity.MP_FPS
             return Task.FromResult(gameConnection);
         }
 
+        public static async Task<QuerySessionsResults> BrowseSessionsAsync(string continuationToken = null)
+        {
+            await StartServicesAsync();
+            return await MultiplayerService.Instance.QuerySessionsAsync(new QuerySessionsOptions
+            {
+                ContinuationToken = continuationToken
+            });
+        }
+
         static async Task StartServicesAsync()
         {
-            if (UnityServices.State != ServicesInitializationState.Initialized)
+            await ServicesLock.WaitAsync();
+            try
             {
-                await UnityServices.InitializeAsync();
+                if (UnityServices.State != ServicesInitializationState.Initialized)
+                    await UnityServices.InitializeAsync();
+                if (!AuthenticationService.Instance.IsAuthorized)
+                    await AuthenticationService.Instance.SignInAnonymouslyAsync();
             }
-
-            if (!AuthenticationService.Instance.IsAuthorized)
+            finally
             {
-                await AuthenticationService.Instance.SignInAnonymouslyAsync();
+                ServicesLock.Release();
             }
         }
 

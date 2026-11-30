@@ -95,6 +95,7 @@ namespace Unity.MP_FPS
                 Camera mainCamera = MainCameraSingleton.Instance;
                 if (mainCamera != null)
                 {
+                    mainCamera.fieldOfView = GameSettings.Instance.CameraFov;
                     mainCamera.enabled = true;
                     var audioListener = mainCamera.GetComponent<AudioListener>();
                     if (audioListener != null)
@@ -160,7 +161,7 @@ namespace Unity.MP_FPS
         /// <remarks>
         /// It is an asynchronous method because it is waiting on several API like <see cref="GameConnection"/> and <see cref="ScenesLoader"/>.
         /// </remarks>
-        public async void StartGameAsync(CreationType creationType)
+        public async void StartGameAsync(CreationType creationType, string sessionId = null, bool privateSession = false)
         {
             if (GameSettings.Instance.GameState != GlobalGameState.MainMenu)
             {
@@ -210,7 +211,7 @@ namespace Unity.MP_FPS
             m_LoadingGameCancel = new CancellationTokenSource();
             try
             {
-                m_LoadingGame = StartGameAsync(creationType, m_LoadingGameCancel.Token);
+                m_LoadingGame = StartGameAsync(creationType, m_LoadingGameCancel.Token, sessionId, privateSession);
                 await m_LoadingGame;
             }
             catch (OperationCanceledException)
@@ -225,6 +226,8 @@ namespace Unity.MP_FPS
                 // Disposing the token here because the error has been handled and ReturnToMainMenu should not check it.
                 m_LoadingGameCancel.Dispose();
                 m_LoadingGameCancel = null;
+                ConnectionSettings.Instance.ShowDisconnectMessage(
+                    "Could not enter the session. Check your connection or try another match.");
                 ReturnToMainMenuAsync();
                 return;
             }
@@ -243,7 +246,8 @@ namespace Unity.MP_FPS
             LoadingData.Instance.UpdateLoading(LoadingData.LoadingSteps.StartLoading);
         }
 
-        async Task StartGameAsync(CreationType creationType, CancellationToken cancellationToken)
+        async Task StartGameAsync(CreationType creationType, CancellationToken cancellationToken,
+            string sessionId, bool privateSession)
         {
             ActiveServerMapSceneName = GetValidatedMapScene(
                 GameSettings.Instance.SelectedMapScene);
@@ -286,6 +290,12 @@ namespace Unity.MP_FPS
                         GameConnection = await GameConnection.HostGameAsync();
                         break;
                     }
+                case CreationType.CreateRelay:
+                    GameConnection = await GameConnection.CreateorJoinGameAsync(true, privateSession);
+                    break;
+                case CreationType.JoinRelay:
+                    GameConnection = await GameConnection.JoinGameAsync(sessionId);
+                    break;
                 case (CreationType.ConnectAndJoin): //Direct connection - client
                     {
                         GameConnection = await GameConnection.ConnectGameAsync();

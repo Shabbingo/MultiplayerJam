@@ -1,5 +1,6 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.UIElements;
+using Gameplay.Leaderboard;
 using Unity.Entities;
 using Unity.NetCode;
 
@@ -15,14 +16,17 @@ namespace Unity.MP_FPS
         private VisualElement m_RootElement;
         private ProgressBar m_HealthBar;
         private VisualElement m_PlayerHealthBarFill;
-        private VisualElement m_ReflectShieldFrame;
-        private VisualElement m_ReflectCooldownWheel;
-        private VisualElement m_ReflectCooldownTop;
-        private VisualElement m_ReflectCooldownRight;
-        private VisualElement m_ReflectCooldownBottom;
-        private VisualElement m_ReflectCooldownLeft;
-        private VisualElement m_ReflectReadyGlow;
         private Label m_ReflectChargeLabel;
+        private Label m_HealthLabel;
+        private VisualElement m_ShieldRow;
+        private Label m_RoundLabel;
+        private VisualElement m_CardsRow;
+        private VisualElement m_ReloadRing;
+        private float m_ReloadDuration;
+        private float m_ReloadProgress;
+        private float m_ReloadFlashUntil;
+        private int m_PreviousAmmo;
+        private float m_NextCardRefresh;
         private Label m_GraceShieldLabel;
         private ProgressBar m_GraceShieldBar;
         private VisualElement m_DamageIndicatorLeft;
@@ -31,16 +35,19 @@ namespace Unity.MP_FPS
         private VisualElement m_DamageIndicatorRear;
         private VisualElement[] m_DamageIndicators;
         private bool[] m_ActiveDamageIndicators;
-        private ProgressBar m_SelfResizeChargeBar;
-        private ProgressBar m_ShrinkAmmoBar;
         private Label m_ShrinkAmmoLabel;
-        private Label m_SelfShrinkUsesLabel;
-        private Label m_SelfGrowUsesLabel;
         private VisualElement m_UtilityAbilityContainer;
         private Label m_UtilityAbilityLabel;
-        private ProgressBar m_UtilityCooldownBar;
+        private VisualElement m_UtilityCooldownDial;
+        private VisualElement m_UtilityActiveRing;
+        private Label m_UtilityReticleTime;
+        private float m_UtilityCooldownProgress;
+        private float m_UtilityActiveProgress;
+        private float m_UtilityActiveDuration;
+        private VisualElement m_ReflectReticle;
+        private float m_DeflectPulseUntil;
+        private const float k_DeflectPulseDuration = 0.23f;
         private Label m_UtilityStatusLabel;
-        private Label m_ReloadingLabel;
         private VisualElement m_Reticle;
         private CardTestingPanelController m_CardTestingPanel;
 
@@ -70,13 +77,6 @@ namespace Unity.MP_FPS
 
             // Find the UI elements by name
             m_HealthBar = m_RootElement.Q<ProgressBar>("player-health-bar");
-            m_ReflectShieldFrame = m_RootElement.Q<VisualElement>("reflect-shield-frame");
-            m_ReflectCooldownWheel = m_RootElement.Q<VisualElement>("reflect-cooldown-wheel");
-            m_ReflectCooldownTop = m_RootElement.Q<VisualElement>("reflect-cooldown-top");
-            m_ReflectCooldownRight = m_RootElement.Q<VisualElement>("reflect-cooldown-right");
-            m_ReflectCooldownBottom = m_RootElement.Q<VisualElement>("reflect-cooldown-bottom");
-            m_ReflectCooldownLeft = m_RootElement.Q<VisualElement>("reflect-cooldown-left");
-            m_ReflectReadyGlow = m_RootElement.Q<VisualElement>("reflect-ready-glow");
             m_ReflectChargeLabel = m_RootElement.Q<Label>("reflect-charge-label");
             m_GraceShieldLabel = m_RootElement.Q<Label>("grace-shield-label");
             m_GraceShieldBar = m_RootElement.Q<ProgressBar>("grace-shield-bar");
@@ -101,30 +101,41 @@ namespace Unity.MP_FPS
                 m_PlayerHealthBarFill = m_HealthBar.Q<VisualElement>(null, "unity-progress-bar__progress");
             }
 
-            m_SelfResizeChargeBar = m_RootElement.Q<ProgressBar>("player-stamina-bar");
-            if (m_SelfResizeChargeBar != null)
-            {
-                m_SelfResizeChargeBar.style.display = DisplayStyle.None;
-            }
-
             m_ShrinkAmmoLabel = m_RootElement.Q<Label>("shrink-ammo-label");
-            m_ShrinkAmmoBar = m_RootElement.Q<ProgressBar>("shrink-ammo-bar");
-            m_SelfShrinkUsesLabel = m_RootElement.Q<Label>("self-shrink-uses-label");
-            m_SelfGrowUsesLabel = m_RootElement.Q<Label>("self-grow-uses-label");
             m_UtilityAbilityContainer = m_RootElement.Q<VisualElement>(
                 "utility-ability-container");
             m_UtilityAbilityLabel = m_RootElement.Q<Label>(
                 "utility-ability-label");
-            m_UtilityCooldownBar = m_RootElement.Q<ProgressBar>(
-                "utility-cooldown-bar");
+            m_UtilityCooldownDial = m_RootElement.Q("utility-cooldown-dial");
+            m_UtilityActiveRing = m_RootElement.Q("utility-active-ring");
+            m_UtilityReticleTime = m_RootElement.Q<Label>("utility-reticle-time");
+            m_UtilityCooldownDial.generateVisualContent += DrawUtilityCooldownDial;
+            m_UtilityActiveRing.generateVisualContent += DrawUtilityActiveRing;
+            m_ReflectReticle = m_RootElement.Q("reflect-reticle");
+            m_ReflectReticle.generateVisualContent += DrawReflectReticle;
             m_UtilityStatusLabel = m_RootElement.Q<Label>(
                 "utility-status-label");
-            m_ReloadingLabel = m_RootElement.Q<Label>("reloading-label");
             m_Reticle = m_RootElement.Q<VisualElement>("player-reticle");
+            m_HealthLabel = m_RootElement.Q<Label>("health-label");
+            m_ShieldRow = m_RootElement.Q("shield-row");
+            m_RoundLabel = m_RootElement.Q<Label>("hud-round");
+            m_CardsRow = m_RootElement.Q("hud-cards");
+            m_ReloadRing = m_RootElement.Q("reload-ring");
+            m_ReloadRing.generateVisualContent += DrawReloadRing;
+            ResetReloadRing();
+            ResetUtilityActiveRing();
         }
 
         void OnDisable()
         {
+            if (m_ReloadRing != null)
+                m_ReloadRing.generateVisualContent -= DrawReloadRing;
+            if (m_UtilityCooldownDial != null)
+                m_UtilityCooldownDial.generateVisualContent -= DrawUtilityCooldownDial;
+            if (m_UtilityActiveRing != null)
+                m_UtilityActiveRing.generateVisualContent -= DrawUtilityActiveRing;
+            if (m_ReflectReticle != null)
+                m_ReflectReticle.generateVisualContent -= DrawReflectReticle;
             m_CardTestingPanel?.Dispose();
             m_CardTestingPanel = null;
         }
@@ -164,7 +175,13 @@ namespace Unity.MP_FPS
                 m_RootElement.style.display = isInGame ? DisplayStyle.Flex : DisplayStyle.None;
             }
 
-            if (!isInGame) return;
+            if (!isInGame)
+            {
+                ResetReloadRing();
+                ResetUtilityActiveRing();
+                ResetReflectReticle();
+                return;
+            }
 
             // If the world was destroyed (e.g., returned to main menu), try to re-initialize
             if (m_ClientWorld == null || !m_ClientWorld.IsCreated)
@@ -177,6 +194,9 @@ namespace Unity.MP_FPS
             {
                 // No local player entity found, hide the HUD. This occurs when the player is dead.
                 m_RootElement.style.display = DisplayStyle.None;
+                ResetReloadRing();
+                ResetUtilityActiveRing();
+                ResetReflectReticle();
                 return;
             }
 
@@ -185,46 +205,20 @@ namespace Unity.MP_FPS
             Cards.PlayerModifierStacks modifiers =
                 m_LocalPlayerQuery.GetSingleton<Cards.PlayerModifierStacks>();
 
-            m_ReflectShieldFrame?.EnableInClassList(
-                "reflect-shield-active", playerData.ReflectShieldTimeRemaining > 0f);
-            bool hasGraceShield = playerData.GraceShieldMaximum > 0f;
-            bool graceShieldActive = hasGraceShield &&
-                                     playerData.GraceShieldAmount > 0f;
-            m_ReflectShieldFrame?.EnableInClassList(
-                "grace-shield-active", graceShieldActive);
-            if (m_GraceShieldBar != null)
+            bool hasShield = playerData.GraceShieldMaximum > 0f;
+            m_ShieldRow.style.display = hasShield ? DisplayStyle.Flex : DisplayStyle.None;
+            if (hasShield)
             {
-                m_GraceShieldBar.style.display = hasGraceShield
-                    ? DisplayStyle.Flex
-                    : DisplayStyle.None;
-                m_GraceShieldBar.highValue = Mathf.Max(1f,
-                    playerData.GraceShieldMaximum);
+                m_GraceShieldBar.highValue = playerData.GraceShieldMaximum;
                 m_GraceShieldBar.value = playerData.GraceShieldAmount;
+                float recharge = playerData.GraceShieldRechargeDelayRemaining;
+                m_GraceShieldLabel.text = playerData.GraceShieldAmount <= 0f && recharge > 0f
+                    ? $"SHIELD {recharge:0.0}s"
+                    : $"SHIELD {Mathf.CeilToInt(playerData.GraceShieldAmount)}";
             }
-            if (m_GraceShieldLabel != null)
-            {
-                m_GraceShieldLabel.style.display = hasGraceShield
-                    ? DisplayStyle.Flex
-                    : DisplayStyle.None;
-                if (hasGraceShield)
-                {
-                    if (playerData.GraceShieldAmount <= 0f &&
-                        playerData.GraceShieldRechargeDelayRemaining > 0f)
-                    {
-                        m_GraceShieldLabel.text =
-                            $"OVERSHIELD BREAK " +
-                            $"{playerData.GraceShieldRechargeDelayRemaining:0.0}s";
-                    }
-                    else
-                    {
-                        m_GraceShieldLabel.text =
-                            $"OVERSHIELD " +
-                            $"{Mathf.CeilToInt(playerData.GraceShieldAmount)} / " +
-                            $"{Mathf.CeilToInt(playerData.GraceShieldMaximum)}";
-                    }
-                }
-            }
-            UpdateReflectCooldownWheel(in playerData, in modifiers);
+            UpdateReflectStatus(in playerData, in modifiers);
+            UpdateReflectReticle(in playerData);
+            UpdateMatchReadouts(in modifiers);
             UpdateUtilityAbilitySlot(in playerData);
             UpdateDamageIndicator(in playerData);
 
@@ -233,6 +227,7 @@ namespace Unity.MP_FPS
             {
                 m_HealthBar.highValue = playerData.MaxHealth > 0 ? playerData.MaxHealth : 100;
                 m_HealthBar.value = playerData.CurrentHealth;
+                m_HealthLabel.text = $"HEALTH {Mathf.CeilToInt(playerData.CurrentHealth)}";
 
                 float healthRatio = playerData.MaxHealth > 0f
                     ? Mathf.Clamp01(playerData.CurrentHealth / playerData.MaxHealth)
@@ -244,55 +239,15 @@ namespace Unity.MP_FPS
                 m_PlayerHealthBarFill.style.backgroundColor = healthColor;
             }
 
-            if (m_SelfResizeChargeBar != null)
-            {
-                m_SelfResizeChargeBar.style.display = DisplayStyle.None;
-            }
-
-            if (m_SelfShrinkUsesLabel != null && m_SelfGrowUsesLabel != null)
-            {
-                string shrinkBinding = "CTRL";
-                string growBinding = "SHIFT";
-                if (InputSystemManager.TryGetFirstInputUser(out var inputUser))
-                {
-                    var controls = (InputSystem_Actions)inputUser.actions;
-                    shrinkBinding = InputSystemManager.GetBindingDisplayName(
-                        InputSystemManager.GetGameplayAction(controls,
-                            InputSystemManager.SelfShrinkActionName)).ToUpperInvariant();
-                    growBinding = InputSystemManager.GetBindingDisplayName(
-                        InputSystemManager.GetGameplayAction(controls,
-                            InputSystemManager.SelfGrowActionName)).ToUpperInvariant();
-                }
-
-                m_SelfShrinkUsesLabel.text = $"HOLD {shrinkBinding}: SMALL / FAST";
-                m_SelfGrowUsesLabel.text = $"HOLD {growBinding}: LARGE / TOUGH";
-                m_SelfShrinkUsesLabel.style.color = Color.white;
-                m_SelfGrowUsesLabel.style.color = Color.white;
-            }
-
-
-            if (m_ShrinkAmmoLabel != null)
-            {
-                var shrinkWeapon = WeaponManager.Instance.ResolveRuntimeProfile(
-                    WeaponManager.PrimaryWeaponId, in modifiers);
-                int shrinkCapacity = shrinkWeapon.SourceProfile != null
-                    ? shrinkWeapon.MagazineSize
-                    : 0;
-                int shrinkAmmo = playerData.EquippedWeaponID == WeaponManager.PrimaryWeaponId
-                    ? playerData.CurrentAmmo
-                    : playerData.ControllerState.PrimaryWeaponAmmo;
-
-                UpdateAbilityAmmoDisplay(m_ShrinkAmmoLabel, m_ShrinkAmmoBar,
-                    "LMB WEAPON", shrinkAmmo, shrinkCapacity);
-            }
-
-            // Update Reloading Indicator
-            if (m_ReloadingLabel != null)
-            {
-                m_ReloadingLabel.style.display =
-                    playerData.ControllerState.IsReloadingState ? DisplayStyle.Flex : DisplayStyle.None;
-            }
-
+            var weapon = WeaponManager.Instance.ResolveRuntimeProfile(
+                WeaponManager.PrimaryWeaponId, in modifiers);
+            int ammo = playerData.EquippedWeaponID == WeaponManager.PrimaryWeaponId
+                ? playerData.CurrentAmmo : playerData.ControllerState.PrimaryWeaponAmmo;
+            int capacity = weapon.SourceProfile != null ? weapon.MagazineSize : 0;
+            m_ShrinkAmmoLabel.text = $"{ammo} / {capacity}";
+            m_ShrinkAmmoLabel.style.color = ammo <= 0 ? new Color(1f, 0.49f, 0.43f) :
+                ammo <= capacity * 0.3f ? new Color(1f, 0.82f, 0.53f) : Color.white;
+            UpdateReloadRing(in playerData, in modifiers, weapon.ReloadTime, ammo);
             // Update Reticle
             UpdateReticleVisual(playerData, in modifiers);
         }
@@ -384,23 +339,6 @@ namespace Unity.MP_FPS
             }
         }
 
-        private static void UpdateAbilityAmmoDisplay(Label label, ProgressBar bar,
-            string abilityName, int ammo, int capacity)
-        {
-            label.text = $"{abilityName}  {ammo} / {capacity}";
-            label.style.color = ammo <= 0
-                ? Color.red
-                : ammo <= capacity * 0.3f
-                    ? Color.yellow
-                    : Color.white;
-
-            if (bar != null)
-            {
-                bar.highValue = Mathf.Max(1, capacity);
-                bar.value = ammo;
-            }
-        }
-
         private void UpdateUtilityAbilitySlot(
             in PredictedPlayerGhost playerData)
         {
@@ -415,15 +353,18 @@ namespace Unity.MP_FPS
             if (InputSystemManager.TryGetFirstInputUser(out var inputUser))
             {
                 var controls = (InputSystem_Actions)inputUser.actions;
-                binding = InputSystemManager.GetBindingDisplayName(
-                    InputSystemManager.GetGameplayAction(controls,
-                        InputSystemManager.UtilityActionName)).ToUpperInvariant();
+                var action = InputSystemManager.GetGameplayAction(controls,
+                    InputSystemManager.UtilityActionName);
+                if (!string.Equals(action.bindings[0].effectivePath, "<Mouse>/rightButton",
+                        System.StringComparison.OrdinalIgnoreCase))
+                    binding = InputSystemManager.GetBindingDisplayName(action).ToUpperInvariant();
             }
 
             if (m_UtilityAbilityLabel != null)
             {
                 m_UtilityAbilityLabel.text =
-                    $"{binding}  {UtilityAbilityCatalog.GetDisplayName(ability)}";
+                    ability == UtilityAbility.None ? "UTILITY" :
+                        $"{binding} · {UtilityAbilityCatalog.GetDisplayName(ability)}";
             }
 
             float duration = Mathf.Max(0.1f,
@@ -432,102 +373,244 @@ namespace Unity.MP_FPS
                     : 10f);
             float remaining = Mathf.Max(0f,
                 playerData.UtilityCooldownTimeRemaining);
-            if (m_UtilityCooldownBar != null)
+            m_UtilityCooldownDial.style.display = ability == UtilityAbility.None
+                ? DisplayStyle.None : DisplayStyle.Flex;
+            float cooldownProgress = 1f - Mathf.Clamp01(remaining / duration);
+            if (m_UtilityCooldownProgress != cooldownProgress)
             {
-                m_UtilityCooldownBar.highValue = duration;
-                m_UtilityCooldownBar.value = duration - remaining;
+                m_UtilityCooldownProgress = cooldownProgress;
+                m_UtilityCooldownDial.MarkDirtyRepaint();
             }
 
-            bool isActive = playerData.UtilityEffectTimeRemaining > 0f;
-            bool isReady = remaining <= 0f && ability != UtilityAbility.None;
-            m_UtilityAbilityContainer.EnableInClassList(
-                "utility-active", isActive);
-            m_UtilityAbilityContainer.EnableInClassList(
-                "utility-ready", isReady && !isActive);
-            if (m_UtilityStatusLabel != null)
+            float active = ability == UtilityAbility.None ? 0f : playerData.UtilityEffectTimeRemaining;
+            if (active > 0f)
             {
-                string activeStatus = ability switch
-                {
-                    UtilityAbility.ActiveCamo => "CAMOUFLAGED",
-                    UtilityAbility.ForwardCharge => "CHARGING",
-                    UtilityAbility.MegaJump => "LAUNCHING",
-                    UtilityAbility.SmallDash => "DASHING",
-                    _ => "SCANNING"
-                };
-                m_UtilityStatusLabel.text = isActive
-                    ? $"{activeStatus}  {playerData.UtilityEffectTimeRemaining:0.0}s"
-                    : isReady
-                        ? "READY"
-                        : $"COOLDOWN  {remaining:0.0}s";
+                m_UtilityActiveDuration = Mathf.Max(m_UtilityActiveDuration, active);
+                m_UtilityActiveProgress = Mathf.Clamp01(active / m_UtilityActiveDuration);
+                m_UtilityActiveRing.style.display = DisplayStyle.Flex;
+                m_UtilityReticleTime.style.display = DisplayStyle.Flex;
+                m_UtilityReticleTime.text = $"{Mathf.Ceil(active * 10f) / 10f:0.0} s";
+                m_UtilityActiveRing.MarkDirtyRepaint();
             }
+            else
+            {
+                ResetUtilityActiveRing();
+            }
+            m_UtilityStatusLabel.text = ability == UtilityAbility.None ? "—" :
+                remaining > 0f ? $"READY IN {Mathf.Ceil(remaining * 10f) / 10f:0.0} s" : "READY";
         }
 
-        private void UpdateReflectCooldownWheel(in PredictedPlayerGhost playerData,
+        private void UpdateReflectStatus(in PredictedPlayerGhost playerData,
             in Cards.PlayerModifierStacks modifiers)
         {
-            if (m_ReflectCooldownWheel == null)
+            int charges = playerData.ReflectCharges;
+            string status = playerData.ReflectShieldTimeRemaining > 0f
+                ? $"REFLECT ACTIVE  {playerData.ReflectShieldTimeRemaining:0.0}s"
+                : charges > 0
+                    ? $"REFLECT READY  {charges}/{Mathf.Max(1, playerData.MaxReflectCharges)}"
+                    : $"REFLECT  {playerData.ReflectCooldownTimeRemaining:0.0}s";
+            if (modifiers.SecondChance > 0 && playerData.SecondChanceUsesRemaining >= 0)
+                status += $"  ·  SECOND CHANCE {playerData.SecondChanceUsesRemaining}";
+            m_ReflectChargeLabel.text = status;
+        }
+
+        private void ResetReflectReticle()
+        {
+            m_ReflectReticle.style.display = DisplayStyle.None;
+            m_DeflectPulseUntil = 0f;
+        }
+
+        private void UpdateReflectReticle(in PredictedPlayerGhost playerData)
+        {
+            float remaining = playerData.ReflectShieldTimeRemaining;
+            bool active = remaining > 0f;
+            if (active && VisualEffectManager.ClientInstance is { } effects)
+                m_DeflectPulseUntil = effects.LastLocalDeflectTime + k_DeflectPulseDuration;
+            m_ReflectReticle.style.display = active ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!active)
             {
+                m_DeflectPulseUntil = 0f;
                 return;
             }
 
-            float cooldownDuration = Mathf.Max(
-                0.01f, playerData.ReflectCooldownDuration);
-            float cooldownProgress = 1f - Mathf.Clamp01(
-                playerData.ReflectCooldownTimeRemaining / cooldownDuration);
-            SetSegmentWidth(m_ReflectCooldownTop,
-                Mathf.Clamp01(cooldownProgress * 4f));
-            SetSegmentHeight(m_ReflectCooldownRight,
-                Mathf.Clamp01(cooldownProgress * 4f - 1f));
-            SetSegmentWidth(m_ReflectCooldownBottom,
-                Mathf.Clamp01(cooldownProgress * 4f - 2f));
-            SetSegmentHeight(m_ReflectCooldownLeft,
-                Mathf.Clamp01(cooldownProgress * 4f - 3f));
+            m_ReflectReticle.style.opacity = Mathf.Clamp01(remaining / 0.12f);
+            m_ReflectReticle.MarkDirtyRepaint();
+        }
 
-            bool isReady = playerData.ReflectCharges > 0;
-            string secondChanceStatus = modifiers.SecondChance > 0 &&
-                                        playerData.SecondChanceUsesRemaining >= 0
-                ? $"\nSECOND CHANCE: {playerData.SecondChanceUsesRemaining} / " +
-                  $"{modifiers.SecondChance}"
-                : string.Empty;
-            m_ReflectCooldownWheel.tooltip =
-                $"REFLECT: {playerData.ReflectCharges} / " +
-                $"{Mathf.Max(1, playerData.MaxReflectCharges)}" +
-                secondChanceStatus;
-            if (m_ReflectChargeLabel != null)
+        private void DrawReflectReticle(MeshGenerationContext context)
+        {
+            float x = m_ReflectReticle.contentRect.center.x;
+            float pulse = Mathf.Clamp01((m_DeflectPulseUntil - Time.unscaledTime) / k_DeflectPulseDuration);
+            var painter = context.painter2D;
+            var ice = new Color(0.71f, 0.91f, 1f);
+            painter.lineCap = LineCap.Round;
+            for (int i = 0; i < 2; i++)
             {
-                m_ReflectChargeLabel.text =
-                    playerData.ReflectShieldTimeRemaining > 0f
-                        ? $"SHIELD {playerData.ReflectShieldTimeRemaining:0.0}s"
-                        : $"REFLECT {playerData.ReflectCharges} / " +
-                          $"{Mathf.Max(1, playerData.MaxReflectCharges)}";
-            }
-            float pulse = 0.55f + 0.45f *
-                (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5f));
-            m_ReflectCooldownWheel.style.opacity = isReady ? pulse : 0.85f;
+                float spread = 21f - i * 4f;
+                float y = 28f + i * 8f;
+                if (pulse > 0f)
+                {
+                    DrawReflectArc(painter, x, y, spread, 9f,
+                        new Color(0.30f, 0.75f, 1f, pulse * 0.22f));
+                    DrawReflectArc(painter, x, y, spread, 5f,
+                        new Color(ice.r, ice.g, ice.b, pulse * 0.48f));
+                }
 
-            if (m_ReflectReadyGlow != null)
-            {
-                m_ReflectReadyGlow.style.display = isReady
-                    ? DisplayStyle.Flex
-                    : DisplayStyle.None;
-                m_ReflectReadyGlow.style.opacity = pulse;
+                Color line = Color.Lerp(ice, Color.white, pulse);
+                line.a = Mathf.Lerp(i == 0 ? 0.9f : 0.65f, 1f, pulse);
+                DrawReflectArc(painter, x, y, spread, 1.6f, line);
             }
         }
 
-        private static void SetSegmentWidth(VisualElement segment, float progress)
+        private static void DrawReflectArc(Painter2D painter, float x, float y,
+            float spread, float width, Color color)
         {
-            if (segment != null)
-            {
-                segment.style.width = Length.Percent(progress * 100f);
-            }
+            painter.lineWidth = width;
+            painter.strokeColor = color;
+            painter.BeginPath();
+            painter.MoveTo(new Vector2(x - spread, y));
+            painter.QuadraticCurveTo(new Vector2(x, y - 10f), new Vector2(x + spread, y));
+            painter.Stroke();
         }
 
-        private static void SetSegmentHeight(VisualElement segment, float progress)
+        private void UpdateMatchReadouts(in Cards.PlayerModifierStacks modifiers)
         {
-            if (segment != null)
+            var manager = LeaderboardManager.ClientInstance;
+            int countdown = manager == null ? 0 : Mathf.CeilToInt(manager.RoundStartTimeRemaining);
+            string round = manager == null || manager.CurrentRound <= 0 ? string.Empty :
+                countdown > 0 ? $"ROUND {manager.CurrentRound}  /  {countdown}s" :
+                    $"ROUND {manager.CurrentRound}";
+            m_RoundLabel.text = round;
+            m_RoundLabel.style.display = round.Length == 0 ? DisplayStyle.None : DisplayStyle.Flex;
+
+            if (Time.unscaledTime < m_NextCardRefresh) return;
+            m_NextCardRefresh = Time.unscaledTime + 0.15f;
+            var catalog = WeaponManager.Instance?.CardModifierCatalog;
+            int shown = 0;
+            int overflow = 0;
+            if (catalog != null)
             {
-                segment.style.height = Length.Percent(progress * 100f);
+                foreach (var card in catalog.Cards)
+                {
+                    if (card == null) continue;
+                    int count = modifiers.GetCardStacks(card, Cards.ModifierTarget.LeftHand) +
+                        modifiers.GetCardStacks(card, Cards.ModifierTarget.RightHand) +
+                        modifiers.GetCardStacks(card, Cards.ModifierTarget.Self);
+                    if (count == 0) continue;
+                    if (shown == 5)
+                    {
+                        overflow++;
+                        continue;
+                    }
+
+                    VisualElement icon = GetCardSlot(shown++);
+                    var label = (Label)icon[0];
+                    if (ReferenceEquals(icon.userData, card) && label.userData is int oldCount &&
+                        oldCount == count) continue;
+                    icon.userData = card;
+                    icon.style.backgroundImage = card.Icon != null
+                        ? new StyleBackground(card.Icon) : StyleKeyword.Null;
+                    string name = card.DisplayName.Trim();
+                    string badge = name.Substring(0, Mathf.Min(2, name.Length)).ToUpperInvariant();
+                    label.text = card.Icon == null ? $"{badge} ×{count}" : $"×{count}";
+                    label.userData = count;
+                }
             }
+            if (overflow > 0)
+            {
+                var slot = GetCardSlot(shown++);
+                slot.userData = null;
+                slot.style.backgroundImage = StyleKeyword.Null;
+                ((Label)slot[0]).text = $"+{overflow}";
+            }
+            while (m_CardsRow.childCount > shown)
+                m_CardsRow.RemoveAt(m_CardsRow.childCount - 1);
+        }
+
+        private VisualElement GetCardSlot(int index)
+        {
+            if (index < m_CardsRow.childCount) return m_CardsRow[index];
+            var slot = new VisualElement { pickingMode = PickingMode.Ignore };
+            slot.AddToClassList("dock-card");
+            slot.Add(new Label { pickingMode = PickingMode.Ignore });
+            m_CardsRow.Add(slot);
+            return slot;
+        }
+
+        private void ResetReloadRing()
+        {
+            m_ReloadDuration = 0f;
+            m_ReloadFlashUntil = 0f;
+            m_ReloadRing.style.display = DisplayStyle.None;
+        }
+
+        private void UpdateReloadRing(in PredictedPlayerGhost playerData,
+            in Cards.PlayerModifierStacks modifiers, float baseDuration, int ammo)
+        {
+            bool reloading = playerData.ControllerState.IsReloadingState &&
+                playerData.EquippedWeaponID == WeaponManager.PrimaryWeaponId;
+            float now = Time.unscaledTime;
+            if (reloading)
+            {
+                if (m_ReloadDuration <= 0f)
+                    m_ReloadDuration = Mathf.Max(0.001f, Mathf.Max(playerData.ReloadTimer,
+                        FirstPersonController.GetModifiedReloadTime(baseDuration, in playerData, in modifiers)));
+                m_ReloadFlashUntil = 0f;
+                m_ReloadProgress = Mathf.Clamp01(1f - playerData.ReloadTimer / m_ReloadDuration);
+            }
+            else if (m_ReloadDuration > 0f)
+            {
+                m_ReloadDuration = 0f;
+                m_ReloadProgress = 1f;
+                m_ReloadFlashUntil = ammo > m_PreviousAmmo ? now + 0.18f : 0f;
+            }
+            m_PreviousAmmo = ammo;
+            bool visible = reloading || now < m_ReloadFlashUntil;
+            m_ReloadRing.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            if (visible) m_ReloadRing.MarkDirtyRepaint();
+        }
+
+        private void ResetUtilityActiveRing()
+        {
+            m_UtilityActiveDuration = 0f;
+            m_UtilityActiveRing.style.display = DisplayStyle.None;
+            m_UtilityReticleTime.style.display = DisplayStyle.None;
+        }
+
+        private void DrawUtilityCooldownDial(MeshGenerationContext context) =>
+            DrawTimerRing(context, m_UtilityCooldownDial, m_UtilityCooldownProgress,
+                new Color(0.74f, 0.51f, 1f));
+
+        private void DrawUtilityActiveRing(MeshGenerationContext context) =>
+            DrawTimerRing(context, m_UtilityActiveRing, m_UtilityActiveProgress,
+                new Color(1f, 0.76f, 0.29f));
+
+        private void DrawReloadRing(MeshGenerationContext context)
+        {
+            float alpha = m_ReloadFlashUntil > 0f
+                ? Mathf.Clamp01((m_ReloadFlashUntil - Time.unscaledTime) / 0.18f) : 1f;
+            DrawTimerRing(context, m_ReloadRing, m_ReloadProgress,
+                new Color(0.30f, 0.91f, 1f, alpha));
+        }
+
+        private static void DrawTimerRing(MeshGenerationContext context,
+            VisualElement ring, float progress, Color color)
+        {
+            Vector2 center = ring.contentRect.center;
+            float radius = Mathf.Min(center.x, center.y) - 3f;
+            if (radius <= 0f) return;
+            var painter = context.painter2D;
+            painter.lineWidth = 2f;
+            painter.strokeColor = new Color(0.75f, 0.83f, 0.9f, 0.28f * color.a);
+            painter.BeginPath();
+            painter.Arc(center, radius, 0f, 360f);
+            painter.Stroke();
+            if (progress <= 0f) return;
+            painter.lineCap = LineCap.Round;
+            painter.strokeColor = color;
+            painter.BeginPath();
+            painter.Arc(center, radius, -90f, -90f + 360f * progress, ArcDirection.Clockwise);
+            painter.Stroke();
         }
 
         private void UpdateReticleVisual(PredictedPlayerGhost playerData,
@@ -596,7 +679,6 @@ namespace Unity.MP_FPS
             // Weapon reloading
             if (isReloading)
             {
-                greyReticleVisual = true;
                 m_shotFeedbackTimer = 0f;
             }
             // Weapon is on cooldown AND we are not in the shot feedback window.

@@ -47,6 +47,7 @@ namespace Unity.MP_FPS
         private Queue<ClientHitConfirmedRpc> m_HitConfirmationQueue = new();
         private readonly Queue<ClientCardParticlesRpc> m_CardParticlesQueue = new();
         private HashSet<ulong> m_PendingHitConfirmationKeys = new();
+        public float LastLocalDeflectTime { get; private set; } = float.NegativeInfinity;
 
         [SerializeField] private GameObject m_PlayerExplosionPrefab;
         [SerializeField, Tooltip("Non-spatial confirmation played only for the player whose attack hit an opponent.")]
@@ -85,6 +86,14 @@ namespace Unity.MP_FPS
             {
                 AttackerNetworkId = attackerNetworkId
             });
+        }
+
+        public void Server_RequestDeflectConfirmation(int defenderNetworkId, uint hitTick)
+        {
+            // Positive IDs carry hit confirmations. Complementing a valid owner ID
+            // reserves a separate cue which older clients safely ignore.
+            if (defenderNetworkId > 0)
+                Server_RequestHitConfirmation(~defenderNetworkId, hitTick);
         }
 
         public void Server_RequestPlayerExplosion(Vector3 position)
@@ -163,6 +172,12 @@ namespace Unity.MP_FPS
 
             while (GhostGameObject.ConsumeRPC(out ClientHitConfirmedRpc hitRpc))
             {
+                if (localPlayerNetworkId > 0 && hitRpc.AttackerNetworkId == ~localPlayerNetworkId)
+                {
+                    LastLocalDeflectTime = Time.unscaledTime;
+                    continue;
+                }
+
                 if (hitRpc.AttackerNetworkId == localPlayerNetworkId &&
                     m_HitMarkerSound != null &&
                     GameManager.Instance?.SoundSystem != null)

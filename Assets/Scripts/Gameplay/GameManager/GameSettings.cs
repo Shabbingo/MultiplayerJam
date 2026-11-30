@@ -46,8 +46,6 @@ namespace Unity.MP_FPS
         // installs from the new 40-degree baseline once.
         const string k_CameraFovKey = "CameraFovV2";
         const string k_ToggleSelfResizeKey = "ToggleSelfResize";
-        const string k_KillLimitKey = "MatchKillLimit";
-        const string k_TimeLimitMinutesKey = "MatchTimeLimitMinutes";
         const string k_SelectedMapSceneKey = "SelectedMapScene";
 
         GameSettings()
@@ -62,9 +60,6 @@ namespace Unity.MP_FPS
             m_CameraFov = Mathf.Clamp(
                 PlayerPrefs.GetFloat(k_CameraFovKey, 40f), 40f, 110f);
             m_ToggleSelfResize = PlayerPrefs.GetInt(k_ToggleSelfResizeKey, 1) != 0;
-            m_MatchKillLimit = Mathf.Clamp(PlayerPrefs.GetInt(k_KillLimitKey, 20), 1, 100);
-            m_MatchTimeLimitMinutes = Mathf.Clamp(
-                PlayerPrefs.GetInt(k_TimeLimitMinutesKey, 10), 1, 60);
             m_SelectedMapScene = PlayerPrefs.GetString(
                 k_SelectedMapSceneKey, GameManager.GameSceneName);
         }
@@ -261,6 +256,18 @@ namespace Unity.MP_FPS
         }
 
         float m_MouseSensitivity = 1.5f;
+        bool m_InvertLookY = PlayerPrefs.GetInt("InvertLookY", 0) != 0;
+
+        public bool InvertLookY
+        {
+            get => m_InvertLookY;
+            set
+            {
+                m_InvertLookY = value;
+                PlayerPrefs.SetInt("InvertLookY", value ? 1 : 0);
+            }
+        }
+
         [CreateProperty]
         public float MouseSensitivity
         {
@@ -320,44 +327,6 @@ namespace Unity.MP_FPS
 
                 m_ToggleSelfResize = value;
                 PlayerPrefs.SetInt(k_ToggleSelfResizeKey, value ? 1 : 0);
-                Notify();
-            }
-        }
-
-        int m_MatchKillLimit = 20;
-        [CreateProperty]
-        public int MatchKillLimit
-        {
-            get => m_MatchKillLimit;
-            set
-            {
-                int clampedValue = Mathf.Clamp(value, 1, 100);
-                if (m_MatchKillLimit == clampedValue)
-                {
-                    return;
-                }
-
-                m_MatchKillLimit = clampedValue;
-                PlayerPrefs.SetInt(k_KillLimitKey, clampedValue);
-                Notify();
-            }
-        }
-
-        int m_MatchTimeLimitMinutes = 10;
-        [CreateProperty]
-        public int MatchTimeLimitMinutes
-        {
-            get => m_MatchTimeLimitMinutes;
-            set
-            {
-                int clampedValue = Mathf.Clamp(value, 1, 60);
-                if (m_MatchTimeLimitMinutes == clampedValue)
-                {
-                    return;
-                }
-
-                m_MatchTimeLimitMinutes = clampedValue;
-                PlayerPrefs.SetInt(k_TimeLimitMinutesKey, clampedValue);
                 Notify();
             }
         }

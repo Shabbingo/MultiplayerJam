@@ -30,7 +30,9 @@ namespace Unity.MP_FPS
      {
          CreateOrJoin = 0,
          Host = 1,
-         ConnectAndJoin = 2
+         ConnectAndJoin = 2,
+         CreateRelay,
+         JoinRelay
      }
 
      public class ConnectionSettings : INotifyBindablePropertyChanged

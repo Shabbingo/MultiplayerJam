@@ -1287,6 +1287,8 @@ namespace Unity.MP_FPS
             mainCameraInstance.name = $"MainCamera_{PlayerIndex}";
 
             m_PlayerCamera = mainCameraInstance.GetComponent<Camera>();
+            if (GameSettings.Instance != null)
+                m_PlayerCamera.fieldOfView = GameSettings.Instance.CameraFov;
 
             var audioListener = mainCameraInstance.GetComponent<AudioListener>();
             if (audioListener != null)

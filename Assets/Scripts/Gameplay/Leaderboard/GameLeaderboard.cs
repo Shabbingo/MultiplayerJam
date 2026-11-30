@@ -169,6 +169,7 @@ namespace Gameplay.Leaderboard
             [GhostField] public int Kills;
             [GhostField] public int Deaths;
             [GhostField] public int RoundWins;
+            [GhostField] public PlayerModifierStacks HeldCards;
         }
 
         public override void OnGhostLinked()
@@ -369,11 +370,26 @@ namespace Gameplay.Leaderboard
             _roundStateSyncTimer -= deltaTime;
             if (_roundStateSyncTimer <= 0f)
             {
+                RefreshScoreboardCards(buffer);
                 BroadcastRoundState();
                 _roundStateSyncTimer = 0.5f;
             }
 
             UpdateRoundState(deltaTime, buffer);
+        }
+
+        private void RefreshScoreboardCards(DynamicBuffer<PlayerScoreEntry> scores)
+        {
+            var store = World.GetExistingSystemManaged<PlayerRunModifierStoreSystem>();
+            if (store == null) return;
+            for (int i = 0; i < scores.Length; i++)
+            {
+                var entry = scores[i];
+                var held = store.GetOrCreate(entry.NetworkId);
+                if (held.Equals(entry.HeldCards)) continue;
+                entry.HeldCards = held;
+                scores[i] = entry;
+            }
         }
 
         public void UpdateClient(float deltaTime)

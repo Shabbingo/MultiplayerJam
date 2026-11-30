@@ -1,5 +1,6 @@
 <ui:UXML xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" noNamespaceSchemaLocation="../../../UIElementsSchema/UIElements.xsd" editor-extension-mode="False">
     <Style src="project://database/Assets/UI%20Toolkit/GameUI/GameUIStyleSheet.uss?fileID=7433441132597879392&amp;guid=35b9b2a65173fdb47ad41dfdb0b5a02a&amp;type=3#GameUIStyleSheet" />
+    <Style src="LobbyFirst.uss" />
     <ui:VisualElement name="Canvas" picking-mode="Ignore" class="canvas canvas-transparent-background">
         <ui:VisualElement name="Container" picking-mode="Ignore" class="container container-in-game">
             <ui:VisualElement name="UIWrapper" picking-mode="Ignore">
@@ -7,13 +8,28 @@
                     <ui:Label text="Respawning in X..." name="RespawnMessage" picking-mode="Ignore" />
                 </ui:VisualElement>
             </ui:VisualElement>
-            <ui:VisualElement name="LobbyPanel" class="lobby-panel">
-                <ui:Label text="MATCH LOBBY" name="LobbyTitle" class="lobby-title" picking-mode="Ignore"/>
-                <ui:Label text="SESSION" name="LobbySession" class="lobby-session" picking-mode="Ignore"/>
-                <ui:Label text="PLAYERS 0" name="LobbyPlayerCount" class="lobby-player-count" picking-mode="Ignore"/>
-                <ui:Label text="Waiting for players..." name="LobbyPlayerList" class="lobby-player-list" picking-mode="Ignore"/>
+            <ui:VisualElement name="LobbyPanel" class="lobby-panel lf-live-lobby">
+                <ui:Label text="MATCH LOBBY" name="LobbyTitle" class="lf-title" picking-mode="Ignore"/>
+                <ui:VisualElement class="lf-toolbar">
+                    <ui:Label text="SESSION" name="LobbySession" class="lobby-session lf-spacer" picking-mode="Ignore"/>
+                    <ui:Button text="Copy" name="LobbyCopyCode" />
+                </ui:VisualElement>
+                <ui:VisualElement class="lf-toolbar">
+                    <ui:VisualElement class="lf-content">
+                        <ui:Label text="PLAYERS 0" name="LobbyPlayerCount" class="lobby-player-count" picking-mode="Ignore"/>
+                        <ui:Label text="Waiting for players..." name="LobbyPlayerList" class="lobby-player-list" picking-mode="Ignore"/>
+                    </ui:VisualElement>
+                    <ui:VisualElement class="lf-content">
+                        <ui:Label text="Arena" class="lf-subheading" />
+                        <ui:Label name="LobbyArena" />
+                        <ui:Label text="Arena preview · WIP" class="lf-wip" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
                 <ui:Label text="WAITING FOR HOST" name="LobbyStatus" class="lobby-status" picking-mode="Ignore"/>
-                <ui:Button text="START MATCH" name="LobbyStartButton" class="lobby-start-button"/>
+                <ui:VisualElement class="lf-toolbar">
+                    <ui:Button text="START MATCH" name="LobbyStartButton" class="lf-primary lf-spacer"/>
+                    <ui:Button text="LEAVE" name="LobbyLeave" />
+                </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>

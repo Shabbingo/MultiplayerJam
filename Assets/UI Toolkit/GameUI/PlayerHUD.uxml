@@ -1,37 +1,41 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
     <Style src="project://database/Assets/UI%20Toolkit/GameUI/PlayerHUD.uss?fileID=7433441132597879392&amp;guid=89bbe73027f904b8da50bf55484c285f&amp;type=3#PlayerHUD"/>
-    <ui:VisualElement name="left-ability-container" picking-mode="Ignore" class="ability-side-panel">
-        <ui:Label name="shrink-ammo-label" text="LMB SHRINK 0 / 0" class="ability-ammo-label side-label-left"/>
-        <ui:ProgressBar value="0" title="SHRINK" name="shrink-ammo-bar" class="kits-progress-bar kits-ammo-bar ability-ammo-bar"/>
-        <ui:Label name="self-shrink-uses-label" text="SELF SHRINK" class="self-resize-ammo-label side-label-left"/>
-    </ui:VisualElement>
-    <ui:VisualElement name="right-resize-container" picking-mode="Ignore" class="ability-side-panel">
-        <ui:Label name="self-grow-uses-label" text="SELF GROW" class="self-resize-ammo-label side-label-right"/>
-    </ui:VisualElement>
-    <ui:VisualElement name="utility-ability-container" picking-mode="Ignore" class="utility-ability-slot">
-        <ui:Label name="utility-ability-label" text="RMB  PING SCAN" class="utility-ability-label"/>
-        <ui:ProgressBar value="10" high-value="10" title="UTILITY" name="utility-cooldown-bar" class="kits-progress-bar utility-cooldown-bar"/>
-        <ui:Label name="utility-status-label" text="READY" class="utility-status-label"/>
-    </ui:VisualElement>
-    <ui:VisualElement name="health-info-container" picking-mode="Ignore">
-        <ui:VisualElement name="reflect-shield-frame" picking-mode="Ignore">
-            <ui:VisualElement name="reflect-ready-glow" picking-mode="Ignore"/>
-            <ui:VisualElement name="reflect-cooldown-wheel" picking-mode="Ignore">
-                <ui:VisualElement name="reflect-cooldown-top" class="reflect-cooldown-segment" picking-mode="Ignore"/>
-                <ui:VisualElement name="reflect-cooldown-right" class="reflect-cooldown-segment" picking-mode="Ignore"/>
-                <ui:VisualElement name="reflect-cooldown-bottom" class="reflect-cooldown-segment" picking-mode="Ignore"/>
-                <ui:VisualElement name="reflect-cooldown-left" class="reflect-cooldown-segment" picking-mode="Ignore"/>
-            </ui:VisualElement>
-            <ui:ProgressBar value="80" high-value="80" title="OVERSHIELD" name="grace-shield-bar" class="kits-progress-bar"/>
-            <ui:ProgressBar value="63.8" title="HEALTH" name="player-health-bar" class="kits-progress-bar"/>
-            <ui:Label name="grace-shield-label" text="OVERSHIELD 80 / 80" picking-mode="Ignore"/>
-            <ui:Label name="reflect-charge-label" text="REFLECT 1 / 1" picking-mode="Ignore" style="position: absolute; right: 10px; top: 7px; color: white; font-size: 11px; -unity-font-style: bold;"/>
-        </ui:VisualElement>
-        <ui:ProgressBar name="player-stamina-bar" low-value="0" high-value="5" value="5" title="SHRINK" class="kits-progress-bar kits-shrink-resource-bar"/>
-        <ui:Label name="reloading-label" text="RELOADING"/>
-    </ui:VisualElement>
     <ui:VisualElement name="reticle-container" picking-mode="Ignore">
         <ui:VisualElement name="player-reticle" picking-mode="Ignore"/>
+        <ui:VisualElement name="reload-ring" picking-mode="Ignore"/>
+        <ui:VisualElement name="utility-active-ring" picking-mode="Ignore"/>
+        <ui:VisualElement name="reflect-reticle" picking-mode="Ignore"/>
+        <ui:Label name="utility-reticle-time" picking-mode="Ignore"/>
+    </ui:VisualElement>
+    <ui:VisualElement name="hud-top" picking-mode="Ignore">
+        <ui:Label name="hud-round" picking-mode="Ignore"/>
+        <ui:VisualElement name="hud-cards" picking-mode="Ignore"/>
+    </ui:VisualElement>
+    <ui:VisualElement name="center-dock" picking-mode="Ignore">
+        <ui:Label name="reflect-charge-label" picking-mode="Ignore"/>
+        <ui:VisualElement class="dock-row" picking-mode="Ignore">
+            <ui:VisualElement class="dock-side dock-ammo" picking-mode="Ignore">
+                <ui:Label text="LEFT HAND" class="dock-caption" picking-mode="Ignore"/>
+                <ui:Label name="shrink-ammo-label" class="dock-value" picking-mode="Ignore"/>
+            </ui:VisualElement>
+            <ui:VisualElement class="dock-vitals" picking-mode="Ignore">
+                <ui:VisualElement name="shield-row" class="dock-vital" picking-mode="Ignore">
+                    <ui:Label name="grace-shield-label" class="dock-meter-label" picking-mode="Ignore"/>
+                    <ui:ProgressBar name="grace-shield-bar" class="dock-meter" picking-mode="Ignore"/>
+                </ui:VisualElement>
+                <ui:VisualElement class="dock-vital" picking-mode="Ignore">
+                    <ui:Label name="health-label" class="dock-meter-label" picking-mode="Ignore"/>
+                    <ui:ProgressBar name="player-health-bar" class="dock-meter" picking-mode="Ignore"/>
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement name="utility-ability-container" class="dock-side dock-utility" picking-mode="Ignore">
+                <ui:Label name="utility-ability-label" class="dock-caption" picking-mode="Ignore"/>
+                <ui:VisualElement class="dock-utility-readouts" picking-mode="Ignore">
+                    <ui:VisualElement name="utility-cooldown-dial" picking-mode="Ignore"/>
+                    <ui:Label name="utility-status-label" class="dock-utility-status" picking-mode="Ignore"/>
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
     </ui:VisualElement>
     <ui:VisualElement name="damage-indicator-layer" picking-mode="Ignore">
         <ui:VisualElement name="damage-indicator-left" picking-mode="Ignore" class="damage-indicator damage-indicator-side damage-indicator-left"/>

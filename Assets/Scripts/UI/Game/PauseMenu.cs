@@ -1,3 +1,5 @@
+using System;
+using System.Globalization;
 using Unity.Properties;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -38,10 +40,21 @@ namespace Unity.MP_FPS
         Button m_CardTestingBindingButton;
         InputActionRebindingExtensions.RebindingOperation m_RebindOperation;
         int m_IgnorePauseToggleFrame = -1;
+        static readonly string[] SettingsTabs = { "Controls", "Audio", "Video", "Accessibility" };
+        VisualElement m_Root;
+        VisualElement m_PauseActions;
+        VisualElement m_SettingsPanel;
+        Button m_SettingsButton;
+        Button m_SettingsBack;
+        Toggle m_InvertY;
+        Slider[] m_VolumeSliders;
+        readonly Action[] m_SelectTab = new Action[SettingsTabs.Length];
+        bool m_SettingsOpen;
 
         void OnEnable()
         {
             var root = GetComponent<UIDocument>().rootVisualElement;
+            m_Root = root;
             GameInput.Actions.UI.TogglePauseMenu.performed += TogglePauseMenuVisibility;
 
             root.SetBinding("style.display", new DataBinding
@@ -85,6 +98,31 @@ namespace Unity.MP_FPS
             m_UtilityBindingButton.clicked += StartUtilityRebind;
             m_CardTestingBindingButton.clicked += StartCardTestingRebind;
             RefreshBindings();
+
+            m_PauseActions = root.Q("PauseActions");
+            m_SettingsPanel = root.Q("PauseSettings");
+            m_SettingsButton = root.Q<Button>("PauseSettingsButton");
+            m_SettingsBack = root.Q<Button>("PauseSettingsBack");
+            m_SettingsButton.clicked += OpenSettings;
+            m_SettingsBack.clicked += CloseSettings;
+            m_InvertY = root.Q<Toggle>("PauseInvertY");
+            m_InvertY.RegisterValueChangedCallback(OnInvertYChanged);
+            m_VolumeSliders = new[]
+            {
+                root.Q<Slider>("PauseMasterVolume"),
+                root.Q<Slider>("PauseMusicVolume"),
+                root.Q<Slider>("PauseEffectsVolume")
+            };
+            foreach (var slider in m_VolumeSliders)
+                slider.RegisterValueChangedCallback(OnVolumeChanged);
+
+            for (int i = 0; i < SettingsTabs.Length; i++)
+            {
+                string tab = SettingsTabs[i];
+                m_SelectTab[i] = () => SelectSettingsTab(tab);
+                root.Q<Button>("Pause" + tab).clicked += m_SelectTab[i];
+            }
+            ShowSettings(false);
         }
 
         void OnDisable()
@@ -101,6 +139,13 @@ namespace Unity.MP_FPS
             m_ReflectBindingButton.clicked -= StartReflectRebind;
             m_UtilityBindingButton.clicked -= StartUtilityRebind;
             m_CardTestingBindingButton.clicked -= StartCardTestingRebind;
+            m_SettingsButton.clicked -= OpenSettings;
+            m_SettingsBack.clicked -= CloseSettings;
+            m_InvertY.UnregisterValueChangedCallback(OnInvertYChanged);
+            foreach (var slider in m_VolumeSliders)
+                slider.UnregisterValueChangedCallback(OnVolumeChanged);
+            for (int i = 0; i < SettingsTabs.Length; i++)
+                m_Root.Q<Button>("Pause" + SettingsTabs[i]).clicked -= m_SelectTab[i];
 
             if (m_RebindOperation != null)
             {
@@ -116,15 +161,71 @@ namespace Unity.MP_FPS
                 return;
             }
 
-            EventSystem.current.SetSelectedGameObject(transform.parent.GetComponentInChildren<PanelRaycaster>().gameObject);
-            if (!GameSettings.Instance.IsPauseMenuOpen)
+            if (GameSettings.Instance.IsPauseMenuOpen && m_SettingsOpen)
             {
-                RefreshSensitivitySlider();
-                RefreshCameraFovSlider();
-                RefreshToggleSelfResize();
-                RefreshBindings();
+                CloseSettings();
+                return;
             }
+
+            var raycaster = transform.parent?.GetComponentInChildren<PanelRaycaster>();
+            if (raycaster != null)
+                EventSystem.current?.SetSelectedGameObject(raycaster.gameObject);
+            if (!GameSettings.Instance.IsPauseMenuOpen)
+                ShowSettings(false);
             GameSettings.Instance.IsPauseMenuOpen = !GameSettings.Instance.IsPauseMenuOpen;
+        }
+
+        void OpenSettings()
+        {
+            RefreshSensitivitySlider();
+            RefreshCameraFovSlider();
+            RefreshToggleSelfResize();
+            RefreshBindings();
+            m_InvertY.SetValueWithoutNotify(GameSettings.Instance.InvertLookY);
+            m_VolumeSliders[0].SetValueWithoutNotify(SoundMixer.soundMasterVol.FloatValue);
+            m_VolumeSliders[1].SetValueWithoutNotify(SoundMixer.soundMusicVol.FloatValue);
+            m_VolumeSliders[2].SetValueWithoutNotify(SoundMixer.soundSFXVol.FloatValue);
+            SelectSettingsTab("Controls");
+            ShowSettings(true);
+            m_Root.Q<Button>("PauseControls").Focus();
+        }
+
+        void CloseSettings()
+        {
+            m_RebindOperation?.Cancel();
+            ShowSettings(false);
+            m_SettingsButton.Focus();
+        }
+
+        void ShowSettings(bool open)
+        {
+            m_SettingsOpen = open;
+            m_PauseActions.EnableInClassList("lf-hidden", open);
+            m_SettingsPanel.EnableInClassList("lf-hidden", !open);
+        }
+
+        void SelectSettingsTab(string selected)
+        {
+            m_RebindOperation?.Cancel();
+            foreach (string tab in SettingsTabs)
+            {
+                m_Root.Q("Pause" + tab + "Page").EnableInClassList("lf-hidden", tab != selected);
+                m_Root.Q<Button>("Pause" + tab).EnableInClassList("lf-selected", tab == selected);
+            }
+        }
+
+        static void OnInvertYChanged(ChangeEvent<bool> evt) =>
+            GameSettings.Instance.InvertLookY = evt.newValue;
+
+        static void OnVolumeChanged(ChangeEvent<float> evt)
+        {
+            ConfigVar volume = ((Slider)evt.currentTarget).name switch
+            {
+                "PauseMasterVolume" => SoundMixer.soundMasterVol,
+                "PauseMusicVolume" => SoundMixer.soundMusicVol,
+                _ => SoundMixer.soundSFXVol
+            };
+            volume.Value = evt.newValue.ToString(CultureInfo.InvariantCulture);
         }
 
         void RefreshSensitivitySlider()

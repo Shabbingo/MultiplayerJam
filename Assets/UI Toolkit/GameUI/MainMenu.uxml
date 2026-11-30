@@ -1,39 +1,117 @@
-<ui:UXML xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" noNamespaceSchemaLocation="../../../UIElementsSchema/UIElements.xsd" editor-extension-mode="False">
-    <Style src="project://database/Assets/UI%20Toolkit/GameUI/GameUIStyleSheet.uss?fileID=7433441132597879392&amp;guid=35b9b2a65173fdb47ad41dfdb0b5a02a&amp;type=3#GameUIStyleSheet" />
-    <ui:VisualElement name="Canvas" picking-mode="Ignore" class="canvas canvas-transparent-background">
-        <ui:VisualElement name="HidingBackground" picking-mode="Ignore" class="background" />
-        <ui:VisualElement name="Container" picking-mode="Ignore" class="container" style="background-image: url(&quot;project://database/Assets/Art/Textures/Grid_01_Emissive.png?fileID=2800000&amp;guid=d4d6919451fe3e24388816386a6d15a4&amp;type=3#Grid_01_Emissive&quot;); height: auto;">
-            <ui:VisualElement name="UIWrapper" picking-mode="Ignore">
-                <ui:VisualElement name="ConnectionPanel" picking-mode="Ignore">
-                    <ui:Label text="" name="DisconnectMessage" class="disconnect-message" style="display: none;" />
-                    <ui:VisualElement name="InputPlayerName" picking-mode="Ignore" class="section-separator">
-                        <ui:Label text="Player Name" name="PlayerName" picking-mode="Ignore" />
-                        <ui:TextField name="PlayerNameField" value="_" tabindex="1" />
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="LobbyFirst.uss" />
+    <ui:VisualElement class="lf-screen">
+        <ui:VisualElement name="HidingBackground" class="lf-scrim" picking-mode="Ignore" />
+        <ui:VisualElement name="MenuShell" class="lf-shell">
+            <ui:VisualElement class="lf-rail">
+                <ui:Label text="SCI-FI&#10;WIZARDS" class="lf-logo" />
+                <ui:Button name="Browse" text="Browse Matches" />
+                <ui:Button name="JoinCode" text="Join by Code" />
+                <ui:Button name="Host" text="Host a Match" />
+                <ui:Button name="Direct" text="Direct Connection" />
+                <ui:VisualElement class="lf-spacer" />
+                <ui:Button name="Settings" text="Settings" />
+                <ui:Button name="Quit" text="Quit" />
+            </ui:VisualElement>
+            <ui:VisualElement class="lf-content">
+                <ui:TextField name="PlayerName" label="Player name" max-length="32" />
+                <ui:Label name="Disconnect" class="lf-error" />
+                <ui:VisualElement name="BrowsePage" class="lf-page">
+                    <ui:VisualElement class="lf-toolbar">
+                        <ui:Label text="Browse Matches" class="lf-title lf-spacer" />
+                        <ui:Button name="Refresh" text="Refresh" />
                     </ui:VisualElement>
-                    <ui:RadioButtonGroup label="Loadout" choices="Rifle + Resize Gun" value="0" name="ChooseCharacterOption" style="border-left-color: rgb(131, 180, 222); border-right-color: rgb(131, 180, 222); border-top-color: rgb(131, 180, 222); border-bottom-color: rgb(131, 180, 222); border-bottom-width: 2px; border-right-width: 2px; border-top-width: 2px; border-left-width: 2px;" />
-                    <ui:RadioButtonGroup label="Connection Mode" choices="Relay,Direct" value="-1" name="ConnetionModeOption" style="border-left-color: rgb(131, 180, 222); border-right-color: rgb(131, 180, 222); border-top-color: rgb(131, 180, 222); border-bottom-color: rgb(131, 180, 222); border-bottom-width: 2px; border-right-width: 2px; border-top-width: 2px; border-left-width: 2px;" />
-                    <ui:VisualElement name="InputSessionName" picking-mode="Ignore" class="section-separator">
-                        <ui:Label text="Session Name" name="SessionName" picking-mode="Ignore" />
-                        <ui:TextField name="SessionNameField" value="_" tabindex="1" />
+                    <ui:VisualElement class="lf-match-row lf-table-heading">
+                        <ui:Label text="Match" class="lf-match-name" />
+                        <ui:Label text="Players" class="lf-player-count" />
+                        <ui:Label text="Arena" class="lf-arena" />
+                        <ui:Label text="" class="lf-join" />
                     </ui:VisualElement>
-                    <ui:Button text="Create or Join Session" name="CreateJoinGame" tabindex="3" />
-                    <ui:VisualElement name="Seperator" style="flex-grow: 1; height: 16px;" />
-                    <ui:Button text="Start Host" name="StartHost" tabindex="4" selectable="true" />
-                    <ui:Button text="Connect to Server" name="ConnectToServer" tabindex="4" selectable="true" />
-                    <ui:Button text="Matchmake" name="QuickJoin" tabindex="5" enabled="true" class="section-separator hidden" style="display: none;" />
-                    <ui:VisualElement name="Seperator" style="flex-grow: 1; height: 16px;" />
-                    <ui:Button text="Options" name="OptionsButton" tabindex="6" />
-                    <ui:Button text="Quit" name="QuitButton" tabindex="6" />
+                    <ui:ScrollView name="Matches" class="lf-spacer" />
+                    <ui:Label name="BrowseStatus" class="lf-notice" />
+                    <ui:VisualElement class="lf-toolbar">
+                        <ui:Button name="More" text="Load More" />
+                        <ui:Label text="Arena thumbnails · WIP" class="lf-wip" />
+                        <ui:VisualElement class="lf-spacer" />
+                        <ui:Button name="BrowseHost" text="Host a Match" class="lf-primary" />
+                    </ui:VisualElement>
                 </ui:VisualElement>
-                <ui:VisualElement name="OptionsPanel" picking-mode="Ignore" style="display: none;">
-                    <ui:Label text="OPTIONS" class="options-title" />
-                    <ui:Slider label="Mouse Sensitivity: 1.50" low-value="0.1" high-value="5" value="1.5" show-input-field="true" name="MouseSensitivitySlider" class="sensitivity-slider" />
-                    <ui:Slider label="Camera FOV: 40" low-value="40" high-value="110" value="40" show-input-field="true" name="CameraFovSlider" class="sensitivity-slider" />
-                    <ui:Toggle label="Toggle Resize Keys (Off = Hold)" value="true" name="ToggleSelfResize" class="shrink-mode-toggle" />
-                    <ui:SliderInt label="Kill Limit: 20" low-value="1" high-value="100" value="20" show-input-field="true" name="KillLimitSlider" class="sensitivity-slider" />
-                    <ui:SliderInt label="Time Limit: 10 Minutes" low-value="1" high-value="60" value="10" show-input-field="true" name="TimeLimitSlider" class="sensitivity-slider" />
-                    <ui:DropdownField label="Host Map" name="MapDropdown" tabindex="7" />
-                    <ui:Button text="Back" name="OptionsBackButton" tabindex="7" />
+                <ui:VisualElement name="JoinCodePage" class="lf-page lf-hidden">
+                    <ui:Label text="Join by Code" class="lf-title" />
+                    <ui:TextField name="Code" label="Session code" />
+                    <ui:Label name="CodeStatus" class="lf-error" />
+                    <ui:Button name="JoinSubmit" text="Join Lobby" class="lf-primary" />
+                </ui:VisualElement>
+                <ui:VisualElement name="HostPage" class="lf-page lf-hidden">
+                    <ui:Label text="Host a Match" class="lf-title" />
+                    <ui:TextField name="SessionName" label="Session name" max-length="64" />
+                    <ui:DropdownField name="Arena" label="Arena" />
+                    <ui:Label text="Arena preview · WIP" class="lf-wip" />
+                    <ui:DropdownField name="Visibility" label="Visibility" />
+                    <ui:Label name="HostStatus" class="lf-error" />
+                    <ui:VisualElement class="lf-toolbar">
+                        <ui:Button name="HostBack" text="Back" />
+                        <ui:VisualElement class="lf-spacer" />
+                        <ui:Button name="HostSubmit" text="Create Lobby" class="lf-primary" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement name="DirectPage" class="lf-page lf-hidden">
+                    <ui:Label text="Direct Connection" class="lf-title" />
+                    <ui:Button name="DirectHost" text="Start Host" class="lf-primary" />
+                    <ui:Button name="DirectJoin" text="Connect to Server" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement name="SettingsOverlay" class="lf-overlay lf-hidden">
+            <ui:VisualElement class="lf-settings">
+                <ui:VisualElement class="lf-toolbar">
+                    <ui:Label text="Settings" class="lf-title lf-spacer" />
+                    <ui:Button name="CloseSettings" text="×" tooltip="Close settings" />
+                </ui:VisualElement>
+                <ui:VisualElement class="lf-settings-body">
+                    <ui:VisualElement class="lf-rail">
+                        <ui:Button name="Controls" text="Controls" />
+                        <ui:Button name="Audio" text="Audio" />
+                        <ui:Button name="Video" text="Video" />
+                        <ui:Button name="Accessibility" text="Accessibility" />
+                    </ui:VisualElement>
+                    <ui:ScrollView class="lf-content">
+                        <ui:VisualElement name="ControlsPage">
+                            <ui:Label text="Controls" class="lf-title" />
+                            <ui:Slider name="Sensitivity" label="Mouse sensitivity" low-value="0.1" high-value="5" show-input-field="true" />
+                            <ui:Toggle name="InvertY" label="Invert Y" />
+                            <ui:Toggle name="Resize" label="Toggle resize keys" />
+                            <ui:Label text="Keybinds" class="lf-subheading" />
+                            <ui:Label text="Select a binding, then press a key or mouse button." class="lf-notice" />
+                            <ui:VisualElement name="Keybinds" />
+                        </ui:VisualElement>
+                        <ui:VisualElement name="AudioPage" class="lf-hidden">
+                            <ui:Label text="Audio" class="lf-title" />
+                            <ui:Slider name="Master" label="Master volume" low-value="0" high-value="1" show-input-field="true" />
+                            <ui:Slider name="Music" label="Music volume" low-value="0" high-value="1" show-input-field="true" />
+                            <ui:Slider name="Effects" label="Effects volume" low-value="0" high-value="1" show-input-field="true" />
+                        </ui:VisualElement>
+                        <ui:VisualElement name="VideoPage" class="lf-hidden">
+                            <ui:Label text="Video" class="lf-title" />
+                            <ui:Slider name="Fov" label="Camera FOV (°)" low-value="40" high-value="110" show-input-field="true" />
+                            <ui:DropdownField name="DisplayMode" label="Display mode" />
+                            <ui:DropdownField name="Quality" label="Graphics quality" />
+                            <ui:SliderInt name="FrameLimit" label="FPS cap (0 = default)" low-value="0" high-value="360" show-input-field="true" />
+                            <ui:Label text="Resolution selection · WIP" class="lf-wip" />
+                        </ui:VisualElement>
+                        <ui:VisualElement name="AccessibilityPage" class="lf-hidden">
+                            <ui:Label text="Accessibility" class="lf-title" />
+                            <ui:Label text="UI scale · WIP" class="lf-wip" />
+                            <ui:Label text="Reduced screen shake · WIP" class="lf-wip" />
+                            <ui:Label text="Reduced flashes · WIP" class="lf-wip" />
+                        </ui:VisualElement>
+                    </ui:ScrollView>
+                </ui:VisualElement>
+                <ui:VisualElement class="lf-toolbar lf-settings-footer">
+                    <ui:Button name="ResetControls" text="Reset Controls" />
+                    <ui:VisualElement class="lf-spacer" />
+                    <ui:Button name="Cancel" text="Cancel" />
+                    <ui:Button name="Apply" text="Apply" class="lf-primary" />
                 </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>

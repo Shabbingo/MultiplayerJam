@@ -2591,6 +2591,8 @@ namespace Unity.MP_FPS
 
             if (reflected)
             {
+                VisualEffectManager.ServerInstance?.Server_RequestDeflectConfirmation(
+                    intendedTargetNetworkId, hitTick);
                 if (defenderEffects.ReflectSlow > 0f || defenderEffects.ReflectSlowDuration > 0f)
                 {
                     damagedPlayer.ValueRW.MoveSlowPercent = Mathf.Max(
