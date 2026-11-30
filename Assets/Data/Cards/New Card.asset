@@ -71,8 +71,10 @@ MonoBehaviour:
   - Trigger: 2
     Prefab: {fileID: 6175277815148316344, guid: e1f0ae56653c0ff41962e1f2ead20e16, type: 3}
     Offset: {x: 0, y: 0, z: 0}
-    Scale: 1.2
+    Scale: 1
     CleanupSeconds: 3
+    MatchAreaRadius: 1
+    AuthoredRadius: 2.2
   m_CardId: 40
   m_DisplayName: Nuke Bullet
   m_Description: Test Card

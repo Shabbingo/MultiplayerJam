@@ -379,8 +379,9 @@ namespace Unity.MP_FPS.Cards.EditorTools
         {
             EditorGUILayout.Space(8f);
             GUILayout.Label("Projectile Particle Layers", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField("Layers from equipped cards play together. Launch plays once per shot. Other triggers play per projectile event. Stacks do not duplicate layers.",
+            EditorGUILayout.LabelField("Non-AOE particles use 3×, 4.5×, and 6× scale at one, two, and three stacks. Emission increases by 10% per extra stack within the prefab's particle limit. AOE-matched layers follow the gameplay radius.",
                 EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.LabelField("High projectile rates reduce particles per layer. All configured layers still play.", EditorStyles.wordWrappedMiniLabel);
             if (m_Catalog != null && m_Catalog.Cards.Count > CardParticleEffects.CatalogCapacity)
                 EditorGUILayout.HelpBox("Projectile particle layers are supported on the first 64 catalog entries.", MessageType.Warning);
 
@@ -407,6 +408,14 @@ namespace Unity.MP_FPS.Cards.EditorTools
                     EditorGUILayout.PropertyField(layer.FindPropertyRelative("Scale"));
                     if ((CardParticleTrigger)trigger.intValue != CardParticleTrigger.ProjectileTrail)
                         EditorGUILayout.PropertyField(layer.FindPropertyRelative("CleanupSeconds"), new GUIContent("Cleanup after (s)"));
+                    if ((CardParticleTrigger)trigger.intValue is CardParticleTrigger.Impact or CardParticleTrigger.Expiry)
+                    {
+                        var matchRadius = layer.FindPropertyRelative("MatchAreaRadius");
+                        EditorGUILayout.PropertyField(matchRadius, new GUIContent("Match AOE radius"));
+                        if (matchRadius.boolValue)
+                            EditorGUILayout.PropertyField(layer.FindPropertyRelative("AuthoredRadius"),
+                                new GUIContent("Prefab radius at scale 1 (m)", "Set this to the particle effect's intended radius before scaling. Use Scale 1 to match the gameplay radius."));
+                    }
                 }
             }
 
@@ -420,6 +429,8 @@ namespace Unity.MP_FPS.Cards.EditorTools
                 layer.FindPropertyRelative("Offset").vector3Value = Vector3.zero;
                 layer.FindPropertyRelative("Scale").floatValue = 1f;
                 layer.FindPropertyRelative("CleanupSeconds").floatValue = 3f;
+                layer.FindPropertyRelative("MatchAreaRadius").boolValue = false;
+                layer.FindPropertyRelative("AuthoredRadius").floatValue = 1f;
             }
         }
 

@@ -30,10 +30,13 @@ namespace Unity.MP_FPS
 
     public struct ClientCardParticlesRpc : IRpcCommand
     {
-        public ulong Mask;
+        public ulong StackLow;
+        public ulong StackHigh;
+        public byte EmissionPercent;
         public byte Trigger;
         public float3 Position;
         public float3 Direction;
+        public float AreaRadius;
     }
 
     public class VisualEffectManager : GhostSingleton<VisualEffectManager>, IUpdateServer, IUpdateClient, IGhostManager
@@ -102,15 +105,18 @@ namespace Unity.MP_FPS
             });
         }
 
-        public void Server_RequestCardParticles(ulong mask, Cards.CardParticleTrigger trigger,
-            Vector3 position, Vector3 direction)
+        public void Server_RequestCardParticles(Cards.CardParticleStacks stacks, Cards.CardParticleTrigger trigger,
+            Vector3 position, Vector3 direction, float areaRadius = 0f)
         {
             m_CardParticlesQueue.Enqueue(new ClientCardParticlesRpc
             {
-                Mask = mask,
+                StackLow = stacks.Low,
+                StackHigh = stacks.High,
+                EmissionPercent = stacks.EmissionPercent,
                 Trigger = (byte)trigger,
                 Position = position,
-                Direction = direction
+                Direction = direction,
+                AreaRadius = areaRadius
             });
         }
 
@@ -148,8 +154,10 @@ namespace Unity.MP_FPS
                 Vector3 direction = particles.Direction;
                 Quaternion rotation = direction.sqrMagnitude > 0.0001f
                     ? Quaternion.LookRotation(direction) : Quaternion.identity;
-                Cards.CardParticleEffects.Play(particles.Mask, (Cards.CardParticleTrigger)particles.Trigger,
-                    particles.Position, rotation);
+                var stacks = new Cards.CardParticleStacks { Low = particles.StackLow, High = particles.StackHigh,
+                    EmissionPercent = particles.EmissionPercent };
+                Cards.CardParticleEffects.Play(stacks, (Cards.CardParticleTrigger)particles.Trigger,
+                    particles.Position, rotation, areaRadius: particles.AreaRadius);
             }
             int localPlayerNetworkId = GetLocalPlayerNetworkId();
 

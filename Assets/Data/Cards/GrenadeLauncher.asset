@@ -125,6 +125,8 @@ MonoBehaviour:
     Offset: {x: 0, y: 0, z: 0}
     Scale: 1
     CleanupSeconds: 3
+    MatchAreaRadius: 1
+    AuthoredRadius: 2.5
   m_CardId: 35
   m_DisplayName: Grenade Launcher
   m_Description: Converts the selected hand into a grenade launcher. Projectiles

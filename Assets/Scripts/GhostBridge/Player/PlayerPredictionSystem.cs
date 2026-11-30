@@ -21,6 +21,8 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
     public static uint PlayerMovementTick => s_PlayerMovementTick;
 
     private int m_LastSeenUnityFrame;
+    private readonly System.Collections.Generic.Dictionary<int, Unity.MP_FPS.Cards.ProjectileEmissionBudget>
+        m_ProjectileEmissionByPlayer = new();
 
     [FeatureToggle(Name = "prediction_checkforpredictionerrors", Default = false)]
     public static readonly FeatureToggle CheckForPredictionErrors;
@@ -404,10 +406,17 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                     uint sourceWeaponId = WeaponManager.Instance.GetWeaponId(
                                         runtimeProfile.SourceProfile, abilityWeaponId);
                                     int pelletCount = Mathf.Max(1, runtimeProfile.PelletCount);
-                                    ulong cardParticleMask = Unity.MP_FPS.Cards.CardParticleEffects.ResolveMask(
+                                    var cardParticleStacks = Unity.MP_FPS.Cards.CardParticleEffects.ResolveStacks(
                                         WeaponManager.Instance.CardModifierCatalog, in modifiers.ValueRO,
                                         runtimeProfile.Hand == Unity.MP_FPS.Cards.WeaponHand.Right ?
                                             Unity.MP_FPS.Cards.ModifierTarget.RightHand : Unity.MP_FPS.Cards.ModifierTarget.LeftHand);
+                                    if (!m_ProjectileEmissionByPlayer.TryGetValue(localNetworkId, out var emissionBudget))
+                                    {
+                                        emissionBudget = new Unity.MP_FPS.Cards.ProjectileEmissionBudget();
+                                        m_ProjectileEmissionByPlayer.Add(localNetworkId, emissionBudget);
+                                    }
+                                    cardParticleStacks.EmissionPercent = emissionBudget.RecordShot(shotTick,
+                                        UnityEngine.Time.unscaledTimeAsDouble, pelletCount);
                                     float targetRange = runtimeProfile.IsHoming
                                         ? weaponData.GuidedTargetRange
                                         : 1000f;
@@ -488,7 +497,7 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                             runtimeProfile.WallPenetrations,
                                             runtimeProfile.WallDamageRetention,
                                             !runtimeProfile.TracksPlayers,
-                                            shotOutput.GravityWellPullStrength, cardParticleMask);
+                                            shotOutput.GravityWellPullStrength, cardParticleStacks);
                                     }
 #if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
                                     if (traceScatter)

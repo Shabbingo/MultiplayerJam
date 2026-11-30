@@ -66,7 +66,9 @@ namespace Unity.MP_FPS
             [GhostField] public float SlowDuration;
             [GhostField] public float ProjectileSpeed;
             public float ProjectileLifetime;
-            [GhostField] public ulong CardParticleMask;
+            [GhostField] public ulong CardParticleStackLow;
+            [GhostField] public ulong CardParticleStackHigh;
+            [GhostField] public byte CardParticleEmissionPercent;
             [GhostField] public int MaxBounces;
             [GhostField] public float ProjectileScale;
             [GhostField] public byte GrowsOverDistance;
@@ -277,21 +279,40 @@ namespace Unity.MP_FPS
         }
 
         private GameObject _cardParticleTrails;
-        private ulong _cardParticleMask;
+        private Cards.CardParticleStacks _cardParticleStacks;
 
-        internal void SetCardParticleTrails(ulong mask)
+        internal void EnableDefaultTracer(float speed)
         {
-            if (mask == _cardParticleMask) return;
-            _cardParticleMask = mask;
+            if (!TryGetComponent<TrailRenderer>(out var trail)) return;
+            trail.time = Mathf.Clamp(18f / Mathf.Max(1f, speed), 0.1f, 0.6f);
+            if (!trail.enabled)
+            {
+                trail.Clear();
+                trail.enabled = true;
+            }
+            trail.emitting = true;
+        }
+
+        internal void SetCardParticleTrails(Cards.CardParticleStacks stacks)
+        {
+            if (stacks.Low == _cardParticleStacks.Low && stacks.High == _cardParticleStacks.High)
+            {
+                if (_cardParticleTrails != null && stacks.EmissionPercent != _cardParticleStacks.EmissionPercent)
+                    Cards.CardParticleEffects.ScaleEmission(_cardParticleTrails.transform,
+                        stacks.EmissionMultiplier / _cardParticleStacks.EmissionMultiplier, scaleBursts: false);
+                _cardParticleStacks = stacks;
+                return;
+            }
+            _cardParticleStacks = stacks;
             if (_cardParticleTrails != null)
             {
                 _cardParticleTrails.SetActive(false);
                 Destroy(_cardParticleTrails);
             }
-            if (!Cards.CardParticleEffects.HasLayers(mask, Cards.CardParticleTrigger.ProjectileTrail)) return;
+            if (!Cards.CardParticleEffects.HasLayers(stacks.Mask, Cards.CardParticleTrigger.ProjectileTrail)) return;
             _cardParticleTrails = new GameObject("Card Particle Trails");
             _cardParticleTrails.transform.SetParent(transform, false);
-            Cards.CardParticleEffects.Play(mask, Cards.CardParticleTrigger.ProjectileTrail,
+            Cards.CardParticleEffects.Play(stacks, Cards.CardParticleTrigger.ProjectileTrail,
                 transform.position, transform.rotation, _cardParticleTrails.transform);
         }
 
@@ -299,7 +320,10 @@ namespace Unity.MP_FPS
         {
             var projectileData = GhostGameObject.ReadGhostComponentData<ProjectileData>();
             if (GhostGameObject.Role != MultiplayerRole.Server)
-                SetCardParticleTrails(projectileData.CardParticleMask);
+            {
+                SetCardParticleTrails(GetCardParticleStacks(in projectileData));
+                EnableDefaultTracer(projectileData.ProjectileSpeed);
+            }
             _weaponId = projectileData.WeaponID;
             SetGuidedTarget(projectileData.TargetPosition,
                 projectileData.HasHomingTarget != 0);
@@ -1373,7 +1397,7 @@ namespace Unity.MP_FPS
             var ghostOwnerLookup = movementSystem.GetComponentLookup<GhostOwner>();
             Vector3 detonationPosition = transform.position;
             RequestCardParticles(in projectileData, Cards.CardParticleTrigger.Expiry,
-                detonationPosition, -transform.forward);
+                detonationPosition, -transform.forward, GetExplosionRadius(weaponData, projectileData));
             RequestImpactSound(detonationPosition, weaponData, projectileData);
 
             if (HasExplosion(weaponData, projectileData))
@@ -1438,7 +1462,8 @@ namespace Unity.MP_FPS
             ComponentLookup<GhostOwner> ghostOwnerLookup)
         {
             var hitObject = hitCollider.gameObject;
-            RequestCardParticles(in projectileData, Cards.CardParticleTrigger.Impact, impactPosition, impactNormal);
+            RequestCardParticles(in projectileData, Cards.CardParticleTrigger.Impact, impactPosition, impactNormal,
+                GetExplosionRadius(weaponData, projectileData));
             RequestImpactSound(impactPosition, weaponData, projectileData);
             if (HasExplosion(weaponData, projectileData))
             {
@@ -1526,12 +1551,17 @@ namespace Unity.MP_FPS
         }
 
         private static void RequestCardParticles(in ProjectileData data, Cards.CardParticleTrigger trigger,
-            Vector3 position, Vector3 direction)
+            Vector3 position, Vector3 direction, float areaRadius = 0f)
         {
-            if (Cards.CardParticleEffects.HasLayers(data.CardParticleMask, trigger))
-                VisualEffectManager.ServerInstance?.Server_RequestCardParticles(data.CardParticleMask,
-                    trigger, position, direction);
+            var stacks = GetCardParticleStacks(in data);
+            if (Cards.CardParticleEffects.HasLayers(stacks.Mask, trigger))
+                VisualEffectManager.ServerInstance?.Server_RequestCardParticles(stacks,
+                    trigger, position, direction, areaRadius);
         }
+
+        private static Cards.CardParticleStacks GetCardParticleStacks(in ProjectileData data) =>
+            new Cards.CardParticleStacks { Low = data.CardParticleStackLow, High = data.CardParticleStackHigh,
+                EmissionPercent = data.CardParticleEmissionPercent };
 
         private void RequestImpactSound(Vector3 impactPosition,
             WeaponData weaponData, in ProjectileData projectileData)

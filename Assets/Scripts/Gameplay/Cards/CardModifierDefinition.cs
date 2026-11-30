@@ -185,6 +185,8 @@ namespace Unity.MP_FPS.Cards
         public Vector3 Offset;
         [Min(0.01f)] public float Scale;
         [Min(0.1f)] public float CleanupSeconds;
+        public bool MatchAreaRadius;
+        [Min(0.01f)] public float AuthoredRadius;
     }
 
     [CreateAssetMenu(fileName = "CardModifier", menuName = "Multiplayer Jam/Card Modifier")]

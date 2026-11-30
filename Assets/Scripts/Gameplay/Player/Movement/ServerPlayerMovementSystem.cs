@@ -37,7 +37,7 @@ namespace Unity.MP_FPS
         public float SlowDuration;
         public float ProjectileSpeed;
         public float ProjectileLifetime;
-        public ulong CardParticleMask;
+        public Cards.CardParticleStacks CardParticleStacks;
         public int MaxBounces;
         public float ProjectileScale;
         public byte GrowsOverDistance;
@@ -101,6 +101,7 @@ namespace Unity.MP_FPS
         private readonly Dictionary<int, float> m_ReflectSizeMultipliers = new();
         private readonly List<int> m_ReflectPlayersScratch = new();
         private readonly Dictionary<int, int> m_SecondChanceUsesConsumed = new();
+        private readonly Dictionary<int, Cards.ProjectileEmissionBudget> m_ProjectileEmissionByPlayer = new();
         private readonly Dictionary<int, float> m_SecondChanceInvulnerabilityTimers = new();
         private readonly Dictionary<int, float> m_ConservationCooldownTimers = new();
         private readonly HashSet<Entity> m_HeavyFootedTriggeredThisAirborne = new();
@@ -242,6 +243,7 @@ namespace Unity.MP_FPS
             m_ForcedFullSizeEntitiesScratch.Clear();
             m_PendingSelfGrowthChecks.Clear();
             m_HitscanBloomByPlayer.Clear();
+            m_ProjectileEmissionByPlayer.Clear();
             m_HitscanBloomPlayersScratch.Clear();
             m_ReflectActiveTimers.Clear();
             m_ReflectSizeMultipliers.Clear();
@@ -801,7 +803,7 @@ namespace Unity.MP_FPS
 
                             int pelletCount = Mathf.Max(1, runtimeProfile.PelletCount);
                             uint shotTick = commandInput.Tick.TickIndexForValidTick;
-                            ulong cardParticleMask = Cards.CardParticleEffects.ResolveMask(
+                            var cardParticleStacks = Cards.CardParticleEffects.ResolveStacks(
                                 WeaponManager.Instance.CardModifierCatalog, in modifiers.ValueRO,
                                 runtimeProfile.Hand == Cards.WeaponHand.Right ? Cards.ModifierTarget.RightHand : Cards.ModifierTarget.LeftHand);
                             uint sourceWeaponId = WeaponManager.Instance.GetWeaponId(
@@ -899,6 +901,13 @@ namespace Unity.MP_FPS
                                         GhostSpawner.FindGhostPrefabEntity(weaponData.ProjectileGhostPrefab.GhostGuid);
                                     if (prefabEntity != Entity.Null)
                                     {
+                                        if (!m_ProjectileEmissionByPlayer.TryGetValue(shooterNetworkId, out var emissionBudget))
+                                        {
+                                            emissionBudget = new Cards.ProjectileEmissionBudget();
+                                            m_ProjectileEmissionByPlayer.Add(shooterNetworkId, emissionBudget);
+                                        }
+                                        cardParticleStacks.EmissionPercent = emissionBudget.RecordShot(shotTick,
+                                            UnityEngine.Time.unscaledTimeAsDouble, pelletCount);
                                         // Determine target point
                                         Vector3 targetPoint;
                                         // Use calculated eyePosition and aimDirection for the raycast
@@ -934,10 +943,10 @@ namespace Unity.MP_FPS
                                         Quaternion spawnRotation = Quaternion.LookRotation(
                                             shotSpec.Direction);
                                         if (pelletIndex == 0 && Cards.CardParticleEffects.HasLayers(
-                                                cardParticleMask, Cards.CardParticleTrigger.Launch))
+                                                cardParticleStacks.Mask, Cards.CardParticleTrigger.Launch))
                                         {
                                             VisualEffectManager.ServerInstance?.Server_RequestCardParticles(
-                                                cardParticleMask, Cards.CardParticleTrigger.Launch,
+                                                cardParticleStacks, Cards.CardParticleTrigger.Launch,
                                                 shotOriginPosition, shotSpec.Direction);
                                         }
 
@@ -991,7 +1000,7 @@ namespace Unity.MP_FPS
                                             SlowDuration = runtimeProfile.SlowDuration,
                                             ProjectileSpeed = runtimeProfile.ProjectileSpeed,
                                             ProjectileLifetime = runtimeProfile.ProjectileLifetime,
-                                            CardParticleMask = cardParticleMask,
+                                            CardParticleStacks = cardParticleStacks,
                                             MaxBounces = runtimeProfile.MaxBounces,
                                             ProjectileScale = shotOutput.ProjectileScale,
                                             GrowsOverDistance = runtimeProfile.GrowsOverDistance ? (byte)1 : (byte)0,
@@ -1075,7 +1084,9 @@ namespace Unity.MP_FPS
                             SlowDuration = spawnData.SlowDuration,
                             ProjectileSpeed = spawnData.ProjectileSpeed,
                             ProjectileLifetime = spawnData.ProjectileLifetime,
-                            CardParticleMask = spawnData.CardParticleMask,
+                            CardParticleStackLow = spawnData.CardParticleStacks.Low,
+                            CardParticleStackHigh = spawnData.CardParticleStacks.High,
+                            CardParticleEmissionPercent = spawnData.CardParticleStacks.EmissionPercent,
                             MaxBounces = spawnData.MaxBounces,
                             ProjectileScale = spawnData.ProjectileScale,
                             GrowsOverDistance = spawnData.GrowsOverDistance,

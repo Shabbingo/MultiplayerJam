@@ -143,6 +143,8 @@ MonoBehaviour:
     Offset: {x: 0, y: 0, z: 0}
     Scale: 1
     CleanupSeconds: 3
+    MatchAreaRadius: 1
+    AuthoredRadius: 0.87
   m_CardId: 41
   m_DisplayName: Airburst
   m_Description: 'Bullet explodes mid-air '

@@ -22,6 +22,8 @@ MonoBehaviour:
     Offset: {x: 0, y: 0, z: 0}
     Scale: 1
     CleanupSeconds: 3
+    MatchAreaRadius: 1
+    AuthoredRadius: 0.62
   m_CardId: 32
   m_DisplayName: Gravity Well
   m_Description: Explosions pull affected players toward their centre before dealing damage. Pull force increases per stack.
