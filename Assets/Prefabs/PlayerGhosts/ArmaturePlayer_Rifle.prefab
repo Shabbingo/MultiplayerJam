@@ -406,6 +406,27 @@ MonoBehaviour:
   m_SmallAoeScale: 1.25
   m_MaximumPlayerScale: 2
   m_EnlargedAoeScale: 0.85
+  m_UtilityCooldown: 10
+  m_UtilityEffectDuration: 3
+  m_ActiveCamoDuration: 4
+  m_ForwardChargeDuration: 1
+  m_ForwardChargeSpeed: 18
+  m_ForwardChargeDamage: 50
+  m_ForwardChargePushForce: 12
+  m_ForwardChargeUpForce: 8
+  m_ForwardChargeFrontDot: 0.35
+  m_MegaJumpHeightMultiplier: 3
+  m_SmallDashDuration: 2
+  m_SmallDashSpeedMultiplier: 2
+  m_ActiveCamoMirageTint: {r: 0.35, g: 0.85, b: 1, a: 1}
+  m_ActiveCamoDistortion: 0.012
+  m_ActiveCamoOpacity: 0.78
+  m_ActiveCamoWobble: 0.009
+  m_SmallUtilityAbility: 1
+  m_NormalUtilityAbility: 1
+  m_LargeUtilityAbility: 1
+  m_PingSilhouetteColour: {r: 0.1, g: 0.9, b: 1, a: 0.85}
+  m_PingSilhouetteThickness: 0.026
   m_ReflectGlowColour: {r: 0.2, g: 0.75, b: 1, a: 1}
   m_ReflectGlowIntensity: 4
   m_ReflectGlowRange: 5
