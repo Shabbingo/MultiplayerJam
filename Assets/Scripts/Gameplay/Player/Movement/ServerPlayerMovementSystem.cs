@@ -1121,6 +1121,10 @@ namespace Unity.MP_FPS
                     GhostGameObject.GenerateRandomHash());
             }
 
+            // Spawning can play back an ECB immediately. Refresh the lookups used
+            // by movement, Forward Charge, and stomp before reading them again.
+            ghostOwnerLookup.Update(this);
+            m_PlayerGhostLookup.Update(this);
             predictedClientInputComponentLookup.Update(this);
 
             foreach (var (predictedPlayer, inputLookup, controllerConsts, modifiers, entity)
