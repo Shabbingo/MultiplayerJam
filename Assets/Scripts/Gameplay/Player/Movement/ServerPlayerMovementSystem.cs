@@ -1666,10 +1666,11 @@ namespace Unity.MP_FPS
                 return;
             }
 
-            float sizeOutputMultiplier = GetSizeOutputMultiplier(sourceEntity);
-            float radius = effects.ShockwaveRadius * sizeOutputMultiplier;
-            float force = effects.ShockwaveForce * sizeOutputMultiplier;
-            float damage = effects.ShockwaveDamage * sizeOutputMultiplier;
+            // The trigger already requires shrinking. Applying the small-form output
+            // multiplier here would shrink the configured radius, force, and damage too.
+            float radius = effects.ShockwaveRadius;
+            float force = effects.ShockwaveForce;
+            float damage = effects.ShockwaveDamage;
             float cooldown = Mathf.Max(0.01f, effects.ShockwaveCooldown);
             m_ConservationCooldownTimers[sourceNetworkId] = cooldown;
             ApplyRadialCardImpulse(sourceEntity, sourceNetworkId,
@@ -2571,9 +2572,10 @@ namespace Unity.MP_FPS
                 if (defenderEffects.ReflectHealing > 0f)
                 {
                     var defender = playerGhostLookup.GetRefRW(intendedTargetEntity);
+                    float reflectedDamage = Mathf.Abs(signedSizeDelta) +
+                        Mathf.Abs(bleedDamagePerSecond) * Mathf.Max(0f, bleedDuration);
                     defender.ValueRW.CurrentHealth = Mathf.Min(defender.ValueRO.MaxHealth,
-                        defender.ValueRO.CurrentHealth + Mathf.Abs(signedSizeDelta) *
-                        defenderEffects.ReflectHealing);
+                        defender.ValueRO.CurrentHealth + reflectedDamage * defenderEffects.ReflectHealing);
                 }
                 if (defenderEffects.SwapOnReflect &&
                     playerGhostLookup.HasComponent(intendedTargetEntity) &&

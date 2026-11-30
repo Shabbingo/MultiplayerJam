@@ -171,7 +171,7 @@ public class InputSystemManager : Singleton<InputSystemManager>
         EnsureAction(fpsMap, SelfGrowActionName, "<Keyboard>/leftShift");
         EnsureAction(fpsMap, ReflectActionName, "<Keyboard>/f");
         EnsureAction(fpsMap, UtilityActionName, "<Mouse>/rightButton");
-        EnsureAction(fpsMap, CardTestingActionName, "<Keyboard>/f8");
+        EnsureAction(fpsMap, CardTestingActionName, "<Keyboard>/f1");
 
         ApplySavedBinding(GetGameplayAction(controls, SelfShrinkActionName),
             k_SelfShrinkBindingOverridesKey);

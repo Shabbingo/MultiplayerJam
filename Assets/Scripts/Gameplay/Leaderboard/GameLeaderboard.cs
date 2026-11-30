@@ -124,8 +124,10 @@ namespace Gameplay.Leaderboard
                                         _localNetworkId == GetLobbyHostNetworkId();
         public bool CanLocalPlayerStartLobby => IsLocalLobbyHost &&
                                                 LobbyPlayerCount >= 2;
-        public static bool CardTestingEnabled =>
-            Debug.isDebugBuild || Application.isEditor;
+        private static readonly bool ServerAllowsCardTesting = Debug.isDebugBuild || Application.isEditor ||
+            System.Array.Exists(System.Environment.GetCommandLineArgs(), arg => arg == "-enableCardTesting");
+        private bool _serverAllowsCardTesting;
+        public static bool CardTestingEnabled => ClientInstance != null && ClientInstance._serverAllowsCardTesting;
 
         private struct KillInfo
         {
@@ -247,7 +249,6 @@ namespace Gameplay.Leaderboard
 
             _pendingCardTestChanges.Enqueue(new CardTestChangeRequestRpc
             {
-                RequesterNetworkId = _localNetworkId,
                 CardId = cardId,
                 Target = (byte)target,
                 Delta = (sbyte)Mathf.Clamp(delta, -1, 1)
@@ -343,9 +344,9 @@ namespace Gameplay.Leaderboard
                 TryStartLobbyMatch(request.RequesterNetworkId, buffer);
             }
 
-            while (ConsumeDirectedRPC(out CardTestChangeRequestRpc request))
+            while (GhostGameObject.ConsumeDirectedRPC(out CardTestChangeRequestRpc request, out var sourceConnection))
             {
-                TryApplyCardTestChange(request);
+                TryApplyCardTestChange(request, sourceConnection);
             }
 
             _roundStateSyncTimer -= deltaTime;
@@ -385,6 +386,7 @@ namespace Gameplay.Leaderboard
 
             while (ConsumeRPC(out RoundStateSyncRpc stateRpc))
             {
+                _serverAllowsCardTesting = stateRpc.CardTestingAllowed != 0;
                 _phase = (RoundPhase)stateRpc.Phase;
                 _currentRound = stateRpc.RoundNumber;
                 if (_phase == RoundPhase.PreparingRound)
@@ -481,13 +483,15 @@ namespace Gameplay.Leaderboard
         }
 
         private void TryApplyCardTestChange(
-            in CardTestChangeRequestRpc request)
+            in CardTestChangeRequestRpc request, Entity sourceConnection)
         {
-            if (!CardTestingEnabled || request.Delta == 0 ||
-                request.RequesterNetworkId < 0)
+            if (!ServerAllowsCardTesting || request.Delta is not (-1 or 1) ||
+                !GhostGameObject.World.EntityManager.HasComponent<NetworkId>(sourceConnection))
             {
                 return;
             }
+
+            int requesterId = GhostGameObject.World.EntityManager.GetComponentData<NetworkId>(sourceConnection).Value;
 
             CardModifierDefinition card = GetCardDefinition(request.CardId);
             ModifierTarget target = (ModifierTarget)request.Target;
@@ -505,12 +509,12 @@ namespace Gameplay.Leaderboard
 
             if (request.Delta > 0)
             {
-                store.TryApplyCard(request.RequesterNetworkId, card, target,
+                store.TryApplyCard(requesterId, card, target,
                     out _);
             }
             else
             {
-                store.TryRemoveCard(request.RequesterNetworkId, card, target,
+                store.TryRemoveCard(requesterId, card, target,
                     out _);
             }
         }
@@ -649,7 +653,8 @@ namespace Gameplay.Leaderboard
             {
                 Phase = (byte)_phase,
                 RoundNumber = _currentRound,
-                SecondsRemaining = secondsRemaining
+                SecondsRemaining = secondsRemaining,
+                CardTestingAllowed = ServerAllowsCardTesting ? (byte)1 : (byte)0
             });
         }
 
@@ -1425,7 +1430,6 @@ namespace Gameplay.Leaderboard
         IGhostGameObjectDirectedRPC
     {
         public Unity.Entities.Hash128 TargetGuid;
-        public int RequesterNetworkId;
         public int CardId;
         public byte Target;
         public sbyte Delta;
@@ -1433,6 +1437,7 @@ namespace Gameplay.Leaderboard
 
     public struct RoundStateSyncRpc : IRpcCommand
     {
+        public byte CardTestingAllowed;
         public byte Phase;
         public int RoundNumber;
         public float SecondsRemaining;

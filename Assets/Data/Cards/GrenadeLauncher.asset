@@ -12,19 +12,108 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8ea0d67bb85b448c8ea2f83f32a65fb1, type: 3}
   m_Name: Grenade Launcher
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
+  m_IsWorkshopCard: 0
   m_UsesEffectRecipe: 1
   m_WorkshopEffects:
   - Kind: 8
     Enabled: 1
+    ExtraPellets: 0
+    SpreadDegrees: 0
+    MagazineDelta: 0
+    PullStrength: 0
+    DamageMultiplier: 0
+    IntervalMultiplier: 0
+    ReloadMultiplier: 0
+    StatMultiplier: 0
     DownwardAcceleration: 16
+    BlastRadius: 0
+    ApplyOnce: 0
+    LinearStacking: 0
+    MinimumMultiplier: 0
+    BounceCount: 0
+    BounceRetention: 0
+    GrowthPerMetre: 0
+    PenetrationCount: 0
+    WallDamageRetention: 0
+    EffectStrength: 0
+    DurationSeconds: 0
+    SecondaryRadius: 0
+    Force: 0
+    CooldownSeconds: 0
+    ForwardSpeed: 0
+    PushForce: 0
+    UpForce: 0
+    FrontDot: 0
+    MirageTint: {r: 0, g: 0, b: 0, a: 0}
+    MirageDistortion: 0
+    MirageOpacity: 0
+    MirageWobble: 0
   - Kind: 4
     Enabled: 1
+    ExtraPellets: 0
+    SpreadDegrees: 0
+    MagazineDelta: 0
+    PullStrength: 0
+    DamageMultiplier: 0
+    IntervalMultiplier: 0
+    ReloadMultiplier: 0
     StatMultiplier: 0.55
+    DownwardAcceleration: 0
+    BlastRadius: 0
     ApplyOnce: 1
+    LinearStacking: 0
+    MinimumMultiplier: 0
+    BounceCount: 0
+    BounceRetention: 0
+    GrowthPerMetre: 0
+    PenetrationCount: 0
+    WallDamageRetention: 0
+    EffectStrength: 0
+    DurationSeconds: 0
+    SecondaryRadius: 0
+    Force: 0
+    CooldownSeconds: 0
+    ForwardSpeed: 0
+    PushForce: 0
+    UpForce: 0
+    FrontDot: 0
+    MirageTint: {r: 0, g: 0, b: 0, a: 0}
+    MirageDistortion: 0
+    MirageOpacity: 0
+    MirageWobble: 0
   - Kind: 9
     Enabled: 1
+    ExtraPellets: 0
+    SpreadDegrees: 0
+    MagazineDelta: 0
+    PullStrength: 0
+    DamageMultiplier: 0
+    IntervalMultiplier: 0
+    ReloadMultiplier: 0
+    StatMultiplier: 0
+    DownwardAcceleration: 0
     BlastRadius: 1.5
     ApplyOnce: 1
+    LinearStacking: 0
+    MinimumMultiplier: 0
+    BounceCount: 0
+    BounceRetention: 0
+    GrowthPerMetre: 0
+    PenetrationCount: 0
+    WallDamageRetention: 0
+    EffectStrength: 0
+    DurationSeconds: 0
+    SecondaryRadius: 0
+    Force: 0
+    CooldownSeconds: 0
+    ForwardSpeed: 0
+    PushForce: 0
+    UpForce: 0
+    FrontDot: 0
+    MirageTint: {r: 0, g: 0, b: 0, a: 0}
+    MirageDistortion: 0
+    MirageOpacity: 0
+    MirageWobble: 0
   m_CardId: 35
   m_DisplayName: Grenade Launcher
   m_Description: Converts the selected hand into a grenade launcher. Projectiles
@@ -33,7 +122,7 @@ MonoBehaviour:
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1
-  m_Category: 1
+  m_Category: 2
   m_Kind: 37
   m_AllowedTargets: 3
   m_ValuePerStack: 1

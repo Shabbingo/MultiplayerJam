@@ -32,7 +32,7 @@ namespace Unity.MP_FPS
 
         public CardTestingPanelController(VisualElement hudRoot)
         {
-            if (!LeaderboardManager.CardTestingEnabled || hudRoot == null)
+            if (hudRoot == null)
             {
                 return;
             }
@@ -136,7 +136,7 @@ namespace Unity.MP_FPS
 
         private void Open()
         {
-            if (m_Overlay == null ||
+            if (!LeaderboardManager.CardTestingEnabled || m_Overlay == null ||
                 GameSettings.Instance.GameState != GlobalGameState.InGame)
             {
                 return;
