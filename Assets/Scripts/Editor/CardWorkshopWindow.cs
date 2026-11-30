@@ -65,7 +65,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
               "Small Size Mobility", "Small Size Damage Tradeoff" };
         private static readonly WorkshopEffectKind[] EffectLibrary =
         {
-            WorkshopEffectKind.BulletSpeed, WorkshopEffectKind.BulletSize,
+            WorkshopEffectKind.BulletSpeed, WorkshopEffectKind.BulletSize, WorkshopEffectKind.BulletLifetime,
             WorkshopEffectKind.Ammo, WorkshopEffectKind.ShotsPerSecond,
             WorkshopEffectKind.BulletMass, WorkshopEffectKind.Explosive,
             WorkshopEffectKind.Damage, WorkshopEffectKind.PelletsPerShot,
@@ -404,6 +404,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
                         WorkshopEffectKind.RapidFire => "On fire, damage and shot interval multipliers compound per stack.",
                         WorkshopEffectKind.ReloadTime => "On reload, the reload time multiplier compounds per stack.",
                         WorkshopEffectKind.BulletSpeed => "Scales projectile launch speed. 0.55 means 55% of normal speed.",
+                        WorkshopEffectKind.BulletLifetime => "Set a base lifetime in seconds. Zero keeps the weapon default. If multiple effects set a base, the shortest wins. Multipliers apply after that.",
                         WorkshopEffectKind.BulletSize => "Scales projectile size. 1.5 means 50% larger.",
                         WorkshopEffectKind.Ammo => "Adds or removes rounds from the magazine per stack.",
                         WorkshopEffectKind.ShotsPerSecond => "Scales fire rate. 2 means twice as many shots per second.",
@@ -451,6 +452,10 @@ namespace Unity.MP_FPS.Cards.EditorTools
                             break;
                         case WorkshopEffectKind.ReloadTime:
                             DrawEffectField(effect, "ReloadMultiplier", "Reload multiplier per stack (1.2 = 20% longer)");
+                            break;
+                        case WorkshopEffectKind.BulletLifetime:
+                            DrawEffectField(effect, "BaseProjectileLifetime", "Base lifetime (s, 0 = weapon default)");
+                            DrawEffectField(effect, "StatMultiplier", "Lifetime multiplier per stack");
                             break;
                         case WorkshopEffectKind.BulletSpeed:
                         case WorkshopEffectKind.BulletSize:
@@ -672,6 +677,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
                 _ => 1.2f
             };
             effect.FindPropertyRelative("MinimumMultiplier").floatValue = 0.25f;
+            effect.FindPropertyRelative("BaseProjectileLifetime").floatValue = 0f;
             effect.FindPropertyRelative("LinearStacking").boolValue = false;
             effect.FindPropertyRelative("BounceCount").intValue = 1;
             effect.FindPropertyRelative("BounceRetention").floatValue = 0.8f;
@@ -806,6 +812,8 @@ namespace Unity.MP_FPS.Cards.EditorTools
             {
                 DrawPreviewStat("Reload time (s)", baseline.ReloadTime, one.ReloadTime, two.ReloadTime);
                 DrawPreviewStat("Bullet speed (m/s)", baseline.ProjectileSpeed, one.ProjectileSpeed, two.ProjectileSpeed);
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind == WorkshopEffectKind.BulletLifetime))
+                    DrawPreviewStat("Bullet lifetime (s)", baseline.ProjectileLifetime, one.ProjectileLifetime, two.ProjectileLifetime);
                 DrawPreviewStat("Bullet size (scale)", baseline.ProjectileScale, one.ProjectileScale, two.ProjectileScale);
                 DrawPreviewStat("Shots per second", 1f / Mathf.Max(0.001f, baseline.FireInterval),
                     1f / Mathf.Max(0.001f, one.FireInterval), 1f / Mathf.Max(0.001f, two.FireInterval));

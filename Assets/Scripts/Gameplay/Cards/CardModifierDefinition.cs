@@ -129,7 +129,8 @@ namespace Unity.MP_FPS.Cards
         ActiveCamo = 41,
         ForwardCharge = 42,
         MegaJump = 43,
-        SmallDash = 44
+        SmallDash = 44,
+        BulletLifetime = 45
     }
 
     [System.Serializable]
@@ -157,6 +158,7 @@ namespace Unity.MP_FPS.Cards
         public float WallDamageRetention;
         public float EffectStrength;
         public float DurationSeconds;
+        [Min(0f)] public float BaseProjectileLifetime;
         public float SecondaryRadius;
         public float Force;
         public float CooldownSeconds;

@@ -122,6 +122,7 @@ namespace Unity.MP_FPS.Cards
         public readonly float Damage;
         public readonly float FireInterval;
         public readonly float ProjectileReleaseDelay;
+        public readonly float ProjectileLifetime;
         public readonly int MagazineSize;
         public readonly float ReloadTime;
         public readonly float ProjectileSpeed;
@@ -190,7 +191,8 @@ namespace Unity.MP_FPS.Cards
             float bounceVelocityRetention, int wallPenetrations,
             float wallDamageRetention, float gravityWellPullStrength,
             float lastWordDamageMultiplier,
-            float projectileDownwardAcceleration, float healthCostReloadFraction = -1f)
+            float projectileDownwardAcceleration, float healthCostReloadFraction = -1f,
+            float projectileLifetime = 0f)
         {
             SourceProfile = sourceProfile;
             Hand = hand;
@@ -198,6 +200,7 @@ namespace Unity.MP_FPS.Cards
             Damage = damage;
             FireInterval = fireInterval;
             ProjectileReleaseDelay = projectileReleaseDelay;
+            ProjectileLifetime = projectileLifetime;
             MagazineSize = magazineSize;
             ReloadTime = reloadTime;
             ProjectileSpeed = projectileSpeed;
@@ -259,6 +262,8 @@ namespace Unity.MP_FPS.Cards
             float extraIntervalMultiplier = 1f;
             float extraReloadMultiplier = 1f;
             float extraSpeedMultiplier = 1f;
+            float lifetimeMultiplier = 1f;
+            float baseLifetimeOverride = float.PositiveInfinity;
             float extraSizeMultiplier = 1f;
             float extraDownwardAcceleration = 0f;
             int extraBounces = 0;
@@ -339,6 +344,12 @@ namespace Unity.MP_FPS.Cards
                             break;
                         case WorkshopEffectKind.BulletSpeed:
                             extraSpeedMultiplier *= Mathf.Pow(Mathf.Clamp(effect.StatMultiplier, 0.05f, 4f), applications);
+                            break;
+                        case WorkshopEffectKind.BulletLifetime:
+                            if (effect.BaseProjectileLifetime > 0f && !float.IsInfinity(effect.BaseProjectileLifetime))
+                                baseLifetimeOverride = Mathf.Min(baseLifetimeOverride, effect.BaseProjectileLifetime);
+                            lifetimeMultiplier = Mathf.Clamp(lifetimeMultiplier *
+                                Mathf.Pow(Mathf.Clamp(effect.StatMultiplier, 0.05f, 4f), count), 0.01f, 20f);
                             break;
                         case WorkshopEffectKind.BulletSize:
                             extraSizeMultiplier *= ResolveWorkshopMultiplier(effect, count, 0.05f);
@@ -620,7 +631,8 @@ namespace Unity.MP_FPS.Cards
                 1f + lastWordStacks * Mathf.Max(0f,
                     tuning.LastWordDamagePerStack) + lastRoundDamageBonus,
                 projectileDownwardAcceleration + extraDownwardAcceleration,
-                float.IsPositiveInfinity(healthCostReload) ? -1f : healthCostReload);
+                float.IsPositiveInfinity(healthCostReload) ? -1f : healthCostReload,
+                (float.IsPositiveInfinity(baseLifetimeOverride) ? source.ProjectileFuseTime : baseLifetimeOverride) * lifetimeMultiplier);
         }
 
         private static float ResolveWorkshopMultiplier(WorkshopEffect effect, int count, float minimum)

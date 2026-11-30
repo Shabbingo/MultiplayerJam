@@ -65,6 +65,7 @@ namespace Unity.MP_FPS
             [GhostField] public float SlowPercent;
             [GhostField] public float SlowDuration;
             [GhostField] public float ProjectileSpeed;
+            public float ProjectileLifetime;
             [GhostField] public int MaxBounces;
             [GhostField] public float ProjectileScale;
             [GhostField] public byte GrowsOverDistance;
@@ -420,7 +421,7 @@ namespace Unity.MP_FPS
                                        (1f + _distanceTravelled * _growthPerMetre);
             PublishServerMotionState();
 
-            if (_localTime > weaponData.ProjectileFuseTime)
+            if (_localTime > GetProjectileLifetime(in projectileData, weaponData))
             {
                 DetonateFromFuse(weaponData);
                 return;
@@ -617,13 +618,16 @@ namespace Unity.MP_FPS
                 _debugTrajectorySamplesRemaining--;
             }
 
-            if (_localTime > weaponData.ProjectileFuseTime)
+            if (_localTime > GetProjectileLifetime(in projectileData, weaponData))
             {
                 DetonateFromFuse(weaponData);
             }
 
             return true;
         }
+
+        private static float GetProjectileLifetime(in ProjectileData projectileData, WeaponData weaponData) =>
+            projectileData.ProjectileLifetime > 0f ? projectileData.ProjectileLifetime : weaponData.ProjectileFuseTime;
 
         private bool SimulateClientTrajectory(in ProjectileData projectileData,
             float deltaTime)

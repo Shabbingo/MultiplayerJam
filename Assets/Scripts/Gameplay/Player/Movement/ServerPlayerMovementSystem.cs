@@ -36,6 +36,7 @@ namespace Unity.MP_FPS
         public float SlowPercent;
         public float SlowDuration;
         public float ProjectileSpeed;
+        public float ProjectileLifetime;
         public int MaxBounces;
         public float ProjectileScale;
         public byte GrowsOverDistance;
@@ -978,6 +979,7 @@ namespace Unity.MP_FPS
                                             SlowPercent = runtimeProfile.SlowPercent,
                                             SlowDuration = runtimeProfile.SlowDuration,
                                             ProjectileSpeed = runtimeProfile.ProjectileSpeed,
+                                            ProjectileLifetime = runtimeProfile.ProjectileLifetime,
                                             MaxBounces = runtimeProfile.MaxBounces,
                                             ProjectileScale = shotOutput.ProjectileScale,
                                             GrowsOverDistance = runtimeProfile.GrowsOverDistance ? (byte)1 : (byte)0,
@@ -1060,6 +1062,7 @@ namespace Unity.MP_FPS
                             SlowPercent = spawnData.SlowPercent,
                             SlowDuration = spawnData.SlowDuration,
                             ProjectileSpeed = spawnData.ProjectileSpeed,
+                            ProjectileLifetime = spawnData.ProjectileLifetime,
                             MaxBounces = spawnData.MaxBounces,
                             ProjectileScale = spawnData.ProjectileScale,
                             GrowsOverDistance = spawnData.GrowsOverDistance,

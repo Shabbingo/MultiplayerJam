@@ -3,6 +3,12 @@
 --- !u!114 &11400000
 MonoBehaviour:
   m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 665ddbc8044943e88db52090577341cf, type: 3}
   m_Name: Card Modifier Catalog
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierCatalog
@@ -46,3 +52,4 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 10000000000000000000000000000038, type: 2}
   - {fileID: 11400000, guid: 10000000000000000000000000000039, type: 2}
   - {fileID: 11400000, guid: f7980644758f3134ca8d47e16eb5aecc, type: 2}
+  - {fileID: 11400000, guid: aae8e99a72cccca48b56289571a0fd25, type: 2}
