@@ -14,14 +14,116 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_IsWorkshopCard: 1
   m_UsesEffectRecipe: 0
-  m_WorkshopEffects: []
+  m_WorkshopEffects:
+  - Kind: 45
+    Enabled: 1
+    ExtraPellets: 5
+    SpreadDegrees: 7.5
+    MagazineDelta: 6
+    PullStrength: 6
+    DamageMultiplier: 0.45
+    IntervalMultiplier: 0.5
+    ReloadMultiplier: 1.2
+    StatMultiplier: 1.1
+    DownwardAcceleration: 16
+    BlastRadius: 1.5
+    ApplyOnce: 0
+    LinearStacking: 0
+    MinimumMultiplier: 0.25
+    BounceCount: 1
+    BounceRetention: 0.8
+    GrowthPerMetre: 0.0075
+    PenetrationCount: 1
+    WallDamageRetention: 0.5
+    EffectStrength: 0.35
+    DurationSeconds: 2
+    BaseProjectileLifetime: 1
+    SecondaryRadius: 1
+    Force: 30
+    CooldownSeconds: 0
+    ForwardSpeed: 18
+    PushForce: 12
+    UpForce: 8
+    FrontDot: 0.35
+    MirageTint: {r: 0.35, g: 0.85, b: 1, a: 1}
+    MirageDistortion: 0.012
+    MirageOpacity: 0.78
+    MirageWobble: 0.009
+  - Kind: 9
+    Enabled: 1
+    ExtraPellets: 5
+    SpreadDegrees: 7.5
+    MagazineDelta: 6
+    PullStrength: 6
+    DamageMultiplier: 0.45
+    IntervalMultiplier: 0.5
+    ReloadMultiplier: 1.2
+    StatMultiplier: 1.2
+    DownwardAcceleration: 16
+    BlastRadius: 2
+    ApplyOnce: 0
+    LinearStacking: 0
+    MinimumMultiplier: 0.25
+    BounceCount: 1
+    BounceRetention: 0.8
+    GrowthPerMetre: 0.0075
+    PenetrationCount: 1
+    WallDamageRetention: 0.5
+    EffectStrength: 0.35
+    DurationSeconds: 2
+    BaseProjectileLifetime: 0
+    SecondaryRadius: 1
+    Force: 30
+    CooldownSeconds: 0
+    ForwardSpeed: 18
+    PushForce: 12
+    UpForce: 8
+    FrontDot: 0.35
+    MirageTint: {r: 0.35, g: 0.85, b: 1, a: 1}
+    MirageDistortion: 0.012
+    MirageOpacity: 0.78
+    MirageWobble: 0.009
+  - Kind: 4
+    Enabled: 1
+    ExtraPellets: 5
+    SpreadDegrees: 7.5
+    MagazineDelta: 6
+    PullStrength: 6
+    DamageMultiplier: 0.45
+    IntervalMultiplier: 0.5
+    ReloadMultiplier: 1.2
+    StatMultiplier: 0.85
+    DownwardAcceleration: 16
+    BlastRadius: 1.5
+    ApplyOnce: 0
+    LinearStacking: 0
+    MinimumMultiplier: 0.25
+    BounceCount: 1
+    BounceRetention: 0.8
+    GrowthPerMetre: 0.0075
+    PenetrationCount: 1
+    WallDamageRetention: 0.5
+    EffectStrength: 0.35
+    DurationSeconds: 2
+    BaseProjectileLifetime: 0
+    SecondaryRadius: 1
+    Force: 30
+    CooldownSeconds: 0
+    ForwardSpeed: 18
+    PushForce: 12
+    UpForce: 8
+    FrontDot: 0.35
+    MirageTint: {r: 0.35, g: 0.85, b: 1, a: 1}
+    MirageDistortion: 0.012
+    MirageOpacity: 0.78
+    MirageWobble: 0.009
   m_CardId: 41
-  m_DisplayName: New Card
-  m_Description: 
+  m_DisplayName: Airburst
+  m_Description: 'Bullet explodes mid-air '
   m_Icon: {fileID: 0}
-  m_Rarity: 1
+  m_Rarity: 2
   m_BaseOfferWeight: 1
-  m_Category: 0
+  m_Category: 2
   m_Kind: 0
   m_AllowedTargets: 3
   m_ValuePerStack: 1
