@@ -13,6 +13,16 @@ MonoBehaviour:
   m_Name: Bullet Size
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 14
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 5
+    Enabled: 1
+    StatMultiplier: 1.35
+    LinearStacking: 1
+  - Kind: 10
+    Enabled: 1
+    StatMultiplier: 1.08
+    LinearStacking: 1
   m_DisplayName: Bullet Size
   m_Description: Increases the selected hand's bullet scale by 35% and damage by 8%. Larger
     bullets may clip walls.

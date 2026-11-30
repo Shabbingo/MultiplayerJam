@@ -7,6 +7,11 @@ MonoBehaviour:
   m_Name: Energy Transfer
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 18
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 30
+    Enabled: 1
+    EffectStrength: 0.35
   m_DisplayName: Energy Transfer
   m_Description: A successful reflect heals you for 35% of the incoming damage per stack.
   m_Icon: {fileID: 0}

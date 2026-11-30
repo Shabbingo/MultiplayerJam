@@ -6,6 +6,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8ea0d67bb85b448c8ea2f83f32a65fb1, type: 3}
   m_Name: Gravity Well
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 1
+    Enabled: 1
+    PullStrength: 6
   m_CardId: 32
   m_DisplayName: Gravity Well
   m_Description: Explosions pull affected players toward their centre before dealing damage. Pull force increases per stack.

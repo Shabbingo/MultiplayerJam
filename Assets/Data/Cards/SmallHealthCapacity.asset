@@ -13,6 +13,12 @@ MonoBehaviour:
   m_Name: Increase Size Capacity Small
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 21
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 36
+    Enabled: 1
+    EffectStrength: 0.25
+    StatMultiplier: 0.05
   m_DisplayName: Increase Size Capacity Small
   m_Description: Increases small-size maximum health by 25% and grants 5% damage
     reduction per stack.

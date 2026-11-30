@@ -7,6 +7,12 @@ MonoBehaviour:
   m_Name: Slow Shield
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 3
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 34
+    Enabled: 1
+    EffectStrength: 0.35
+    DurationSeconds: 2.5
   m_DisplayName: Slow Shield
   m_Description: A successful reflect slows the opponent by 35% for 2.5 seconds.
   m_Icon: {fileID: 0}

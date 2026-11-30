@@ -196,7 +196,7 @@ namespace Unity.MP_FPS
             {
                 foreach (var control in m_StackControls)
                 {
-                    int count = modifiers.GetStacks(control.Card.Kind, control.Target);
+                    int count = modifiers.GetCardStacks(control.Card, control.Target);
                     control.Stack.text = count.ToString();
                     control.Remove.SetEnabled(count > 0);
                 }
@@ -288,11 +288,11 @@ namespace Unity.MP_FPS
             var remove = new Button(() => RequestChange(card, target, -1))
                 { text = "−" };
             remove.AddToClassList("card-test-step");
-            remove.SetEnabled(modifiers.GetStacks(card.Kind, target) > 0);
+            remove.SetEnabled(modifiers.GetCardStacks(card, target) > 0);
             group.Add(remove);
 
             var stack = new Label(
-                modifiers.GetStacks(card.Kind, target).ToString());
+                modifiers.GetCardStacks(card, target).ToString());
             stack.AddToClassList("card-test-stack");
             group.Add(stack);
             m_StackControls.Add((card, target, remove, stack));

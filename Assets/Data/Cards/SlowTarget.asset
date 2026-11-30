@@ -7,6 +7,15 @@ MonoBehaviour:
   m_Name: Slow Target
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 6
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 19
+    Enabled: 1
+    EffectStrength: 0.35
+    DurationSeconds: 2
+  - Kind: 3
+    Enabled: 1
+    ReloadMultiplier: 1.15
   m_DisplayName: Slow Target
   m_Description: Hits slow the target by 35% for two seconds, but increase that hand's reload time by 15%.
   m_Icon: {fileID: 0}

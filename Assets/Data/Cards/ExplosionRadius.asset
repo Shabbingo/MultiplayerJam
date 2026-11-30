@@ -7,6 +7,11 @@ MonoBehaviour:
   m_Name: Explosive Payload
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 7
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 9
+    Enabled: 1
+    BlastRadius: 1.25
   m_DisplayName: Explosive Payload
   m_Description: Adds 1.25m of splash radius to the selected hand. Explosions can hit you.
   m_Icon: {fileID: 0}

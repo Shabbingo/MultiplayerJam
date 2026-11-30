@@ -83,9 +83,158 @@ namespace Unity.MP_FPS.Cards
         SmallDashUtility
     }
 
+    public enum WorkshopEffectKind
+    {
+        Scatter = 0,
+        GravityPull = 1,
+        RapidFire = 2,
+        ReloadTime = 3,
+        BulletSpeed = 4,
+        BulletSize = 5,
+        Ammo = 6,
+        ShotsPerSecond = 7,
+        BulletMass = 8,
+        Explosive = 9,
+        Damage = 10,
+        PelletsPerShot = 11,
+        Spread = 12,
+        ScatterProfile = 13,
+        BlastRadiusScale = 14,
+        LinearReloadTime = 15,
+        Ricochet = 16,
+        GrowthOverDistance = 17,
+        WallPenetration = 18,
+        SlowOnHit = 19,
+        DamageOverTime = 20,
+        LifeSteal = 21,
+        TrackPlayers = 22,
+        FollowAim = 23,
+        LastRoundDamage = 24,
+        HealthCostReload = 25,
+        MaximumHealth = 26,
+        ReflectCharges = 27,
+        SurviveLethalHit = 28,
+        ShieldMovementSpeed = 29,
+        HealOnReflect = 30,
+        SwapOnReflect = 31,
+        ShieldDecoys = 32,
+        ProjectileAbsorption = 33,
+        SlowOnReflect = 34,
+        LargeSizeCapacity = 35,
+        SmallSizeCapacity = 36,
+        ShrinkShockwave = 37,
+        LandingStomp = 38,
+        SmallSizeMobility = 39,
+        SmallSizeDamageTradeoff = 40,
+        ActiveCamo = 41,
+        ForwardCharge = 42,
+        MegaJump = 43,
+        SmallDash = 44
+    }
+
+    [System.Serializable]
+    public struct WorkshopEffect
+    {
+        public WorkshopEffectKind Kind;
+        public bool Enabled;
+        public int ExtraPellets;
+        public float SpreadDegrees;
+        public int MagazineDelta;
+        public float PullStrength;
+        public float DamageMultiplier;
+        public float IntervalMultiplier;
+        public float ReloadMultiplier;
+        public float StatMultiplier;
+        public float DownwardAcceleration;
+        public float BlastRadius;
+        public bool ApplyOnce;
+        public bool LinearStacking;
+        public float MinimumMultiplier;
+        public int BounceCount;
+        public float BounceRetention;
+        public float GrowthPerMetre;
+        public int PenetrationCount;
+        public float WallDamageRetention;
+        public float EffectStrength;
+        public float DurationSeconds;
+        public float SecondaryRadius;
+        public float Force;
+        public float CooldownSeconds;
+        public float ForwardSpeed;
+        public float PushForce;
+        public float UpForce;
+        public float FrontDot;
+        public Color MirageTint;
+        public float MirageDistortion;
+        public float MirageOpacity;
+        public float MirageWobble;
+    }
+
     [CreateAssetMenu(fileName = "CardModifier", menuName = "Multiplayer Jam/Card Modifier")]
     public sealed class CardModifierDefinition : ScriptableObject
     {
+        [SerializeField] private bool m_IsWorkshopCard;
+        [SerializeField] private bool m_UsesEffectRecipe;
+        [SerializeField] private WorkshopEffect[] m_WorkshopEffects = System.Array.Empty<WorkshopEffect>();
+
+        public bool IsWorkshopCard => m_IsWorkshopCard;
+        public bool UsesEffectRecipe => m_UsesEffectRecipe;
+        public System.Collections.Generic.IReadOnlyList<WorkshopEffect> WorkshopEffects => m_WorkshopEffects;
+        public bool HasEnabledWorkshopEffect => System.Array.Exists(m_WorkshopEffects, effect => effect.Enabled);
+
+        public bool TryGetEffect(WorkshopEffectKind kind, out WorkshopEffect effect)
+        {
+            foreach (var candidate in m_WorkshopEffects)
+            {
+                if (candidate.Enabled && candidate.Kind == kind)
+                {
+                    effect = candidate;
+                    return true;
+                }
+            }
+            effect = default;
+            return false;
+        }
+
+        public static WorkshopEffectKind? GetUtilityEffectKind(CardModifierKind kind) => kind switch
+        {
+            CardModifierKind.ActiveCamoUtility => WorkshopEffectKind.ActiveCamo,
+            CardModifierKind.ForwardChargeUtility => WorkshopEffectKind.ForwardCharge,
+            CardModifierKind.MegaJumpUtility => WorkshopEffectKind.MegaJump,
+            CardModifierKind.SmallDashUtility => WorkshopEffectKind.SmallDash,
+            _ => null
+        };
+
+        public bool TryGetUtilityEffect(out WorkshopEffect effect)
+        {
+            if (GetUtilityEffectKind(m_Kind) is WorkshopEffectKind kind && !m_IsWorkshopCard)
+                return TryGetEffect(kind, out effect);
+            if (m_IsWorkshopCard)
+            {
+                foreach (var candidate in m_WorkshopEffects)
+                {
+                    if (candidate.Enabled && UtilityForEffect(candidate.Kind) != UtilityAbility.None)
+                    {
+                        effect = candidate;
+                        return true;
+                    }
+                }
+            }
+            effect = default;
+            return false;
+        }
+
+        public static UtilityAbility UtilityForEffect(WorkshopEffectKind kind) => kind switch
+        {
+            WorkshopEffectKind.ActiveCamo => UtilityAbility.ActiveCamo,
+            WorkshopEffectKind.ForwardCharge => UtilityAbility.ForwardCharge,
+            WorkshopEffectKind.MegaJump => UtilityAbility.MegaJump,
+            WorkshopEffectKind.SmallDash => UtilityAbility.SmallDash,
+            _ => UtilityAbility.None
+        };
+
+        public bool UtilityRecipeEnabled => !m_UsesEffectRecipe || TryGetUtilityEffect(out _);
+
         [Header("Identity")]
         [SerializeField, Min(1)] private int m_CardId = 1;
         [SerializeField] private string m_DisplayName = "New Modifier";
@@ -187,8 +336,8 @@ namespace Unity.MP_FPS.Cards
         };
         public CardModifierKind Kind => m_Kind;
         public ModifierTarget AllowedTargets => m_AllowedTargets;
-        public float ValuePerStack => m_ValuePerStack;
-        public float EffectDurationSeconds => m_EffectDurationSeconds;
+        public float ValuePerStack => TryGetUtilityEffect(out var effect) ? effect.EffectStrength : m_ValuePerStack;
+        public float EffectDurationSeconds => TryGetUtilityEffect(out var effect) ? effect.DurationSeconds : m_EffectDurationSeconds;
         public float EffectRadiusMetres => m_EffectRadiusMetres;
         public float SecondaryEffectRadiusMetres => m_SecondaryEffectRadiusMetres;
         public float DamagePercentPerStack => m_DamagePercentPerStack;
@@ -217,15 +366,15 @@ namespace Unity.MP_FPS.Cards
         public float BounceVelocityRetention => m_BounceVelocityRetention;
         public float DamageReductionPercent => m_DamageReductionPercent;
         public float TeleportFreezeSeconds => m_TeleportFreezeSeconds;
-        public float UtilityCooldownSeconds => m_UtilityCooldownSeconds;
-        public float UtilityForwardSpeed => m_UtilityForwardSpeed;
-        public float UtilityPushForce => m_UtilityPushForce;
-        public float UtilityUpForce => m_UtilityUpForce;
-        public float UtilityFrontDot => m_UtilityFrontDot;
-        public Color UtilityMirageTint => m_UtilityMirageTint;
-        public float UtilityMirageDistortion => m_UtilityMirageDistortion;
-        public float UtilityMirageOpacity => m_UtilityMirageOpacity;
-        public float UtilityMirageWobble => m_UtilityMirageWobble;
+        public float UtilityCooldownSeconds => TryGetUtilityEffect(out var effect) ? effect.CooldownSeconds : m_UtilityCooldownSeconds;
+        public float UtilityForwardSpeed => TryGetUtilityEffect(out var effect) ? effect.ForwardSpeed : m_UtilityForwardSpeed;
+        public float UtilityPushForce => TryGetUtilityEffect(out var effect) ? effect.PushForce : m_UtilityPushForce;
+        public float UtilityUpForce => TryGetUtilityEffect(out var effect) ? effect.UpForce : m_UtilityUpForce;
+        public float UtilityFrontDot => TryGetUtilityEffect(out var effect) ? effect.FrontDot : m_UtilityFrontDot;
+        public Color UtilityMirageTint => TryGetUtilityEffect(out var effect) ? effect.MirageTint : m_UtilityMirageTint;
+        public float UtilityMirageDistortion => TryGetUtilityEffect(out var effect) ? effect.MirageDistortion : m_UtilityMirageDistortion;
+        public float UtilityMirageOpacity => TryGetUtilityEffect(out var effect) ? effect.MirageOpacity : m_UtilityMirageOpacity;
+        public float UtilityMirageWobble => TryGetUtilityEffect(out var effect) ? effect.MirageWobble : m_UtilityMirageWobble;
 
         public bool Allows(ModifierTarget target)
         {

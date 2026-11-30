@@ -13,6 +13,14 @@ MonoBehaviour:
   m_Name: More Ammo
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 10
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 6
+    Enabled: 1
+    MagazineDelta: 2
+  - Kind: 3
+    Enabled: 1
+    ReloadMultiplier: 1.15
   m_DisplayName: More Ammo
   m_Description: Adds two bullets to the selected magazine, but increases reload time by
     15%.

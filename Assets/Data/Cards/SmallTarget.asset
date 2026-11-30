@@ -7,6 +7,11 @@ MonoBehaviour:
   m_Name: Small Target
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 28
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 39
+    Enabled: 1
+    EffectStrength: 0.1
   m_DisplayName: Small Target
   m_Description: While small, movement and reload speed increase by 10% per stack.
   m_Icon: {fileID: 0}

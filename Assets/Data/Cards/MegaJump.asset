@@ -13,6 +13,11 @@ MonoBehaviour:
   m_Name: Mega Jump
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 38
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 43
+    Enabled: 1
+    EffectStrength: 3
   m_DisplayName: Mega Jump
   m_Description: While large and grounded, your utility channels your mass into an
     immediate jump three times the normal height.

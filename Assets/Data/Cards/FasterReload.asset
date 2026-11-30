@@ -13,6 +13,12 @@ MonoBehaviour:
   m_Name: Faster Reload
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 9
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 15
+    Enabled: 1
+    StatMultiplier: 0.25
+    MinimumMultiplier: 0.25
   m_DisplayName: Faster Reload
   m_Description: Reduces reload time for the selected hand by 25% per stack.
   m_Icon: {fileID: 0}

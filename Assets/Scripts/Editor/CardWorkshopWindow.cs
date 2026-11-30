@@ -37,6 +37,50 @@ namespace Unity.MP_FPS.Cards.EditorTools
         private Scene m_PreviewScene;
         private WeaponManager m_PreviewWeaponManager;
         private int m_PreviewHand;
+        private int m_NewEffect;
+        private int m_NewPlayerEffect;
+        private int m_NewUtilityEffect;
+        private static readonly WorkshopEffectKind[] UtilityEffectLibrary =
+        {
+            WorkshopEffectKind.ActiveCamo, WorkshopEffectKind.ForwardCharge,
+            WorkshopEffectKind.MegaJump, WorkshopEffectKind.SmallDash
+        };
+        private static readonly string[] UtilityEffectLibraryLabels =
+            { "Active Camo", "Forward Charge", "Mega Jump", "Small Dash" };
+        private static readonly WorkshopEffectKind[] PlayerEffectLibrary =
+        {
+            WorkshopEffectKind.MaximumHealth, WorkshopEffectKind.ReflectCharges,
+            WorkshopEffectKind.SurviveLethalHit, WorkshopEffectKind.ShieldMovementSpeed,
+            WorkshopEffectKind.HealOnReflect, WorkshopEffectKind.SwapOnReflect,
+            WorkshopEffectKind.ShieldDecoys, WorkshopEffectKind.ProjectileAbsorption,
+            WorkshopEffectKind.SlowOnReflect, WorkshopEffectKind.LargeSizeCapacity,
+            WorkshopEffectKind.SmallSizeCapacity, WorkshopEffectKind.ShrinkShockwave,
+            WorkshopEffectKind.LandingStomp, WorkshopEffectKind.SmallSizeMobility,
+            WorkshopEffectKind.SmallSizeDamageTradeoff
+        };
+        private static readonly string[] PlayerEffectLibraryLabels =
+            { "Maximum Health", "Reflect Charges", "Survive Lethal Hit", "Shield Movement Speed",
+              "Heal On Reflect", "Swap On Reflect", "Shield Decoys", "Projectile Absorption", "Slow On Reflect",
+              "Large Size Capacity", "Small Size Capacity", "Shrink Shockwave", "Landing Stomp",
+              "Small Size Mobility", "Small Size Damage Tradeoff" };
+        private static readonly WorkshopEffectKind[] EffectLibrary =
+        {
+            WorkshopEffectKind.BulletSpeed, WorkshopEffectKind.BulletSize,
+            WorkshopEffectKind.Ammo, WorkshopEffectKind.ShotsPerSecond,
+            WorkshopEffectKind.BulletMass, WorkshopEffectKind.Explosive,
+            WorkshopEffectKind.Damage, WorkshopEffectKind.PelletsPerShot,
+            WorkshopEffectKind.Spread, WorkshopEffectKind.ReloadTime,
+            WorkshopEffectKind.GravityPull,
+            WorkshopEffectKind.BlastRadiusScale, WorkshopEffectKind.LinearReloadTime,
+            WorkshopEffectKind.Ricochet, WorkshopEffectKind.GrowthOverDistance,
+            WorkshopEffectKind.WallPenetration, WorkshopEffectKind.SlowOnHit,
+            WorkshopEffectKind.DamageOverTime, WorkshopEffectKind.LifeSteal,
+            WorkshopEffectKind.TrackPlayers, WorkshopEffectKind.FollowAim,
+            WorkshopEffectKind.LastRoundDamage, WorkshopEffectKind.HealthCostReload
+        };
+        private static readonly string[] EffectLibraryLabels = EffectLibrary.Select(effect =>
+            effect == WorkshopEffectKind.ShotsPerSecond ? "Shots Per Second" :
+            System.Text.RegularExpressions.Regex.Replace(effect.ToString(), "(?<!^)[A-Z]", " $0")).ToArray();
         private GUIStyle m_TitleStyle;
         private GUIStyle m_CardNameStyle;
         private GUIStyle m_MutedStyle;
@@ -259,6 +303,16 @@ namespace Unity.MP_FPS.Cards.EditorTools
                 {
                     Selection.activeObject = m_SelectedCard;
                 }
+                if (m_SelectedCard.IsWorkshopCard && !IsInCatalog(m_SelectedCard))
+                {
+                    using (new EditorGUI.DisabledScope(m_Catalog == null ||
+                               !m_SelectedCard.HasEnabledWorkshopEffect ||
+                               m_Catalog.FindById(m_SelectedCard.CardId) != null))
+                    {
+                        if (GUILayout.Button("Add to draft"))
+                            AddCardsToCatalog(new[] { m_SelectedCard });
+                    }
+                }
                 using (new EditorGUI.DisabledGroupScope(
                            !IsInCatalog(m_SelectedCard)))
                 {
@@ -279,23 +333,31 @@ namespace Unity.MP_FPS.Cards.EditorTools
                 "m_Category");
 
             EditorGUILayout.Space(4f);
-            GUILayout.Label("Gameplay Effect", EditorStyles.boldLabel);
-            DrawProperty("m_Kind", "Modifier Kind");
-            DrawProperty("m_AllowedTargets", "Allowed Targets");
-            DrawEffectSummary(m_SelectedCard.Kind);
-            DrawProperty("m_ValuePerStack", GetValueLabel(
-                m_SelectedCard.Kind));
-            DrawRelevantTuning(m_SelectedCard.Kind);
-
-            EditorGUILayout.Space(4f);
-            m_ShowAllTuning = EditorGUILayout.Foldout(m_ShowAllTuning,
-                "Raw serialized tuning (includes unused fields)", true);
-            if (m_ShowAllTuning)
+            if (m_SelectedCard.IsWorkshopCard || m_SelectedCard.UsesEffectRecipe)
             {
-                using (new EditorGUI.IndentLevelScope())
+                DrawProperty("m_AllowedTargets", "Allowed Targets");
+                DrawWorkshopEffects();
+            }
+            else
+            {
+                GUILayout.Label("Built-in Effect", EditorStyles.boldLabel);
+                DrawProperty("m_Kind", "Modifier Kind");
+                DrawProperty("m_AllowedTargets", "Allowed Targets");
+                DrawEffectSummary(m_SelectedCard.Kind);
+                DrawProperty("m_ValuePerStack", GetValueLabel(m_SelectedCard.Kind));
+                DrawRelevantTuning(m_SelectedCard.Kind);
+
+                EditorGUILayout.Space(4f);
+                m_ShowAllTuning = EditorGUILayout.Foldout(m_ShowAllTuning,
+                    "Raw serialized tuning (includes unused fields)", true);
+                if (m_ShowAllTuning)
                 {
-                    DrawAllAdvancedTuning();
+                    using (new EditorGUI.IndentLevelScope())
+                    {
+                        DrawAllAdvancedTuning();
+                    }
                 }
+                DrawWorkshopEffects();
             }
 
             bool changed = m_SelectedSerializedObject.ApplyModifiedProperties();
@@ -310,6 +372,365 @@ namespace Unity.MP_FPS.Cards.EditorTools
             }
 
             DrawSelectedCardIssues();
+        }
+
+        private void DrawWorkshopEffects()
+        {
+            GUILayout.Label("Card Effects", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Weapon effects apply to the chosen hand, or both hands on Self. Player effects apply to you regardless of target.", EditorStyles.wordWrappedMiniLabel);
+            var effects = m_SelectedSerializedObject.FindProperty("m_WorkshopEffects");
+            for (int i = 0; i < effects.arraySize; i++)
+            {
+                var effect = effects.GetArrayElementAtIndex(i);
+                var kind = (WorkshopEffectKind)effect.FindPropertyRelative("Kind").enumValueIndex;
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                {
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        GUILayout.Label(ObjectNames.NicifyVariableName(kind.ToString()), EditorStyles.boldLabel);
+                        if (GUILayout.Button("Reset", GUILayout.Width(54)))
+                            SetEffectDefaults(effect, kind, effect.FindPropertyRelative("Enabled").boolValue);
+                        if (GUILayout.Button("Remove", GUILayout.Width(64)))
+                        {
+                            effects.DeleteArrayElementAtIndex(i);
+                            break;
+                        }
+                    }
+                    EditorGUILayout.PropertyField(effect.FindPropertyRelative("Enabled"));
+                    string behavior = kind switch
+                    {
+                        WorkshopEffectKind.Scatter => "Adds pellets and spread to the equipped weapon, with an optional magazine adjustment.",
+                        WorkshopEffectKind.GravityPull => "In flight, projectiles pull nearby players. Pull strength adds per stack.",
+                        WorkshopEffectKind.RapidFire => "On fire, damage and shot interval multipliers compound per stack.",
+                        WorkshopEffectKind.ReloadTime => "On reload, the reload time multiplier compounds per stack.",
+                        WorkshopEffectKind.BulletSpeed => "Scales projectile launch speed. 0.55 means 55% of normal speed.",
+                        WorkshopEffectKind.BulletSize => "Scales projectile size. 1.5 means 50% larger.",
+                        WorkshopEffectKind.Ammo => "Adds or removes rounds from the magazine per stack.",
+                        WorkshopEffectKind.ShotsPerSecond => "Scales fire rate. 2 means twice as many shots per second.",
+                        WorkshopEffectKind.BulletMass => "Adds downward acceleration to make projectiles arc. Uses projectile gravity.",
+                        WorkshopEffectKind.Explosive => "Adds an impact blast. Blast radius increases per stack.",
+                        WorkshopEffectKind.Damage => "Scales damage per stack.",
+                        WorkshopEffectKind.PelletsPerShot => "Adds pellets per shot. Add Spread to fan them out.",
+                        WorkshopEffectKind.Spread => "Adds an angular spread around the aim direction.",
+                        WorkshopEffectKind.BlastRadiusScale => "Scales an existing blast radius.",
+                        WorkshopEffectKind.LinearReloadTime => "Subtracts a fixed fraction of base reload time per stack, down to a minimum.",
+                        WorkshopEffectKind.Ricochet => "Lets a projectile bounce off geometry. The speed retained applies on each bounce.",
+                        WorkshopEffectKind.GrowthOverDistance => "In flight, the projectile gets larger as it travels.",
+                        WorkshopEffectKind.WallPenetration => "Lets projectiles pass through eligible walls. Each penetration reduces damage.",
+                        WorkshopEffectKind.SlowOnHit => "Slows players hit by the projectile. Each stack reduces their remaining movement speed.",
+                        WorkshopEffectKind.DamageOverTime => "Applies the firing hand's size change over time. Add a Damage effect at zero to remove the immediate hit.",
+                        WorkshopEffectKind.LifeSteal => "Restores health based on the damage dealt. Stacks increase the fraction restored.",
+                        WorkshopEffectKind.TrackPlayers => "Projectiles steer toward opponents. Each stack increases turn speed.",
+                        WorkshopEffectKind.FollowAim => "Projectiles steer toward your live aim point. Each stack increases turn speed.",
+                        WorkshopEffectKind.LastRoundDamage => "The final round in the magazine deals extra damage. Bonuses add per stack.",
+                        WorkshopEffectKind.HealthCostReload => "Reloads instantly for a fraction of maximum health. Extra stacks reduce the cost, and the reload leaves at least 1 health.",
+                        WorkshopEffectKind.MaximumHealth => "Increases your maximum health at all sizes.",
+                        WorkshopEffectKind.ReflectCharges => "Increases the maximum number of reflect charges you can hold.",
+                        WorkshopEffectKind.SurviveLethalHit => "On lethal damage, survive at 1 health in small size. Uses refresh each round.",
+                        WorkshopEffectKind.ScatterProfile => "Retired effect. Use Pellets Per Shot, Spread, and Ammo to tune the equipped weapon.",
+                        _ => string.Empty
+                    };
+                    EditorGUILayout.LabelField(behavior, EditorStyles.wordWrappedMiniLabel);
+                    if (kind is WorkshopEffectKind.BulletSpeed or WorkshopEffectKind.Explosive)
+                        DrawEffectField(effect, "ApplyOnce", kind == WorkshopEffectKind.Explosive
+                            ? "Use as minimum blast radius" : "Apply once regardless of stacks");
+                    switch (kind)
+                    {
+                        case WorkshopEffectKind.Scatter:
+                            DrawEffectField(effect, "ExtraPellets", "Extra pellets per stack");
+                            DrawEffectField(effect, "SpreadDegrees", "Spread half-angle (°)");
+                            DrawEffectField(effect, "MagazineDelta", "Magazine rounds per stack");
+                            break;
+                        case WorkshopEffectKind.GravityPull:
+                            DrawEffectField(effect, "PullStrength", "Projectile pull per stack");
+                            break;
+                        case WorkshopEffectKind.RapidFire:
+                            DrawEffectField(effect, "DamageMultiplier", "Damage multiplier per stack");
+                            DrawEffectField(effect, "IntervalMultiplier", "Shot interval multiplier per stack");
+                            DrawEffectField(effect, "MagazineDelta", "Magazine rounds per stack");
+                            break;
+                        case WorkshopEffectKind.ReloadTime:
+                            DrawEffectField(effect, "ReloadMultiplier", "Reload multiplier per stack (1.2 = 20% longer)");
+                            break;
+                        case WorkshopEffectKind.BulletSpeed:
+                        case WorkshopEffectKind.BulletSize:
+                        case WorkshopEffectKind.ShotsPerSecond:
+                        case WorkshopEffectKind.Damage:
+                            DrawEffectField(effect, "StatMultiplier", "Multiplier per stack");
+                            if (kind is WorkshopEffectKind.BulletSize or WorkshopEffectKind.Damage)
+                                DrawEffectField(effect, "LinearStacking", "Add bonuses instead of compounding");
+                            break;
+                        case WorkshopEffectKind.BlastRadiusScale:
+                            DrawEffectField(effect, "StatMultiplier", "Radius multiplier per stack");
+                            break;
+                        case WorkshopEffectKind.LinearReloadTime:
+                            DrawEffectField(effect, "StatMultiplier", "Reduction fraction per stack");
+                            DrawEffectField(effect, "MinimumMultiplier", "Minimum reload multiplier");
+                            break;
+                        case WorkshopEffectKind.Ricochet:
+                            DrawEffectField(effect, "BounceCount", "Bounces per stack");
+                            DrawEffectField(effect, "BounceRetention", "Speed retained after bouncing");
+                            break;
+                        case WorkshopEffectKind.GrowthOverDistance:
+                            DrawEffectField(effect, "GrowthPerMetre", "Size growth per metre per stack");
+                            break;
+                        case WorkshopEffectKind.WallPenetration:
+                            DrawEffectField(effect, "PenetrationCount", "Walls per stack");
+                            DrawEffectField(effect, "WallDamageRetention", "Damage retained per wall");
+                            break;
+                        case WorkshopEffectKind.SlowOnHit:
+                            DrawEffectField(effect, "EffectStrength", "Slow fraction per stack");
+                            DrawEffectField(effect, "DurationSeconds", "Slow duration (s)");
+                            break;
+                        case WorkshopEffectKind.DamageOverTime:
+                            DrawEffectField(effect, "EffectStrength", "Size change per second per stack");
+                            DrawEffectField(effect, "DurationSeconds", "Effect duration (s)");
+                            break;
+                        case WorkshopEffectKind.LifeSteal:
+                            DrawEffectField(effect, "EffectStrength", "Life steal fraction per stack");
+                            break;
+                        case WorkshopEffectKind.TrackPlayers:
+                        case WorkshopEffectKind.FollowAim:
+                            DrawEffectField(effect, "EffectStrength", "Turn speed contribution per stack");
+                            break;
+                        case WorkshopEffectKind.LastRoundDamage:
+                            DrawEffectField(effect, "EffectStrength", "Bonus damage fraction per stack");
+                            break;
+                        case WorkshopEffectKind.HealthCostReload:
+                            DrawEffectField(effect, "EffectStrength", "Base cost (fraction of max health)");
+                            break;
+                        case WorkshopEffectKind.MaximumHealth:
+                            DrawEffectField(effect, "EffectStrength", "Maximum health bonus per stack");
+                            break;
+                        case WorkshopEffectKind.ReflectCharges:
+                            DrawEffectField(effect, "EffectStrength", "Extra charges per stack (whole number)");
+                            break;
+                        case WorkshopEffectKind.SurviveLethalHit:
+                            DrawEffectField(effect, "EffectStrength", "Uses per round per stack (whole number)");
+                            DrawEffectField(effect, "DurationSeconds", "Protection duration (s)");
+                            break;
+                        case WorkshopEffectKind.ShieldMovementSpeed:
+                            DrawEffectField(effect, "EffectStrength", "Speed bonus while shield is active");
+                            break;
+                        case WorkshopEffectKind.HealOnReflect:
+                            DrawEffectField(effect, "EffectStrength", "Reflected damage healed per stack (fraction)");
+                            break;
+                        case WorkshopEffectKind.SwapOnReflect:
+                            DrawEffectField(effect, "DurationSeconds", "Teleport freeze on reflect (s)");
+                            break;
+                        case WorkshopEffectKind.ShieldDecoys:
+                            DrawEffectField(effect, "EffectStrength", "Decoys per stack (whole number)");
+                            DrawEffectField(effect, "DurationSeconds", "Decoy lifetime (s)");
+                            break;
+                        case WorkshopEffectKind.ProjectileAbsorption:
+                            DrawEffectField(effect, "BlastRadius", "Base absorption radius (m)");
+                            DrawEffectField(effect, "DurationSeconds", "Shield extension per stack (s)");
+                            break;
+                        case WorkshopEffectKind.SlowOnReflect:
+                            DrawEffectField(effect, "EffectStrength", "Slow fraction per stack");
+                            DrawEffectField(effect, "DurationSeconds", "Base slow duration (s)");
+                            break;
+                        case WorkshopEffectKind.LargeSizeCapacity:
+                        case WorkshopEffectKind.SmallSizeCapacity:
+                            DrawEffectField(effect, "EffectStrength", "Size health bonus fraction per stack");
+                            DrawEffectField(effect, "StatMultiplier", "Damage reduction fraction per stack");
+                            break;
+                        case WorkshopEffectKind.ShrinkShockwave:
+                            DrawEffectField(effect, "EffectStrength", "Shockwave damage per stack");
+                            DrawEffectField(effect, "Force", "Knockback force per stack");
+                            DrawEffectField(effect, "BlastRadius", "Radius (m)");
+                            DrawEffectField(effect, "CooldownSeconds", "Cooldown (s)");
+                            break;
+                        case WorkshopEffectKind.LandingStomp:
+                            DrawEffectField(effect, "EffectStrength", "Stomp damage per stack");
+                            DrawEffectField(effect, "BlastRadius", "Knockback radius (m)");
+                            DrawEffectField(effect, "SecondaryRadius", "Damage radius (m)");
+                            DrawEffectField(effect, "StatMultiplier", "Large movement multiplier per stack");
+                            break;
+                        case WorkshopEffectKind.SmallSizeMobility:
+                            DrawEffectField(effect, "EffectStrength", "Small movement and reload speed bonus");
+                            break;
+                        case WorkshopEffectKind.SmallSizeDamageTradeoff:
+                            DrawEffectField(effect, "EffectStrength", "Damage bonus against larger players");
+                            DrawEffectField(effect, "StatMultiplier", "Incoming damage multiplier per stack");
+                            break;
+                        case WorkshopEffectKind.ActiveCamo:
+                            DrawEffectField(effect, "DurationSeconds", "Camo duration (s)");
+                            DrawEffectField(effect, "CooldownSeconds", "Cooldown override (s)");
+                            DrawEffectField(effect, "MirageTint", "Mirage tint");
+                            DrawEffectField(effect, "MirageDistortion", "Mirage distortion");
+                            DrawEffectField(effect, "MirageOpacity", "Mirage opacity");
+                            DrawEffectField(effect, "MirageWobble", "Mirage wobble");
+                            break;
+                        case WorkshopEffectKind.ForwardCharge:
+                            DrawEffectField(effect, "EffectStrength", "Impact damage");
+                            DrawEffectField(effect, "DurationSeconds", "Charge duration (s)");
+                            DrawEffectField(effect, "CooldownSeconds", "Cooldown override (s)");
+                            DrawEffectField(effect, "ForwardSpeed", "Forward speed (m/s)");
+                            DrawEffectField(effect, "PushForce", "Push force");
+                            DrawEffectField(effect, "UpForce", "Upward force");
+                            DrawEffectField(effect, "FrontDot", "Minimum forward dot");
+                            break;
+                        case WorkshopEffectKind.MegaJump:
+                            DrawEffectField(effect, "EffectStrength", "Jump height multiplier");
+                            DrawEffectField(effect, "CooldownSeconds", "Cooldown override (s)");
+                            break;
+                        case WorkshopEffectKind.SmallDash:
+                            DrawEffectField(effect, "EffectStrength", "Movement speed multiplier");
+                            DrawEffectField(effect, "DurationSeconds", "Dash duration (s)");
+                            DrawEffectField(effect, "CooldownSeconds", "Cooldown override (s)");
+                            break;
+                        case WorkshopEffectKind.Ammo:
+                            DrawEffectField(effect, "MagazineDelta", "Magazine rounds per stack");
+                            break;
+                        case WorkshopEffectKind.BulletMass:
+                            DrawEffectField(effect, "DownwardAcceleration", "Downward acceleration (m/s²) per stack");
+                            break;
+                        case WorkshopEffectKind.Explosive:
+                            DrawEffectField(effect, "BlastRadius", "Blast radius (m) per stack");
+                            break;
+                        case WorkshopEffectKind.PelletsPerShot:
+                            DrawEffectField(effect, "ExtraPellets", "Extra pellets per stack");
+                            break;
+                        case WorkshopEffectKind.Spread:
+                            DrawEffectField(effect, "SpreadDegrees", "Spread half-angle (°)");
+                            break;
+                    }
+                }
+            }
+
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                m_NewEffect = EditorGUILayout.Popup("Weapon Effect Library", m_NewEffect, EffectLibraryLabels);
+                if (GUILayout.Button("Add effect", GUILayout.Width(90)))
+                {
+                    int index = effects.arraySize;
+                    effects.InsertArrayElementAtIndex(index);
+                    SetEffectDefaults(effects.GetArrayElementAtIndex(index), EffectLibrary[m_NewEffect], true);
+                }
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                m_NewPlayerEffect = EditorGUILayout.Popup("Player, Shield & Respawn Library", m_NewPlayerEffect, PlayerEffectLibraryLabels);
+                if (GUILayout.Button("Add effect", GUILayout.Width(90)))
+                {
+                    int index = effects.arraySize;
+                    effects.InsertArrayElementAtIndex(index);
+                    SetEffectDefaults(effects.GetArrayElementAtIndex(index), PlayerEffectLibrary[m_NewPlayerEffect], true);
+                }
+            }
+            if (m_SelectedCard.IsWorkshopCard || CardModifierDefinition.GetUtilityEffectKind(m_SelectedCard.Kind).HasValue)
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    m_NewUtilityEffect = EditorGUILayout.Popup("Utility Effect Library", m_NewUtilityEffect, UtilityEffectLibraryLabels);
+                    var kind = UtilityEffectLibrary[m_NewUtilityEffect];
+                    bool hasUtility = false;
+                    for (int i = 0; i < effects.arraySize; i++)
+                    {
+                        var existing = (WorkshopEffectKind)effects.GetArrayElementAtIndex(i).FindPropertyRelative("Kind").intValue;
+                        hasUtility |= CardModifierDefinition.UtilityForEffect(existing) != UtilityAbility.None;
+                    }
+                    var rosterAbility = CardModifierDefinition.GetUtilityEffectKind(m_SelectedCard.Kind);
+                    using (new EditorGUI.DisabledScope(hasUtility || (!m_SelectedCard.IsWorkshopCard && rosterAbility != kind)))
+                    {
+                        if (GUILayout.Button("Add effect", GUILayout.Width(90)))
+                        {
+                            int index = effects.arraySize;
+                            effects.InsertArrayElementAtIndex(index);
+                            SetEffectDefaults(effects.GetArrayElementAtIndex(index), kind, true);
+                        }
+                    }
+                }
+                EditorGUILayout.LabelField("One utility per card. Camo and Dash use the small slot; Charge and Jump use the large slot.", EditorStyles.wordWrappedMiniLabel);
+            }
+        }
+
+        private static void DrawEffectField(SerializedProperty effect, string field, string label)
+        {
+            EditorGUILayout.PropertyField(effect.FindPropertyRelative(field), new GUIContent(label));
+        }
+
+        private static void SetEffectDefaults(SerializedProperty effect, WorkshopEffectKind kind, bool enabled)
+        {
+            effect.FindPropertyRelative("Kind").enumValueIndex = (int)kind;
+            effect.FindPropertyRelative("Enabled").boolValue = enabled;
+            effect.FindPropertyRelative("ExtraPellets").intValue = 5;
+            effect.FindPropertyRelative("SpreadDegrees").floatValue = 7.5f;
+            effect.FindPropertyRelative("MagazineDelta").intValue = kind == WorkshopEffectKind.Scatter ? -1 : 6;
+            effect.FindPropertyRelative("PullStrength").floatValue = 6f;
+            effect.FindPropertyRelative("DamageMultiplier").floatValue = 0.45f;
+            effect.FindPropertyRelative("IntervalMultiplier").floatValue = 0.5f;
+            effect.FindPropertyRelative("ReloadMultiplier").floatValue = 1.2f;
+            effect.FindPropertyRelative("StatMultiplier").floatValue = kind switch
+            {
+                WorkshopEffectKind.BulletSpeed => 0.55f,
+                WorkshopEffectKind.LinearReloadTime => 0.25f,
+                WorkshopEffectKind.LargeSizeCapacity or WorkshopEffectKind.SmallSizeCapacity => 0.05f,
+                WorkshopEffectKind.LandingStomp => 0.75f,
+                WorkshopEffectKind.SmallSizeDamageTradeoff => 1.15f,
+                _ => 1.2f
+            };
+            effect.FindPropertyRelative("MinimumMultiplier").floatValue = 0.25f;
+            effect.FindPropertyRelative("LinearStacking").boolValue = false;
+            effect.FindPropertyRelative("BounceCount").intValue = 1;
+            effect.FindPropertyRelative("BounceRetention").floatValue = 0.8f;
+            effect.FindPropertyRelative("GrowthPerMetre").floatValue = 0.0075f;
+            effect.FindPropertyRelative("PenetrationCount").intValue = 1;
+            effect.FindPropertyRelative("WallDamageRetention").floatValue = 0.5f;
+            effect.FindPropertyRelative("EffectStrength").floatValue = kind switch
+            {
+                WorkshopEffectKind.DamageOverTime => 8f,
+                WorkshopEffectKind.TrackPlayers => 25f,
+                WorkshopEffectKind.FollowAim => 90f,
+                WorkshopEffectKind.LastRoundDamage => 0.2f,
+                WorkshopEffectKind.HealthCostReload => 0.08f,
+                WorkshopEffectKind.MaximumHealth => 0.15f,
+                WorkshopEffectKind.LargeSizeCapacity or WorkshopEffectKind.SmallSizeCapacity => 0.25f,
+                WorkshopEffectKind.ShrinkShockwave => 10f,
+                WorkshopEffectKind.LandingStomp or WorkshopEffectKind.ForwardCharge => 50f,
+                WorkshopEffectKind.SmallSizeMobility => 0.1f,
+                WorkshopEffectKind.SmallSizeDamageTradeoff => 0.15f,
+                WorkshopEffectKind.ActiveCamo => 1f,
+                WorkshopEffectKind.MegaJump => 3f,
+                WorkshopEffectKind.SmallDash => 2f,
+                WorkshopEffectKind.ShieldMovementSpeed => 0.3f,
+                WorkshopEffectKind.ShieldDecoys => 1f,
+                WorkshopEffectKind.ReflectCharges or WorkshopEffectKind.SurviveLethalHit => 1f,
+                _ => 0.35f
+            };
+            effect.FindPropertyRelative("DurationSeconds").floatValue = kind switch
+            {
+                WorkshopEffectKind.DamageOverTime => 3f,
+                WorkshopEffectKind.SurviveLethalHit => 0.75f,
+                WorkshopEffectKind.SwapOnReflect => 0.15f,
+                WorkshopEffectKind.ShieldDecoys => 2.5f,
+                WorkshopEffectKind.ProjectileAbsorption => 0.25f,
+                WorkshopEffectKind.ActiveCamo => 4f,
+                WorkshopEffectKind.ForwardCharge => 1f,
+                WorkshopEffectKind.MegaJump => 0f,
+                WorkshopEffectKind.SlowOnReflect => 2.5f,
+                _ => 2f
+            };
+            effect.FindPropertyRelative("DownwardAcceleration").floatValue = 16f;
+            effect.FindPropertyRelative("BlastRadius").floatValue = kind switch
+            {
+                WorkshopEffectKind.ProjectileAbsorption => 2.25f,
+                WorkshopEffectKind.ShrinkShockwave or WorkshopEffectKind.LandingStomp => 4f,
+                _ => 1.5f
+            };
+            effect.FindPropertyRelative("SecondaryRadius").floatValue = 1f;
+            effect.FindPropertyRelative("Force").floatValue = 30f;
+            effect.FindPropertyRelative("CooldownSeconds").floatValue = kind == WorkshopEffectKind.ShrinkShockwave ? 10f : 0f;
+            effect.FindPropertyRelative("ForwardSpeed").floatValue = 18f;
+            effect.FindPropertyRelative("PushForce").floatValue = 12f;
+            effect.FindPropertyRelative("UpForce").floatValue = 8f;
+            effect.FindPropertyRelative("FrontDot").floatValue = 0.35f;
+            effect.FindPropertyRelative("MirageTint").colorValue = new Color(0.35f, 0.85f, 1f, 1f);
+            effect.FindPropertyRelative("MirageDistortion").floatValue = 0.012f;
+            effect.FindPropertyRelative("MirageOpacity").floatValue = 0.78f;
+            effect.FindPropertyRelative("MirageWobble").floatValue = 0.009f;
+            effect.FindPropertyRelative("ApplyOnce").boolValue = false;
         }
 
         private static void DrawEffectSummary(CardModifierKind kind)
@@ -328,9 +749,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
         private void DrawWeaponPreview()
         {
             var kind = m_SelectedCard.Kind;
-            if (kind is not (CardModifierKind.ScatterWeapon or
-                CardModifierKind.GravityWell or CardModifierKind.RapidFire))
-                return;
+            bool workshop = m_SelectedCard.IsWorkshopCard;
 
             EditorGUILayout.Space(8f);
             GUILayout.Label("Weapon preview", EditorStyles.boldLabel);
@@ -344,7 +763,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
 
             if (m_PreviewWeaponManager == null || m_PreviewWeaponManager.WeaponRegistry == null ||
                 m_PreviewWeaponManager.CardModifierCatalog == null ||
-                m_PreviewWeaponManager.CardModifierCatalog.FindByKind(kind) != m_SelectedCard)
+                (!workshop && m_PreviewWeaponManager.CardModifierCatalog.FindByKind(kind) != m_SelectedCard))
             {
                 EditorGUILayout.HelpBox("Preview requires this card to supply its modifier tuning in the game's catalog.", MessageType.Info);
                 return;
@@ -352,32 +771,91 @@ namespace Unity.MP_FPS.Cards.EditorTools
 
             bool left = m_SelectedCard.Allows(ModifierTarget.LeftHand);
             bool right = m_SelectedCard.Allows(ModifierTarget.RightHand);
-            if (!left && !right)
+            bool self = m_SelectedCard.Allows(ModifierTarget.Self);
+            if (!left && !right && !self)
                 return;
-            if (left && right)
+            if ((left && right) || self)
                 m_PreviewHand = EditorGUILayout.Popup("Hand", m_PreviewHand, new[] { "Left", "Right" });
-            bool useRight = right && (!left || m_PreviewHand == 1);
+            bool useRight = self ? m_PreviewHand == 1 : right && (!left || m_PreviewHand == 1);
             uint weaponId = useRight ? WeaponManager.SecondaryWeaponId : WeaponManager.PrimaryWeaponId;
-            ModifierTarget target = useRight ? ModifierTarget.RightHand : ModifierTarget.LeftHand;
+            ModifierTarget target = self ? ModifierTarget.Self :
+                useRight ? ModifierTarget.RightHand : ModifierTarget.LeftHand;
             var stacks = default(PlayerModifierStacks);
+            var catalog = m_PreviewWeaponManager.CardModifierCatalog;
+            var basePlayer = PlayerEffectResolver.Resolve(in stacks, catalog, m_SelectedCard);
             var baseline = m_PreviewWeaponManager.ResolveRuntimeProfile(weaponId, in stacks);
-            stacks.TryIncrement(kind, target);
-            var one = m_PreviewWeaponManager.ResolveRuntimeProfile(weaponId, in stacks);
-            stacks.TryIncrement(kind, target);
-            var two = m_PreviewWeaponManager.ResolveRuntimeProfile(weaponId, in stacks);
+            stacks.TryAdd(m_SelectedCard, target);
+            var one = m_PreviewWeaponManager.ResolveRuntimeProfile(weaponId, in stacks, m_SelectedCard);
+            var onePlayer = PlayerEffectResolver.Resolve(in stacks, catalog, m_SelectedCard);
+            stacks.TryAdd(m_SelectedCard, target);
+            var two = m_PreviewWeaponManager.ResolveRuntimeProfile(weaponId, in stacks, m_SelectedCard);
+            var twoPlayer = PlayerEffectResolver.Resolve(in stacks, catalog, m_SelectedCard);
 
             EditorGUILayout.LabelField("Stat", "Base   →   1 stack   →   2 stacks");
-            if (kind == CardModifierKind.ScatterWeapon)
+            if (workshop || m_SelectedCard.HasEnabledWorkshopEffect || kind == CardModifierKind.ScatterWeapon)
             {
                 DrawPreviewStat("Pellets per shot", baseline.PelletCount, one.PelletCount, two.PelletCount);
                 DrawPreviewStat("Spread half-angle (°)", baseline.ScatterHalfAngleDegrees, one.ScatterHalfAngleDegrees, two.ScatterHalfAngleDegrees);
             }
-            if (kind == CardModifierKind.GravityWell)
+            if (workshop || m_SelectedCard.HasEnabledWorkshopEffect || kind == CardModifierKind.GravityWell)
                 DrawPreviewStat("Pull strength", baseline.GravityWellPullStrength, one.GravityWellPullStrength, two.GravityWellPullStrength);
             DrawPreviewStat("Magazine (rounds)", baseline.MagazineSize, one.MagazineSize, two.MagazineSize);
             DrawPreviewStat("Shot interval (s)", baseline.FireInterval, one.FireInterval, two.FireInterval);
             DrawPreviewStat("Resolved damage", baseline.Damage, one.Damage, two.Damage);
+            if (workshop || m_SelectedCard.HasEnabledWorkshopEffect)
+            {
+                DrawPreviewStat("Reload time (s)", baseline.ReloadTime, one.ReloadTime, two.ReloadTime);
+                DrawPreviewStat("Bullet speed (m/s)", baseline.ProjectileSpeed, one.ProjectileSpeed, two.ProjectileSpeed);
+                DrawPreviewStat("Bullet size (scale)", baseline.ProjectileScale, one.ProjectileScale, two.ProjectileScale);
+                DrawPreviewStat("Shots per second", 1f / Mathf.Max(0.001f, baseline.FireInterval),
+                    1f / Mathf.Max(0.001f, one.FireInterval), 1f / Mathf.Max(0.001f, two.FireInterval));
+                DrawPreviewStat("Downward acceleration (m/s²)", baseline.ProjectileDownwardAcceleration,
+                    one.ProjectileDownwardAcceleration, two.ProjectileDownwardAcceleration);
+                DrawPreviewStat("Blast radius (m)", baseline.ExplosionRadius, one.ExplosionRadius, two.ExplosionRadius);
+                DrawPreviewStat("Size growth per metre", baseline.GrowthPerMetre, one.GrowthPerMetre, two.GrowthPerMetre);
+                DrawPreviewStat("Wall penetrations", baseline.WallPenetrations, one.WallPenetrations, two.WallPenetrations);
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind == WorkshopEffectKind.SlowOnHit))
+                    DrawPreviewStat("Movement slow (%)", baseline.SlowPercent * 100f, one.SlowPercent * 100f, two.SlowPercent * 100f);
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind == WorkshopEffectKind.DamageOverTime))
+                    DrawPreviewStat("Size change per second", baseline.BleedDamagePerSecond, one.BleedDamagePerSecond, two.BleedDamagePerSecond);
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind == WorkshopEffectKind.LifeSteal))
+                    DrawPreviewStat("Life steal (%)", baseline.LifeStealPercent * 100f, one.LifeStealPercent * 100f, two.LifeStealPercent * 100f);
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind is WorkshopEffectKind.TrackPlayers or WorkshopEffectKind.FollowAim))
+                    DrawPreviewStat("Guidance turn speed", baseline.HomingTurnSpeed, one.HomingTurnSpeed, two.HomingTurnSpeed);
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind == WorkshopEffectKind.LastRoundDamage))
+                    DrawPreviewStat("Last-round damage multiplier", baseline.LastWordDamageMultiplier, one.LastWordDamageMultiplier, two.LastWordDamageMultiplier);
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind == WorkshopEffectKind.HealthCostReload))
+                    EditorGUILayout.LabelField("Instant reload cost (% max health)",
+                        $"{FormatReloadCost(baseline)}   →   {FormatReloadCost(one)}   →   {FormatReloadCost(two)}");
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind == WorkshopEffectKind.MaximumHealth))
+                    DrawPreviewStat("Max health bonus (%)", basePlayer.HealthBonus * 100f, onePlayer.HealthBonus * 100f, twoPlayer.HealthBonus * 100f);
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind == WorkshopEffectKind.ReflectCharges))
+                    DrawPreviewStat("Maximum reflect charges", 1 + basePlayer.ExtraReflectCharges, 1 + onePlayer.ExtraReflectCharges, 1 + twoPlayer.ExtraReflectCharges);
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind == WorkshopEffectKind.SurviveLethalHit))
+                {
+                    DrawPreviewStat("Lethal hits survived per round", basePlayer.LethalHitUses, onePlayer.LethalHitUses, twoPlayer.LethalHitUses);
+                    DrawPreviewStat("Protection duration (s)", basePlayer.LethalHitProtectionSeconds, onePlayer.LethalHitProtectionSeconds, twoPlayer.LethalHitProtectionSeconds);
+                }
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind == WorkshopEffectKind.ShieldMovementSpeed))
+                    DrawPreviewStat("Shield movement bonus (%)", basePlayer.ShieldSpeedBonus * 100f, onePlayer.ShieldSpeedBonus * 100f, twoPlayer.ShieldSpeedBonus * 100f);
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind == WorkshopEffectKind.HealOnReflect))
+                    DrawPreviewStat("Reflected damage healed (%)", basePlayer.ReflectHealing * 100f, onePlayer.ReflectHealing * 100f, twoPlayer.ReflectHealing * 100f);
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind == WorkshopEffectKind.SwapOnReflect))
+                    DrawPreviewStat("Attacker teleport freeze (s)", basePlayer.AttackerFreeze, onePlayer.AttackerFreeze, twoPlayer.AttackerFreeze);
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind == WorkshopEffectKind.ShieldDecoys))
+                    DrawPreviewStat("Decoys per activation", basePlayer.ShieldDecoys, onePlayer.ShieldDecoys, twoPlayer.ShieldDecoys);
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind == WorkshopEffectKind.ProjectileAbsorption))
+                {
+                    DrawPreviewStat("Absorption radius (m)", basePlayer.AbsorptionRadius, onePlayer.AbsorptionRadius, twoPlayer.AbsorptionRadius);
+                    DrawPreviewStat("Shield extension (s)", basePlayer.AbsorptionDurationBonus, onePlayer.AbsorptionDurationBonus, twoPlayer.AbsorptionDurationBonus);
+                }
+                if (m_SelectedCard.WorkshopEffects.Any(effect => effect.Kind == WorkshopEffectKind.SlowOnReflect))
+                    DrawPreviewStat("Reflect slow (%)", basePlayer.ReflectSlow * 100f, onePlayer.ReflectSlow * 100f, twoPlayer.ReflectSlow * 100f);
+            }
         }
+
+        private static string FormatReloadCost(RuntimeWeaponProfile profile) => profile.HealthCostReloadFraction < 0f
+            ? "—" : $"{profile.HealthCostReloadFraction * 100f:0.###}%";
 
         private static void DrawPreviewStat(string label, float baseline, float one, float two)
         {
@@ -704,6 +1182,17 @@ namespace Unity.MP_FPS.Cards.EditorTools
 
         private void CreateCardTemplate()
         {
+            if (m_Catalog == null)
+            {
+                FindCatalog();
+                if (m_Catalog == null)
+                {
+                    EditorUtility.DisplayDialog("Card Catalog Missing",
+                        "Assign a card catalog before creating a Workshop card.", "OK");
+                    return;
+                }
+            }
+
             if (!AssetDatabase.IsValidFolder(DefaultCardFolder))
             {
                 Debug.LogError($"Card folder '{DefaultCardFolder}' does not " +
@@ -714,6 +1203,8 @@ namespace Unity.MP_FPS.Cards.EditorTools
             var card = CreateInstance<CardModifierDefinition>();
             var serializedCard = new SerializedObject(card);
             serializedCard.FindProperty("m_CardId").intValue = NextCardId();
+            serializedCard.FindProperty("m_IsWorkshopCard").boolValue = true;
+            serializedCard.FindProperty("m_AllowedTargets").intValue = (int)(ModifierTarget.LeftHand | ModifierTarget.RightHand);
             serializedCard.FindProperty("m_DisplayName").stringValue =
                 "New Card";
             serializedCard.ApplyModifiedPropertiesWithoutUndo();
@@ -721,7 +1212,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
             string path = AssetDatabase.GenerateUniqueAssetPath(
                 $"{DefaultCardFolder}/New Card.asset");
             AssetDatabase.CreateAsset(card, path);
-            AssetDatabase.SaveAssets();
+            AddCardsToCatalog(new[] { card });
             ReloadCards();
             SelectCard(card);
             Selection.activeObject = card;
@@ -729,9 +1220,10 @@ namespace Unity.MP_FPS.Cards.EditorTools
 
         private int NextCardId()
         {
-            return m_AllCards.Count == 0
-                ? 1
-                : m_AllCards.Max(card => card.CardId) + 1;
+            return m_AllCards.Concat(m_Catalog.Cards)
+                .Where(card => card != null)
+                .Select(card => card.CardId)
+                .DefaultIfEmpty(0).Max() + 1;
         }
 
         private void AddSafeMissingCards()
@@ -745,14 +1237,18 @@ namespace Unity.MP_FPS.Cards.EditorTools
             var existing = new HashSet<CardModifierDefinition>(m_Catalog.Cards);
             List<CardModifierDefinition> safe = m_AllCards.Where(card =>
                 !existing.Contains(card) && !usedIds.Contains(card.CardId) &&
-                !usedKinds.Contains(card.Kind)).ToList();
+                (card.IsWorkshopCard ? card.HasEnabledWorkshopEffect : !usedKinds.Contains(card.Kind))).ToList();
             if (safe.Count == 0) return;
+            AddCardsToCatalog(safe);
+        }
 
+        private void AddCardsToCatalog(IEnumerable<CardModifierDefinition> cards)
+        {
             Undo.RecordObject(m_Catalog, "Add Cards To Draft Catalog");
             var serializedCatalog = new SerializedObject(m_Catalog);
             SerializedProperty cardsProperty = serializedCatalog.FindProperty(
                 "m_Cards");
-            foreach (CardModifierDefinition card in safe)
+            foreach (CardModifierDefinition card in cards)
             {
                 int index = cardsProperty.arraySize;
                 cardsProperty.InsertArrayElementAtIndex(index);

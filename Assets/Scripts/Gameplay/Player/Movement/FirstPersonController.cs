@@ -868,24 +868,14 @@ public class FirstPersonController : MonoBehaviour
             _ => Mathf.Max(1f, m_NormalMaxHealth)
         };
         var catalog = WeaponManager.Instance?.CardModifierCatalog;
+        var effects = Unity.MP_FPS.Cards.PlayerEffectResolver.Resolve(in modifiers, catalog);
         float capacityBonus = sizeState switch
         {
-            SmallSizeState => modifiers.SmallHealthCapacity *
-                Mathf.Max(0f, catalog?.FindByKind(
-                    Unity.MP_FPS.Cards.CardModifierKind.SmallHealthCapacity)?
-                    .ValuePerStack ?? 0f),
-            LargeSizeState => modifiers.BigHealthCapacity *
-                Mathf.Max(0f, catalog?.FindByKind(
-                    Unity.MP_FPS.Cards.CardModifierKind.BigHealthCapacity)?
-                    .ValuePerStack ?? 0f),
+            SmallSizeState => effects.SmallHealthBonus,
+            LargeSizeState => effects.LargeHealthBonus,
             _ => 0f
         };
-        float universalHealthBonus = modifiers.MoreHealth *
-            Mathf.Max(0f, catalog?.FindByKind(
-                Unity.MP_FPS.Cards.CardModifierKind.MoreHealth)?
-                .ValuePerStack ?? 0f);
-        return baseMaximum * (1f + capacityBonus) *
-               (1f + universalHealthBonus);
+        return baseMaximum * (1f + capacityBonus) * (1f + effects.HealthBonus);
     }
 
     private void ApplyAirShrinkPull(ref PredictedPlayerGhost predictedPlayer)
@@ -985,24 +975,12 @@ public class FirstPersonController : MonoBehaviour
             LargeSizeState => Mathf.Max(0f, m_LargeMovementSpeedMultiplier),
             _ => 1f
         };
-        var catalog = WeaponManager.Instance?.CardModifierCatalog;
-        if (predictedPlayer.SizeState == SmallSizeState &&
-            modifiers.SmallTarget > 0)
-        {
-            float bonusPerStack = Mathf.Max(0f, catalog?.FindByKind(
-                Unity.MP_FPS.Cards.CardModifierKind.SmallTarget)?
-                .ValuePerStack ?? 0.1f);
-            speedMultiplier *= 1f + modifiers.SmallTarget * bonusPerStack;
-        }
-        if (predictedPlayer.SizeState == LargeSizeState &&
-            modifiers.HeavyFooted > 0)
-        {
-            float multiplierPerStack = Mathf.Max(0f, catalog?.FindByKind(
-                Unity.MP_FPS.Cards.CardModifierKind.HeavyFooted)?
-                .MovementSpeedMultiplierPerStack ?? 0.5f);
-            speedMultiplier *= Mathf.Pow(multiplierPerStack,
-                modifiers.HeavyFooted);
-        }
+        var effects = Unity.MP_FPS.Cards.PlayerEffectResolver.Resolve(in modifiers,
+            WeaponManager.Instance?.CardModifierCatalog);
+        if (predictedPlayer.SizeState == SmallSizeState)
+            speedMultiplier *= 1f + effects.SmallMobilityBonus;
+        if (predictedPlayer.SizeState == LargeSizeState)
+            speedMultiplier *= 1f - effects.LargeStompSpeedPenalty;
         if (predictedPlayer.MoveSlowTimeRemaining > 0f)
         {
             speedMultiplier *= 1f - Mathf.Clamp01(predictedPlayer.MoveSlowPercent);
@@ -1019,40 +997,24 @@ public class FirstPersonController : MonoBehaviour
         in PredictedPlayerGhost predictedPlayer,
         in Unity.MP_FPS.Cards.PlayerModifierStacks modifiers)
     {
-        if (predictedPlayer.SizeState != SmallSizeState ||
-            modifiers.SmallTarget <= 0)
-        {
+        if (predictedPlayer.SizeState != SmallSizeState)
             return Mathf.Max(0f, baseReloadTime);
-        }
 
-        float bonusPerStack = Mathf.Max(0f,
-            WeaponManager.Instance?.CardModifierCatalog?.FindByKind(
-                Unity.MP_FPS.Cards.CardModifierKind.SmallTarget)?
-                .ValuePerStack ?? 0.1f);
-        return Mathf.Max(0f, baseReloadTime) /
-               (1f + modifiers.SmallTarget * bonusPerStack);
+        var effects = Unity.MP_FPS.Cards.PlayerEffectResolver.Resolve(in modifiers,
+            WeaponManager.Instance?.CardModifierCatalog);
+        return Mathf.Max(0f, baseReloadTime) / (1f + effects.SmallMobilityBonus);
     }
 
     public bool TryApplyBloodReload(ref PredictedPlayerGhost predictedPlayer,
-        uint weaponId, int magazineSize,
-        in Unity.MP_FPS.Cards.PlayerModifierStacks modifiers)
+        uint weaponId, in Unity.MP_FPS.Cards.RuntimeWeaponProfile profile)
     {
-        var target = weaponId == WeaponManager.SecondaryWeaponId
-            ? Unity.MP_FPS.Cards.ModifierTarget.RightHand
-            : Unity.MP_FPS.Cards.ModifierTarget.LeftHand;
-        int stacks = modifiers.GetStacks(
-            Unity.MP_FPS.Cards.CardModifierKind.BloodReload, target);
-        if (stacks <= 0)
+        if (profile.SourceProfile == null || profile.HealthCostReloadFraction < 0f)
         {
             return false;
         }
 
-        float baseCostPercent = Mathf.Max(0f,
-            WeaponManager.Instance?.CardModifierCatalog?.FindByKind(
-                Unity.MP_FPS.Cards.CardModifierKind.BloodReload)?
-                .ValuePerStack ?? 0.05f);
-        float healthCost = predictedPlayer.MaxHealth *
-                           (baseCostPercent / stacks);
+        int magazineSize = profile.MagazineSize;
+        float healthCost = predictedPlayer.MaxHealth * profile.HealthCostReloadFraction;
         predictedPlayer.CurrentHealth = Mathf.Max(1f,
             predictedPlayer.CurrentHealth - healthCost);
         if (predictedPlayer.EquippedWeaponID == weaponId)
@@ -1096,8 +1058,7 @@ public class FirstPersonController : MonoBehaviour
             !predictedPlayer.ControllerState.IsReloadingState)
         {
             if (!TryApplyBloodReload(ref predictedPlayer,
-                    WeaponManager.PrimaryWeaponId, primaryProfile.MagazineSize,
-                    in modifiers))
+                    WeaponManager.PrimaryWeaponId, in primaryProfile))
             {
                 predictedPlayer.ControllerState.IsReloadingState = true;
                 predictedPlayer.ReloadTimer = GetModifiedReloadTime(
@@ -1118,7 +1079,7 @@ public class FirstPersonController : MonoBehaviour
         {
             if (!TryApplyBloodReload(ref predictedPlayer,
                     WeaponManager.SecondaryWeaponId,
-                    secondaryProfile.MagazineSize, in modifiers))
+                    in secondaryProfile))
             {
                 predictedPlayer.SecondaryIsReloading = true;
                 predictedPlayer.SecondaryReloadTimer = GetModifiedReloadTime(

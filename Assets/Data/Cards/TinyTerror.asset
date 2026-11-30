@@ -7,6 +7,12 @@ MonoBehaviour:
   m_Name: Tiny Terror
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 31
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 40
+    Enabled: 1
+    EffectStrength: 0.15
+    StatMultiplier: 1.15
   m_DisplayName: Tiny Terror
   m_Description: While small, deal 15% more damage per stack to larger players, but take 15% more damage per stack from them.
   m_Icon: {fileID: 0}

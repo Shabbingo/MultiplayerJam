@@ -234,28 +234,32 @@ namespace Unity.MP_FPS
         public UtilityAbility ResolveUtilityAbility(int sizeState,
             in Cards.PlayerModifierStacks modifiers)
         {
+            var custom = FindWorkshopUtility(in modifiers, sizeState);
+            if (custom != null && custom.TryGetUtilityEffect(out var customEffect))
+                return Cards.CardModifierDefinition.UtilityForEffect(customEffect.Kind);
+
             if (sizeState == FirstPersonController.SmallSizeState)
             {
                 UtilityAbility selected =
                     (UtilityAbility)modifiers.SmallUtilitySelection;
                 if (selected == UtilityAbility.SmallDash &&
-                    modifiers.SmallDashUtility > 0)
+                    modifiers.SmallDashUtility > 0 && IsRosterUtilityEnabled(UtilityAbility.SmallDash))
                 {
                     return selected;
                 }
                 if (selected == UtilityAbility.ActiveCamo &&
-                    modifiers.ActiveCamoUtility > 0)
+                    modifiers.ActiveCamoUtility > 0 && IsRosterUtilityEnabled(UtilityAbility.ActiveCamo))
                 {
                     return selected;
                 }
 
                 // Compatibility for runs started before explicit utility
                 // selection was stored.
-                if (modifiers.SmallDashUtility > 0)
+                if (modifiers.SmallDashUtility > 0 && IsRosterUtilityEnabled(UtilityAbility.SmallDash))
                 {
                     return UtilityAbility.SmallDash;
                 }
-                if (modifiers.ActiveCamoUtility > 0)
+                if (modifiers.ActiveCamoUtility > 0 && IsRosterUtilityEnabled(UtilityAbility.ActiveCamo))
                 {
                     return UtilityAbility.ActiveCamo;
                 }
@@ -266,21 +270,21 @@ namespace Unity.MP_FPS
                 UtilityAbility selected =
                     (UtilityAbility)modifiers.LargeUtilitySelection;
                 if (selected == UtilityAbility.MegaJump &&
-                    modifiers.MegaJumpUtility > 0)
+                    modifiers.MegaJumpUtility > 0 && IsRosterUtilityEnabled(UtilityAbility.MegaJump))
                 {
                     return selected;
                 }
                 if (selected == UtilityAbility.ForwardCharge &&
-                    modifiers.ForwardChargeUtility > 0)
+                    modifiers.ForwardChargeUtility > 0 && IsRosterUtilityEnabled(UtilityAbility.ForwardCharge))
                 {
                     return selected;
                 }
 
-                if (modifiers.MegaJumpUtility > 0)
+                if (modifiers.MegaJumpUtility > 0 && IsRosterUtilityEnabled(UtilityAbility.MegaJump))
                 {
                     return UtilityAbility.MegaJump;
                 }
-                if (modifiers.ForwardChargeUtility > 0)
+                if (modifiers.ForwardChargeUtility > 0 && IsRosterUtilityEnabled(UtilityAbility.ForwardCharge))
                 {
                     return UtilityAbility.ForwardCharge;
                 }
@@ -400,7 +404,48 @@ namespace Unity.MP_FPS
                 Mathf.Max(0f, deltaTime);
         }
 
-        private static Cards.CardModifierDefinition GetUtilityCard(
+        private Cards.CardModifierDefinition GetUtilityCard(UtilityAbility ability)
+        {
+            int size = ability is UtilityAbility.ActiveCamo or UtilityAbility.SmallDash
+                ? FirstPersonController.SmallSizeState : FirstPersonController.LargeSizeState;
+            if (TryReadGhostComponentData<Cards.PlayerModifierStacks>(out var modifiers))
+            {
+                var card = FindWorkshopUtility(in modifiers, size);
+                if (card != null && card.TryGetUtilityEffect(out var effect) &&
+                    Cards.CardModifierDefinition.UtilityForEffect(effect.Kind) == ability)
+                    return card;
+            }
+            var rosterCard = GetRosterUtilityCard(ability);
+            return rosterCard?.UtilityRecipeEnabled == true ? rosterCard : null;
+        }
+
+        private static Cards.CardModifierDefinition FindWorkshopUtility(
+            in Cards.PlayerModifierStacks modifiers, int sizeState)
+        {
+            if (sizeState != FirstPersonController.SmallSizeState && sizeState != FirstPersonController.LargeSizeState)
+                return null;
+            var catalog = WeaponManager.Instance?.CardModifierCatalog;
+            if (catalog == null)
+                return null;
+            for (int index = Cards.PlayerModifierStacks.WorkshopCardCapacity - 1; index >= 0; index--)
+            {
+                ulong ownership = modifiers.GetWorkshopCard(index);
+                if ((ownership >> 32) == 0)
+                    continue;
+                var card = catalog.FindById((int)(uint)ownership);
+                if (card == null || !card.TryGetUtilityEffect(out var effect))
+                    continue;
+                bool small = effect.Kind is Cards.WorkshopEffectKind.ActiveCamo or Cards.WorkshopEffectKind.SmallDash;
+                if (small == (sizeState == FirstPersonController.SmallSizeState))
+                    return card;
+            }
+            return null;
+        }
+
+        private static bool IsRosterUtilityEnabled(UtilityAbility ability) =>
+            GetRosterUtilityCard(ability)?.UtilityRecipeEnabled != false;
+
+        private static Cards.CardModifierDefinition GetRosterUtilityCard(
             UtilityAbility ability)
         {
             Cards.CardModifierKind? kind = ability switch
@@ -1309,17 +1354,19 @@ namespace Unity.MP_FPS
                     out var replicatedModifiers)
                     ? replicatedModifiers
                     : default;
+            var shieldEffects = Cards.PlayerEffectResolver.Resolve(in modifiers,
+                WeaponManager.Instance?.CardModifierCatalog);
             if (m_ReflectShieldMaterial != null)
             {
                 m_ReflectShieldMaterial.SetColor("_ShieldColor",
-                    modifiers.NullField > 0
+                    shieldEffects.AbsorbsProjectiles
                         ? m_NullFieldShieldColour
                         : m_ReflectShieldColour);
             }
             if (reflectShieldActive && !m_WasReflectShieldActive &&
-                modifiers.MirrorImage > 0)
+                shieldEffects.ShieldDecoys > 0)
             {
-                SpawnMirrorDecoys(modifiers.MirrorImage);
+                SpawnMirrorDecoys(shieldEffects.ShieldDecoys, shieldEffects.DecoyDuration);
             }
             UpdateMirrorDecoys();
             m_WasReflectShieldActive = reflectShieldActive;
@@ -1384,17 +1431,13 @@ namespace Unity.MP_FPS
             }
         }
 
-        private void SpawnMirrorDecoys(int stackCount)
+        private void SpawnMirrorDecoys(int stackCount, float lifetime)
         {
             if (m_OtherPlayerVisuals == null || stackCount <= 0)
             {
                 return;
             }
 
-            var card = WeaponManager.Instance?.CardModifierCatalog?
-                .FindByKind(Cards.CardModifierKind.MirrorImage);
-            float lifetime = Mathf.Max(0.1f,
-                card?.EffectDurationSeconds ?? 2f);
             float maximumDelay = Mathf.Min(2.4f,
                 0.16f * Mathf.Max(1, stackCount));
             float now = Time.time;

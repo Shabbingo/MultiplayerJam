@@ -73,6 +73,13 @@ namespace Unity.MP_FPS.Cards.EditorTools
                     ids.Add(card.CardId, card);
                 }
 
+                if (card.IsWorkshopCard)
+                {
+                    if (!card.HasEnabledWorkshopEffect)
+                        issues.Add(new CardWorkshopIssue(CardWorkshopIssueSeverity.Warning,
+                            "Add and enable at least one effect before testing this card.", card));
+                    continue;
+                }
                 if (kinds.TryGetValue(card.Kind,
                         out CardModifierDefinition duplicateKind))
                 {

@@ -93,17 +93,17 @@ namespace Unity.MP_FPS.Cards
                 if (card == null) continue;
                 if (card.Allows(ModifierTarget.LeftHand))
                 {
-                    score += owned.GetStacks(card.Kind,
+                    score += owned.GetCardStacks(card,
                         ModifierTarget.LeftHand) * card.DraftPointCost;
                 }
                 if (card.Allows(ModifierTarget.RightHand))
                 {
-                    score += owned.GetStacks(card.Kind,
+                    score += owned.GetCardStacks(card,
                         ModifierTarget.RightHand) * card.DraftPointCost;
                 }
                 if (card.Allows(ModifierTarget.Self))
                 {
-                    score += owned.GetStacks(card.Kind,
+                    score += owned.GetCardStacks(card,
                         ModifierTarget.Self) * card.DraftPointCost;
                 }
             }
@@ -121,13 +121,20 @@ namespace Unity.MP_FPS.Cards
 
             // Utility unlocks replace a size-specific slot and are intentionally
             // one-time draft choices rather than stackable stat modifiers.
+            if (card.IsWorkshopCard)
+            {
+                if (!card.HasEnabledWorkshopEffect)
+                    return false;
+                var preview = owned;
+                return preview.TryAdd(card, target);
+            }
             if (target == ModifierTarget.Self &&
                 card.Kind is CardModifierKind.ActiveCamoUtility or
                     CardModifierKind.ForwardChargeUtility or
                     CardModifierKind.MegaJumpUtility or
                     CardModifierKind.SmallDashUtility)
             {
-                return owned.GetStacks(card.Kind, target) == 0;
+                return card.UtilityRecipeEnabled && owned.GetStacks(card.Kind, target) == 0;
             }
 
             return true;

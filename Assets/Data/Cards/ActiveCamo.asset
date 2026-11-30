@@ -7,6 +7,16 @@ MonoBehaviour:
   m_Name: Active Camo
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 36
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 41
+    Enabled: 1
+    EffectStrength: 1
+    DurationSeconds: 4
+    MirageTint: {r: 0.35, g: 0.85, b: 1, a: 1}
+    MirageDistortion: 0.012
+    MirageOpacity: 0.78
+    MirageWobble: 0.009
   m_DisplayName: Active Camo
   m_Description: While small, your utility becomes Active Camo, hiding you from other players for 4 seconds.
   m_Icon: {fileID: 0}

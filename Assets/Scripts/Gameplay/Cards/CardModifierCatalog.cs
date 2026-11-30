@@ -27,7 +27,7 @@ namespace Unity.MP_FPS.Cards
         {
             foreach (var card in m_Cards)
             {
-                if (card != null && card.Kind == kind)
+                if (card != null && !card.IsWorkshopCard && card.Kind == kind)
                 {
                     return card;
                 }

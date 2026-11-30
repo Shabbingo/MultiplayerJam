@@ -7,6 +7,12 @@ MonoBehaviour:
   m_Name: More Health
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 27
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.15
+    DurationSeconds: 0
   m_DisplayName: More Health
   m_Description: Increases maximum health in every size state by 15% per stack.
   m_Icon: {fileID: 0}

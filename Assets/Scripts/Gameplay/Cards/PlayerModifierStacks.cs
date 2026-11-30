@@ -74,6 +74,93 @@ namespace Unity.MP_FPS.Cards
         [GhostField] public byte SmallUtilitySelection;
         [GhostField] public byte LargeUtilitySelection;
 
+        public const int WorkshopCardCapacity = 8;
+        [GhostField] public ulong WorkshopCard0;
+        [GhostField] public ulong WorkshopCard1;
+        [GhostField] public ulong WorkshopCard2;
+        [GhostField] public ulong WorkshopCard3;
+        [GhostField] public ulong WorkshopCard4;
+        [GhostField] public ulong WorkshopCard5;
+        [GhostField] public ulong WorkshopCard6;
+        [GhostField] public ulong WorkshopCard7;
+
+        public ulong GetWorkshopCard(int index) => index switch
+        {
+            0 => WorkshopCard0,
+            1 => WorkshopCard1,
+            2 => WorkshopCard2,
+            3 => WorkshopCard3,
+            4 => WorkshopCard4,
+            5 => WorkshopCard5,
+            6 => WorkshopCard6,
+            7 => WorkshopCard7,
+            _ => 0
+        };
+
+        public int GetCardStacks(CardModifierDefinition card, ModifierTarget target)
+        {
+            if (!card.IsWorkshopCard)
+                return GetStacks(card.Kind, target);
+            int shift = WorkshopTargetShift(target);
+            if (shift == 0) return 0;
+            for (int i = 0; i < WorkshopCardCapacity; i++)
+            {
+                ulong entry = GetWorkshopCard(i);
+                if ((uint)entry == (uint)card.CardId)
+                    return (byte)(entry >> shift);
+            }
+            return 0;
+        }
+
+        private bool ChangeWorkshopCard(CardModifierDefinition card, ModifierTarget target, int delta)
+        {
+            int shift = WorkshopTargetShift(target);
+            if (card.CardId <= 0 || shift == 0)
+                return false;
+
+            int slot = -1;
+            for (int i = 0; i < WorkshopCardCapacity; i++)
+            {
+                ulong entry = GetWorkshopCard(i);
+                if ((uint)entry == (uint)card.CardId)
+                {
+                    slot = i;
+                    break;
+                }
+                if (entry == 0 && slot < 0)
+                    slot = i;
+            }
+            if (slot < 0)
+                return false;
+
+            ulong current = GetWorkshopCard(slot);
+            int count = (byte)(current >> shift) + delta;
+            if (count < 0 || count > byte.MaxValue)
+                return false;
+            ulong updated = (current & ~(255UL << shift)) | ((ulong)count << shift);
+            updated = (updated >> 32) == 0 ? 0 : updated | (uint)card.CardId;
+            switch (slot)
+            {
+                case 0: WorkshopCard0 = updated; break;
+                case 1: WorkshopCard1 = updated; break;
+                case 2: WorkshopCard2 = updated; break;
+                case 3: WorkshopCard3 = updated; break;
+                case 4: WorkshopCard4 = updated; break;
+                case 5: WorkshopCard5 = updated; break;
+                case 6: WorkshopCard6 = updated; break;
+                case 7: WorkshopCard7 = updated; break;
+            }
+            return true;
+        }
+
+        private static int WorkshopTargetShift(ModifierTarget target) => target switch
+        {
+            ModifierTarget.LeftHand => 32,
+            ModifierTarget.RightHand => 40,
+            ModifierTarget.Self => 48,
+            _ => 0
+        };
+
         public int GetStacks(CardModifierKind kind, ModifierTarget target)
         {
             return (kind, target) switch
@@ -151,16 +238,21 @@ namespace Unity.MP_FPS.Cards
                 return false;
             }
 
-            return TryIncrement(card.Kind, target);
+            return card.IsWorkshopCard
+                ? card.HasEnabledWorkshopEffect && ChangeWorkshopCard(card, target, 1)
+                : TryIncrement(card.Kind, target);
         }
 
         public bool TryRemove(CardModifierDefinition card, ModifierTarget target)
         {
-            if (card == null || !card.Allows(target) ||
-                GetStacks(card.Kind, target) <= 0)
+            if (card == null || !card.Allows(target))
             {
                 return false;
             }
+            if (card.IsWorkshopCard)
+                return ChangeWorkshopCard(card, target, -1);
+            if (GetStacks(card.Kind, target) <= 0)
+                return false;
 
             var rebuilt = new PlayerModifierStacks();
             foreach (CardModifierKind kind in
@@ -186,6 +278,14 @@ namespace Unity.MP_FPS.Cards
                 }
             }
 
+            rebuilt.WorkshopCard0 = WorkshopCard0;
+            rebuilt.WorkshopCard1 = WorkshopCard1;
+            rebuilt.WorkshopCard2 = WorkshopCard2;
+            rebuilt.WorkshopCard3 = WorkshopCard3;
+            rebuilt.WorkshopCard4 = WorkshopCard4;
+            rebuilt.WorkshopCard5 = WorkshopCard5;
+            rebuilt.WorkshopCard6 = WorkshopCard6;
+            rebuilt.WorkshopCard7 = WorkshopCard7;
             this = rebuilt;
             return true;
         }

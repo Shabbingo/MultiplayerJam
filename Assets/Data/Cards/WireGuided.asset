@@ -7,6 +7,11 @@ MonoBehaviour:
   m_Name: Wire Guided
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 11
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 23
+    Enabled: 1
+    EffectStrength: 90
   m_DisplayName: Wire Guided
   m_Description: Projectiles from the selected hand steer toward your live crosshair at 90 degrees per second per stack.
   m_Icon: {fileID: 0}

@@ -44,7 +44,7 @@ namespace Unity.MP_FPS
         }
 
         public Cards.RuntimeWeaponProfile ResolveRuntimeProfile(uint weaponId,
-            in Cards.PlayerModifierStacks modifiers)
+            in Cards.PlayerModifierStacks modifiers, Cards.CardModifierDefinition previewCard = null)
         {
             WeaponData baseProfile = WeaponRegistry.GetWeaponData(weaponId);
             WeaponData scatterProfile = m_ScatterWeaponProfile != null
@@ -55,7 +55,7 @@ namespace Unity.MP_FPS
                 : Cards.WeaponHand.Left;
             Cards.ModifierGameplayTuning tuning = GetModifierTuning();
             return Cards.WeaponModifierResolver.Resolve(baseProfile, scatterProfile, hand,
-                in modifiers, in tuning);
+                in modifiers, in tuning, m_CardModifierCatalog, previewCard);
         }
 
         public uint GetWeaponId(WeaponData weaponData, uint fallbackId)

@@ -148,6 +148,7 @@ namespace Unity.MP_FPS.Cards
         public readonly float WallDamageRetention;
         public readonly float GravityWellPullStrength;
         public readonly float LastWordDamageMultiplier;
+        public readonly float HealthCostReloadFraction;
         public readonly float ProjectileDownwardAcceleration;
 
         public float SignedSizeDelta => Hand == WeaponHand.Right
@@ -189,7 +190,7 @@ namespace Unity.MP_FPS.Cards
             float bounceVelocityRetention, int wallPenetrations,
             float wallDamageRetention, float gravityWellPullStrength,
             float lastWordDamageMultiplier,
-            float projectileDownwardAcceleration)
+            float projectileDownwardAcceleration, float healthCostReloadFraction = -1f)
         {
             SourceProfile = sourceProfile;
             Hand = hand;
@@ -223,6 +224,7 @@ namespace Unity.MP_FPS.Cards
             WallDamageRetention = wallDamageRetention;
             GravityWellPullStrength = gravityWellPullStrength;
             LastWordDamageMultiplier = lastWordDamageMultiplier;
+            HealthCostReloadFraction = healthCostReloadFraction;
             ProjectileDownwardAcceleration =
                 Mathf.Max(0f, projectileDownwardAcceleration);
         }
@@ -233,7 +235,8 @@ namespace Unity.MP_FPS.Cards
         public static RuntimeWeaponProfile Resolve(WeaponData baseProfile,
             WeaponData scatterProfile, WeaponHand hand,
             in PlayerModifierStacks modifiers,
-            in ModifierGameplayTuning tuning)
+            in ModifierGameplayTuning tuning, CardModifierCatalog catalog = null,
+            CardModifierDefinition previewCard = null)
         {
             if (baseProfile == null)
             {
@@ -244,36 +247,237 @@ namespace Unity.MP_FPS.Cards
                 ? ModifierTarget.LeftHand
                 : ModifierTarget.RightHand;
             int scatterStacks = modifiers.GetStacks(CardModifierKind.ScatterWeapon, target);
+            bool UsesRecipe(CardModifierKind kind) => catalog?.FindByKind(kind)?.UsesEffectRecipe == true;
+            if (UsesRecipe(CardModifierKind.ScatterWeapon))
+                scatterStacks = 0;
+            int extraPellets = 0;
+            int extraMagazine = 0;
+            int baseMagazineBonus = 0;
+            float spreadSquared = 0f;
+            float extraPull = 0f;
+            float extraDamageMultiplier = 1f;
+            float extraIntervalMultiplier = 1f;
+            float extraReloadMultiplier = 1f;
+            float extraSpeedMultiplier = 1f;
+            float extraSizeMultiplier = 1f;
+            float extraDownwardAcceleration = 0f;
+            int extraBounces = 0;
+            float bounceRetention = 1f;
+            float extraBlastRadius = 0f;
+            float baseBlastBonus = 0f;
+            bool workshopGrowth = false;
+            float extraGrowth = 0f;
+            int extraPenetrations = 0;
+            float wallRetention = 1f;
+            bool workshopSlow = false;
+            float remainingMoveSpeed = 1f;
+            float slowDuration = 0f;
+            float extraBleed = 0f;
+            float bleedDuration = 0f;
+            float remainingLifeSteal = 1f;
+            bool workshopTracksPlayers = false;
+            bool workshopTracksAim = false;
+            float playerTurnSpeed = 0f;
+            float aimTurnSpeed = 0f;
+            float lastRoundDamageBonus = 0f;
+            float healthCostReload = float.PositiveInfinity;
+            float minimumBlastRadius = 0f;
+            float extraBlastMultiplier = 1f;
+            for (int i = 0; i < PlayerModifierStacks.WorkshopCardCapacity; i++)
+            {
+                ulong entry = modifiers.GetWorkshopCard(i);
+                int count = (byte)(entry >> (hand == WeaponHand.Left ? 32 : 40)) +
+                    (byte)(entry >> 48);
+                if (count == 0)
+                    continue;
+                int id = (int)(uint)entry;
+                var card = previewCard != null && previewCard.CardId == id
+                    ? previewCard : catalog?.FindById(id);
+                if (card == null || !card.IsWorkshopCard)
+                    continue;
+                ApplyWorkshopEffects(card, count);
+            }
+
+            if (catalog != null)
+            {
+                foreach (var card in catalog.Cards)
+                {
+                    if (card == null || card.IsWorkshopCard || card.WorkshopEffects.Count == 0)
+                        continue;
+                    int count = modifiers.GetCardStacks(card, target) +
+                        modifiers.GetCardStacks(card, ModifierTarget.Self);
+                    if (count > 0)
+                        ApplyWorkshopEffects(card, count);
+                }
+            }
+
+            void ApplyWorkshopEffects(CardModifierDefinition card, int count)
+            {
+                foreach (var effect in card.WorkshopEffects)
+                {
+                    if (!effect.Enabled)
+                        continue;
+                    int applications = effect.ApplyOnce ? 1 : count;
+                    switch (effect.Kind)
+                    {
+                        case WorkshopEffectKind.Scatter:
+                            extraPellets += count * Mathf.Clamp(effect.ExtraPellets, 0, 64);
+                            float spread = Mathf.Clamp(effect.SpreadDegrees, 0f, 90f);
+                            spreadSquared += count * spread * spread;
+                            extraMagazine += count * Mathf.Clamp(effect.MagazineDelta, -100, 100);
+                            break;
+                        case WorkshopEffectKind.GravityPull:
+                            extraPull += count * Mathf.Clamp(effect.PullStrength, 0f, 100f);
+                            break;
+                        case WorkshopEffectKind.RapidFire:
+                            extraDamageMultiplier *= Mathf.Pow(Mathf.Clamp(effect.DamageMultiplier, 0f, 4f), count);
+                            extraIntervalMultiplier *= Mathf.Pow(Mathf.Clamp(effect.IntervalMultiplier, 0.05f, 4f), count);
+                            extraMagazine += count * Mathf.Clamp(effect.MagazineDelta, -100, 100);
+                            break;
+                        case WorkshopEffectKind.ReloadTime:
+                            extraReloadMultiplier *= Mathf.Pow(Mathf.Clamp(effect.ReloadMultiplier, 0.05f, 4f), count);
+                            break;
+                        case WorkshopEffectKind.BulletSpeed:
+                            extraSpeedMultiplier *= Mathf.Pow(Mathf.Clamp(effect.StatMultiplier, 0.05f, 4f), applications);
+                            break;
+                        case WorkshopEffectKind.BulletSize:
+                            extraSizeMultiplier *= ResolveWorkshopMultiplier(effect, count, 0.05f);
+                            break;
+                        case WorkshopEffectKind.Ammo:
+                            int rounds = count * Mathf.Clamp(effect.MagazineDelta, -100, 100);
+                            if (card.UsesEffectRecipe && card.Kind == CardModifierKind.MagazineCapacity)
+                                baseMagazineBonus += rounds;
+                            else
+                                extraMagazine += rounds;
+                            break;
+                        case WorkshopEffectKind.ShotsPerSecond:
+                            extraIntervalMultiplier /= Mathf.Pow(Mathf.Clamp(effect.StatMultiplier, 0.05f, 4f), count);
+                            break;
+                        case WorkshopEffectKind.BulletMass:
+                            extraDownwardAcceleration += count * Mathf.Clamp(effect.DownwardAcceleration, 0f, 100f);
+                            break;
+                        case WorkshopEffectKind.Explosive:
+                            if (effect.ApplyOnce)
+                                minimumBlastRadius = Mathf.Max(minimumBlastRadius, effect.BlastRadius);
+                            else if (card.UsesEffectRecipe && card.Kind == CardModifierKind.ExplosionRadius)
+                                baseBlastBonus += count * effect.BlastRadius;
+                            else
+                                extraBlastRadius += count * Mathf.Clamp(effect.BlastRadius, 0f, 100f);
+                            break;
+                        case WorkshopEffectKind.Damage:
+                            extraDamageMultiplier *= ResolveWorkshopMultiplier(effect, count, 0f);
+                            break;
+                        case WorkshopEffectKind.BlastRadiusScale:
+                            extraBlastMultiplier *= ResolveWorkshopMultiplier(effect, count, 0f);
+                            break;
+                        case WorkshopEffectKind.LinearReloadTime:
+                            extraReloadMultiplier *= Mathf.Max(Mathf.Clamp(effect.MinimumMultiplier, 0.01f, 1f),
+                                1f - count * Mathf.Clamp(effect.StatMultiplier, 0f, 0.5f));
+                            break;
+                        case WorkshopEffectKind.Ricochet:
+                            extraBounces += count * Mathf.Clamp(effect.BounceCount, 0, 32);
+                            bounceRetention = Mathf.Min(bounceRetention, Mathf.Clamp01(effect.BounceRetention));
+                            break;
+                        case WorkshopEffectKind.GrowthOverDistance:
+                            workshopGrowth = true;
+                            extraGrowth += count * Mathf.Max(0f, effect.GrowthPerMetre);
+                            break;
+                        case WorkshopEffectKind.WallPenetration:
+                            extraPenetrations += count * Mathf.Clamp(effect.PenetrationCount, 0, 32);
+                            wallRetention = Mathf.Min(wallRetention, Mathf.Clamp01(effect.WallDamageRetention));
+                            break;
+                        case WorkshopEffectKind.SlowOnHit:
+                            workshopSlow = true;
+                            remainingMoveSpeed *= Mathf.Pow(1f - Mathf.Clamp01(effect.EffectStrength), count);
+                            slowDuration = Mathf.Max(slowDuration, effect.DurationSeconds);
+                            break;
+                        case WorkshopEffectKind.DamageOverTime:
+                            extraBleed += count * Mathf.Max(0f, effect.EffectStrength);
+                            bleedDuration = Mathf.Max(bleedDuration, effect.DurationSeconds);
+                            break;
+                        case WorkshopEffectKind.LifeSteal:
+                            remainingLifeSteal *= Mathf.Pow(1f - Mathf.Clamp01(effect.EffectStrength), count);
+                            break;
+                        case WorkshopEffectKind.TrackPlayers:
+                            workshopTracksPlayers = true;
+                            playerTurnSpeed += count * Mathf.Max(0f, effect.EffectStrength);
+                            break;
+                        case WorkshopEffectKind.FollowAim:
+                            workshopTracksAim = true;
+                            aimTurnSpeed += count * Mathf.Max(0f, effect.EffectStrength);
+                            break;
+                        case WorkshopEffectKind.LastRoundDamage:
+                            lastRoundDamageBonus += count * Mathf.Max(0f, effect.EffectStrength);
+                            break;
+                        case WorkshopEffectKind.HealthCostReload:
+                            healthCostReload = Mathf.Min(healthCostReload, Mathf.Clamp01(effect.EffectStrength) / count);
+                            break;
+                        case WorkshopEffectKind.PelletsPerShot:
+                            extraPellets += count * Mathf.Clamp(effect.ExtraPellets, 0, 64);
+                            break;
+                        case WorkshopEffectKind.Spread:
+                            float extraSpread = Mathf.Clamp(effect.SpreadDegrees, 0f, 90f);
+                            spreadSquared += count * extraSpread * extraSpread;
+                            break;
+                    }
+                }
+            }
+
             bool scatter = scatterStacks > 0;
             WeaponData source = scatter && scatterProfile != null
                 ? scatterProfile
                 : baseProfile;
             int damageStacks = modifiers.GetStacks(CardModifierKind.DamagePercent, target);
             int explosionStacks = modifiers.GetStacks(CardModifierKind.ExplosionRadius, target);
+            if (UsesRecipe(CardModifierKind.ExplosionRadius)) explosionStacks = 0;
             int homingStacks = modifiers.GetStacks(CardModifierKind.HomingProjectiles, target);
             int wireGuidedStacks = modifiers.GetStacks(CardModifierKind.WireGuided, target);
+            if (UsesRecipe(CardModifierKind.HomingProjectiles)) homingStacks = 0;
+            if (UsesRecipe(CardModifierKind.WireGuided)) wireGuidedStacks = 0;
             int reloadStacks = modifiers.GetStacks(CardModifierKind.ReloadSpeed, target);
             int ammoStacks = modifiers.GetStacks(CardModifierKind.MagazineCapacity, target);
+            if (UsesRecipe(CardModifierKind.DamagePercent)) damageStacks = 0;
+            if (UsesRecipe(CardModifierKind.ReloadSpeed)) reloadStacks = 0;
+            if (UsesRecipe(CardModifierKind.MagazineCapacity)) ammoStacks = 0;
             int bleedStacks = modifiers.GetStacks(CardModifierKind.Bleed, target);
+            if (UsesRecipe(CardModifierKind.Bleed)) bleedStacks = 0;
             int bounceStacks = modifiers.GetStacks(CardModifierKind.Bounce, target);
             int siphonStacks = modifiers.GetStacks(CardModifierKind.LifeSiphon, target);
+            if (UsesRecipe(CardModifierKind.LifeSiphon)) siphonStacks = 0;
             int armourPiercingStacks = modifiers.GetStacks(
                 CardModifierKind.ArmourPiercing, target);
+            if (UsesRecipe(CardModifierKind.ArmourPiercing)) armourPiercingStacks = 0;
             int rapidFireStacks = modifiers.GetStacks(CardModifierKind.RapidFire,
                 target);
             int gravityWellStacks = modifiers.GetStacks(CardModifierKind.GravityWell,
                 target);
+            if (UsesRecipe(CardModifierKind.RapidFire))
+                rapidFireStacks = 0;
+            if (UsesRecipe(CardModifierKind.GravityWell))
+                gravityWellStacks = 0;
             int lastWordStacks = modifiers.GetStacks(CardModifierKind.LastWord,
                 target);
+            if (UsesRecipe(CardModifierKind.LastWord)) lastWordStacks = 0;
+            int bloodReloadStacks = modifiers.GetStacks(CardModifierKind.BloodReload, target);
+            if (bloodReloadStacks > 0 && !UsesRecipe(CardModifierKind.BloodReload))
+            {
+                float cost = catalog?.FindByKind(CardModifierKind.BloodReload)?.ValuePerStack ?? 0.05f;
+                healthCostReload = Mathf.Min(healthCostReload, Mathf.Max(0f, cost) / bloodReloadStacks);
+            }
             int grenadeLauncherStacks = modifiers.GetStacks(
                 CardModifierKind.GrenadeLauncher, target);
+            if (UsesRecipe(CardModifierKind.GrenadeLauncher))
+                grenadeLauncherStacks = 0;
             int bulletSizeStacks = modifiers.GetStacks(CardModifierKind.BulletSize,
                 target);
             int bulletSpeedStacks = modifiers.GetStacks(CardModifierKind.BulletSpeed,
                 target);
+            if (UsesRecipe(CardModifierKind.BulletSize)) bulletSizeStacks = 0;
+            if (UsesRecipe(CardModifierKind.BulletSpeed)) bulletSpeedStacks = 0;
             int growthStacks = modifiers.GetStacks(CardModifierKind.BulletGrowth,
                 target);
-            bool growsOverDistance = growthStacks > 0;
+            if (UsesRecipe(CardModifierKind.BulletGrowth)) growthStacks = 0;
+            bool growsOverDistance = growthStacks > 0 || workshopGrowth;
             float damage = bleedStacks > 0
                 ? 0f
                 : source.Damage * (1f + damageStacks * Mathf.Max(0f, tuning.DamagePerStack));
@@ -295,27 +499,27 @@ namespace Unity.MP_FPS.Cards
                 ? Mathf.Max(0f, source.AoeRadius)
                 : 0f;
             float explosionRadius = Mathf.Max(0f,
-                baseExplosionRadius + explosionStacks *
+                baseExplosionRadius + baseBlastBonus + explosionStacks *
                 tuning.ExplosionRadiusPerStack);
-            bool tracksPlayers = homingStacks > 0;
-            bool tracksAim = wireGuidedStacks > 0;
+            bool tracksPlayers = homingStacks > 0 || workshopTracksPlayers;
+            bool tracksAim = wireGuidedStacks > 0 || workshopTracksAim;
             bool isHoming = source.IsGuidedProjectile || tracksPlayers || tracksAim;
             // Once the Homing card is present it owns player-tracking strength for
             // either hand. Do not add the right weapon's strong live-aim guidance
             // rate on top, otherwise its first Homing stack becomes nearly perfect.
             float homingTurnSpeed = tracksPlayers
-                ? homingStacks * Mathf.Max(0f, tuning.AddedHomingTurnSpeed)
+                ? playerTurnSpeed + homingStacks * Mathf.Max(0f, tuning.AddedHomingTurnSpeed)
                 : tracksAim
-                    ? wireGuidedStacks * Mathf.Max(0f,
+                    ? aimTurnSpeed + wireGuidedStacks * Mathf.Max(0f,
                         tuning.WireGuidedTurnSpeed)
                 : source.IsGuidedProjectile
                     ? Mathf.Max(0f, source.GuidedTurnSpeed)
                     : 0f;
             int slowStacks = modifiers.GetStacks(CardModifierKind.SlowTarget, target);
-            bool appliesSlow = slowStacks > 0;
-            float slowPercent = appliesSlow
-                ? 1f - Mathf.Pow(1f - Mathf.Clamp01(tuning.SlowPercent), slowStacks)
-                : 0f;
+            if (UsesRecipe(CardModifierKind.SlowTarget)) slowStacks = 0;
+            bool appliesSlow = slowStacks > 0 || workshopSlow;
+            float slowPercent = 1f - remainingMoveSpeed *
+                Mathf.Pow(1f - Mathf.Clamp01(tuning.SlowPercent), slowStacks);
             float reloadMultiplier = Mathf.Max(tuning.MinimumReloadMultiplier,
                 1f - reloadStacks * Mathf.Clamp(tuning.ReloadTimeReductionPerStack, 0f, 0.5f));
             if (appliesSlow)
@@ -325,7 +529,7 @@ namespace Unity.MP_FPS.Cards
             }
             reloadMultiplier *= Mathf.Pow(Mathf.Max(0f, tuning.AmmoReloadMultiplier),
                 ammoStacks);
-            int magazineSize = Mathf.Max(1, source.MagazineSize +
+            int magazineSize = Mathf.Max(1, source.MagazineSize + baseMagazineBonus +
                 ammoStacks * Mathf.Max(0, tuning.AmmoPerStack));
             if (scatter) magazineSize = Mathf.Max(1,
                 magazineSize + scatterStacks * tuning.ScatterMagazineDelta);
@@ -361,29 +565,34 @@ namespace Unity.MP_FPS.Cards
                 explosionRadius = Mathf.Max(explosionRadius,
                     tuning.GrenadeExplosionRadius);
             }
+            explosionRadius = Mathf.Max(explosionRadius, minimumBlastRadius);
             explosionRadius *= Mathf.Pow(tuning.BulletSpeedExplosionMultiplier,
-                bulletSpeedStacks);
+                bulletSpeedStacks) * extraBlastMultiplier;
 
             // Grenade motion belongs to the card, never the source weapon.
             // It preserves the shot's forward launch direction and contributes
             // only downward acceleration; there is no artificial upward kick.
             float projectileDownwardAcceleration = grenadeLauncherStacks *
                 Mathf.Max(0f, tuning.ProjectileGravityPerStack);
+            explosionRadius += extraBlastRadius;
+            bool hasSpread = scatter || extraPellets > 0 || spreadSquared > 0f;
 
             return new RuntimeWeaponProfile(
                 source,
                 hand,
-                scatter ? WeaponFireMode.Scatter : WeaponFireMode.Standard,
-                damage,
+                hasSpread ? WeaponFireMode.Scatter : WeaponFireMode.Standard,
+                damage * Mathf.Clamp(extraDamageMultiplier, 0f, 100f),
                 Mathf.Max(0.001f, source.CooldownInMs *
                     Mathf.Pow(Mathf.Max(0f,
-                        tuning.RapidFireIntervalMultiplier), rapidFireStacks)),
+                        tuning.RapidFireIntervalMultiplier), rapidFireStacks) *
+                    Mathf.Clamp(extraIntervalMultiplier, 0.01f, 100f)),
                 Mathf.Max(0f, source.ProjectileReleaseDelay),
-                magazineSize,
-                Mathf.Max(0f, source.ReloadTime * reloadMultiplier),
-                Mathf.Max(0f, projectileSpeed),
-                Mathf.Max(1, pelletCount),
-                scatterHalfAngle,
+                Mathf.Max(1, magazineSize + extraMagazine),
+                Mathf.Max(0f, source.ReloadTime * reloadMultiplier *
+                    Mathf.Clamp(extraReloadMultiplier, 0.01f, 100f)),
+                Mathf.Max(0f, projectileSpeed * Mathf.Clamp(extraSpeedMultiplier, 0.01f, 100f)),
+                extraPellets > 0 ? Mathf.Clamp(pelletCount + extraPellets, 1, 128) : Mathf.Max(1, pelletCount),
+                Mathf.Sqrt(scatterHalfAngle * scatterHalfAngle + spreadSquared),
                 isHoming,
                 tracksPlayers,
                 tracksAim,
@@ -392,28 +601,33 @@ namespace Unity.MP_FPS.Cards
                 explosionRadius,
                 appliesSlow,
                 slowPercent,
-                appliesSlow ? Mathf.Max(0f, tuning.SlowDuration) : 0f,
-                Mathf.Max(0, Mathf.RoundToInt(bounceStacks *
-                    tuning.BounceCountPerStack)),
-                (hand == WeaponHand.Right ? 1f : -1f) * bleedStacks *
-                Mathf.Max(0f, tuning.BleedDamagePerSecond),
-                bleedStacks > 0 ? Mathf.Max(0f, tuning.BleedDuration) : 0f,
-                siphonStacks > 0
-                    ? 1f - Mathf.Pow(1f - Mathf.Clamp01(tuning.LifeStealPercent),
-                        siphonStacks)
-                    : 0f,
-                Mathf.Max(0.1f, projectileScale), growsOverDistance,
+                Mathf.Max(slowDuration, slowStacks > 0 ? tuning.SlowDuration : 0f),
+                extraBounces + (UsesRecipe(CardModifierKind.Bounce) ? 0 :
+                    Mathf.Max(0, Mathf.RoundToInt(bounceStacks * tuning.BounceCountPerStack))),
+                (hand == WeaponHand.Right ? 1f : -1f) *
+                    (extraBleed + bleedStacks * Mathf.Max(0f, tuning.BleedDamagePerSecond)),
+                Mathf.Max(bleedDuration, bleedStacks > 0 ? tuning.BleedDuration : 0f),
+                1f - remainingLifeSteal * Mathf.Pow(1f - Mathf.Clamp01(tuning.LifeStealPercent), siphonStacks),
+                Mathf.Max(0.1f, projectileScale * Mathf.Clamp(extraSizeMultiplier, 0.01f, 100f)), growsOverDistance,
                 growsOverDistance
-                    ? growthStacks * Mathf.Max(0f, tuning.BulletGrowthPerMetre)
+                    ? extraGrowth + growthStacks * Mathf.Max(0f, tuning.BulletGrowthPerMetre)
                     : 0f,
-                Mathf.Clamp01(tuning.BounceVelocityRetention),
-                armourPiercingStacks,
-                Mathf.Clamp01(tuning.WallDamageRetention),
+                extraBounces > 0 ? bounceRetention : Mathf.Clamp01(tuning.BounceVelocityRetention),
+                armourPiercingStacks + extraPenetrations,
+                extraPenetrations > 0 ? wallRetention : Mathf.Clamp01(tuning.WallDamageRetention),
                 gravityWellStacks * Mathf.Max(0f,
-                    tuning.GravityWellPullPerStack),
+                    tuning.GravityWellPullPerStack) + extraPull,
                 1f + lastWordStacks * Mathf.Max(0f,
-                    tuning.LastWordDamagePerStack),
-                projectileDownwardAcceleration);
+                    tuning.LastWordDamagePerStack) + lastRoundDamageBonus,
+                projectileDownwardAcceleration + extraDownwardAcceleration,
+                float.IsPositiveInfinity(healthCostReload) ? -1f : healthCostReload);
+        }
+
+        private static float ResolveWorkshopMultiplier(WorkshopEffect effect, int count, float minimum)
+        {
+            float multiplier = Mathf.Clamp(effect.StatMultiplier, minimum, 4f);
+            return effect.LinearStacking ? Mathf.Max(minimum, 1f + (multiplier - 1f) * count)
+                : Mathf.Pow(multiplier, count);
         }
 
         public static Vector3 ApplyScatterDirection(Vector3 forward,

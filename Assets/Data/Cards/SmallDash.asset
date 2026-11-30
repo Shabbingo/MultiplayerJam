@@ -7,6 +7,12 @@ MonoBehaviour:
   m_Name: Small Dash
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 39
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 44
+    Enabled: 1
+    EffectStrength: 2
+    DurationSeconds: 2
   m_DisplayName: Small Dash
   m_Description: While small, your utility doubles your movement speed for 2 seconds.
   m_Icon: {fileID: 0}

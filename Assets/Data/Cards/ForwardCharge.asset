@@ -7,6 +7,16 @@ MonoBehaviour:
   m_Name: Forward Charge
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 37
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 42
+    Enabled: 1
+    EffectStrength: 50
+    DurationSeconds: 1
+    ForwardSpeed: 18
+    PushForce: 12
+    UpForce: 8
+    FrontDot: 0.35
   m_DisplayName: Forward Charge
   m_Description: While large, your utility becomes a forward charge. Players struck from the front take 50 damage and are launched up and away.
   m_Icon: {fileID: 0}

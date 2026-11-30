@@ -13,6 +13,15 @@ MonoBehaviour:
   m_Name: Bleed
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 12
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 20
+    Enabled: 1
+    EffectStrength: 8
+    DurationSeconds: 3
+  - Kind: 10
+    Enabled: 1
+    StatMultiplier: 0
   m_DisplayName: Bleed
   m_Description: Hits apply a stacking 8 damage-per-second bleed, but direct bullet
     damage becomes zero.

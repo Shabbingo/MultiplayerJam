@@ -7,6 +7,11 @@ MonoBehaviour:
   m_Name: Swap Position Reflect
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 17
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 31
+    Enabled: 1
+    DurationSeconds: 0.15
   m_DisplayName: Swap Position (Reflect)
   m_Description: A successful reflect swaps your position with the attacker.
   m_Icon: {fileID: 0}

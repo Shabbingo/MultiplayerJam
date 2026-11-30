@@ -13,6 +13,14 @@ MonoBehaviour:
   m_Name: Conservation of Mass
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 29
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 37
+    Enabled: 1
+    EffectStrength: 10
+    Force: 30
+    BlastRadius: 4
+    CooldownSeconds: 10
   m_DisplayName: Conservation of Mass
   m_Description: Entering small form emits a four-metre shockwave that launches enemies
     and deals 10 damage per stack, whether they are grounded or airborne. Cooldown

@@ -247,10 +247,10 @@ namespace Unity.MP_FPS
             int magazineSize = primaryProfile.SourceProfile != null
                 ? primaryProfile.MagazineSize
                 : 30;
+            var playerEffects = PlayerEffectResolver.Resolve(in modifiers,
+                WeaponManager.Instance.CardModifierCatalog);
             float normalMaximumHealth = FirstPersonController.DefaultNormalMaxHealth *
-                (1f + modifiers.MoreHealth * Mathf.Max(0f,
-                    WeaponManager.Instance.CardModifierCatalog?.FindByKind(
-                        CardModifierKind.MoreHealth)?.ValuePerStack ?? 0f));
+                (1f + playerEffects.HealthBonus);
             var initialControllerState = new FirstPersonController.ControllerState();
             initialControllerState.PrimaryWeaponAmmo = magazineSize;
             initialControllerState.SecondaryWeaponAmmo = secondaryProfile.SourceProfile != null
@@ -273,8 +273,8 @@ namespace Unity.MP_FPS
                 SecondaryWeaponCooldown = secondaryProfile.SourceProfile != null
                     ? secondaryProfile.FireInterval
                     : 0f,
-                MaxReflectCharges = 1 + modifiers.ExtraReflectCharges,
-                ReflectCharges = 1 + modifiers.ExtraReflectCharges,
+                MaxReflectCharges = 1 + playerEffects.ExtraReflectCharges,
+                ReflectCharges = 1 + playerEffects.ExtraReflectCharges,
                 GraceShieldAmount = GraceShieldState.DefaultMaximum,
                 GraceShieldMaximum = GraceShieldState.DefaultMaximum,
                 GraceShieldRechargeDelayRemaining = 0f

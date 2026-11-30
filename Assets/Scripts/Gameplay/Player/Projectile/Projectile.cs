@@ -739,7 +739,6 @@ namespace Unity.MP_FPS
                 _trajectoryAgeOffset = impactAge;
                 _trajectoryDistanceOffset = impactDistance;
                 _bounceCount++;
-                _collisionGraceTimer = BounceCollisionGrace;
 
                 float remainingSeconds = Mathf.Max(0f,
                     elapsedSeconds - impactElapsed);
@@ -1029,7 +1028,7 @@ namespace Unity.MP_FPS
                 }
                 if (TryBounce(overlappingGeometry, impactPosition, impactNormal,
                         weaponData, previousTrajectoryElapsed,
-                        _distanceTravelled, trajectoryElapsedSeconds))
+                        _distanceTravelled))
                 {
                     return true;
                 }
@@ -1089,8 +1088,7 @@ namespace Unity.MP_FPS
                 ? _distanceTravelled + closestHit.distance
                 : -1f;
             if (TryBounce(closestHit.collider, closestHit.point, closestHit.normal,
-                    weaponData, impactElapsed, impactDistance,
-                    trajectoryElapsedSeconds))
+                    weaponData, impactElapsed, impactDistance))
             {
                 return true;
             }
@@ -1173,8 +1171,7 @@ namespace Unity.MP_FPS
         private bool TryBounce(Collider hitCollider, Vector3 impactPosition,
             Vector3 impactNormal, WeaponData weaponData,
             float trajectoryImpactElapsedSeconds = -1f,
-            float trajectoryImpactDistance = -1f,
-            float trajectoryEvaluationElapsedSeconds = -1f)
+            float trajectoryImpactDistance = -1f)
         {
             // Bounce counts apply only to world geometry. Player colliders can live
             // on child objects, so enforce the rule here as well as at call sites.
@@ -1199,7 +1196,6 @@ namespace Unity.MP_FPS
             _velocity = Vector3.Reflect(_velocity, normal) *
                         _bounceVelocityRetention;
             _bounceCount++;
-            _collisionGraceTimer = BounceCollisionGrace;
 
             if (_velocity.sqrMagnitude > 0.0001f)
             {
@@ -1210,23 +1206,6 @@ namespace Unity.MP_FPS
                     trajectoryImpactElapsedSeconds))
             {
                 PublishServerMotionState();
-            }
-            else if (trajectoryEvaluationElapsedSeconds >=
-                     trajectoryImpactElapsedSeconds &&
-                     trajectoryImpactElapsedSeconds >= 0f)
-            {
-                // The collision happened partway through this tick. Advance the
-                // authoritative presentation through the unused remainder so the
-                // server does not visibly pause at the contact point for one frame.
-                float remainingSeconds = trajectoryEvaluationElapsedSeconds -
-                                         trajectoryImpactElapsedSeconds;
-                Vector3 endOfTickPosition =
-                    _trajectory.EvaluatePosition(remainingSeconds);
-                _velocity = _trajectory.EvaluateVelocity(remainingSeconds);
-                Move(endOfTickPosition - transform.position);
-                _localTime = _trajectoryAgeOffset + remainingSeconds;
-                _distanceTravelled = _trajectoryDistanceOffset +
-                    Vector3.Distance(_trajectory.Origin, transform.position);
             }
 
             return true;

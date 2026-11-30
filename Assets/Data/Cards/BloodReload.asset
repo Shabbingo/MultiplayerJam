@@ -13,6 +13,11 @@ MonoBehaviour:
   m_Name: Blood Reload
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 34
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 25
+    Enabled: 1
+    EffectStrength: 0.08
   m_DisplayName: Blood Reload
   m_Description: Reload the selected hand instantly by sacrificing 8% maximum health,
     never dropping below one health. Extra stacks divide the health cost.

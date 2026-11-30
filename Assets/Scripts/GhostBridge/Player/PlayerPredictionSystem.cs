@@ -530,13 +530,10 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                 in modifiers.ValueRO,
                                 out float speedMultiplier,
                                 out float jumpHeightMultiplier);
-                            if (modifiers.ValueRO.ShieldSpeed > 0 &&
-                                predictedPlayer.ValueRO.ReflectShieldTimeRemaining > 0f)
+                            if (predictedPlayer.ValueRO.ReflectShieldTimeRemaining > 0f)
                             {
-                                var shieldSpeedCard = WeaponManager.Instance?.CardModifierCatalog?
-                                    .FindByKind(Unity.MP_FPS.Cards.CardModifierKind.ShieldSpeed);
-                                speedMultiplier *= 1f + modifiers.ValueRO.ShieldSpeed *
-                                    Mathf.Max(0f, shieldSpeedCard?.ValuePerStack ?? 0.5f);
+                                speedMultiplier *= 1f + Unity.MP_FPS.Cards.PlayerEffectResolver.Resolve(
+                                    in modifiers.ValueRO, WeaponManager.Instance?.CardModifierCatalog).ShieldSpeedBonus;
                             }
                             speedMultiplier *= playerGhost
                                 .GetUtilityMovementSpeedMultiplier(

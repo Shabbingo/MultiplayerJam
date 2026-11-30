@@ -498,7 +498,9 @@ namespace Unity.MP_FPS
                         owner.ValueRO.NetworkId, out float shieldTimeRemaining)
                         ? shieldTimeRemaining
                         : 0f;
-                int secondChanceMaximum = modifiers.ValueRO.SecondChance;
+                var playerEffects = Cards.PlayerEffectResolver.Resolve(in modifiers.ValueRO,
+                    WeaponManager.Instance?.CardModifierCatalog);
+                int secondChanceMaximum = playerEffects.LethalHitUses;
                 int secondChanceConsumed = m_SecondChanceUsesConsumed.TryGetValue(
                     owner.ValueRO.NetworkId, out int consumedUses)
                     ? consumedUses
@@ -1103,6 +1105,8 @@ namespace Unity.MP_FPS
             {
                 var controllerLink = SystemAPI.ManagedAPI.GetComponent<PlayerControllerLink>(entity);
                 var playerGhost = controllerLink.Controller.GetComponent<PlayerGhost>();
+                var playerEffects = Cards.PlayerEffectResolver.Resolve(in modifiers.ValueRO,
+                    WeaponManager.Instance?.CardModifierCatalog);
                 predictedPlayer.ValueRW.MoveSlowTimeRemaining = Mathf.Max(0f,
                     predictedPlayer.ValueRO.MoveSlowTimeRemaining - deltaTime);
                 if (predictedPlayer.ValueRW.MoveSlowTimeRemaining <= 0f)
@@ -1123,11 +1127,11 @@ namespace Unity.MP_FPS
                             if (previousSizeState != FirstPersonController.SmallSizeState &&
                                 predictedPlayer.ValueRO.SizeState ==
                                     FirstPersonController.SmallSizeState &&
-                                modifiers.ValueRO.ConservationOfMass > 0)
+                                playerEffects.ShockwaveStacks > 0)
                             {
                                 TryTriggerConservationOfMass(entity,
                                     ghostOwnerLookup[entity].NetworkId,
-                                    modifiers.ValueRO.ConservationOfMass,
+                                    in playerEffects,
                                     serverTick);
                             }
                             controllerLink.Controller.ProcessResizeBounce(
@@ -1137,13 +1141,9 @@ namespace Unity.MP_FPS
                                 in modifiers.ValueRO,
                                 out float speedMultiplier,
                                 out float jumpHeightMultiplier);
-                            if (modifiers.ValueRO.ShieldSpeed > 0 &&
-                                predictedPlayer.ValueRO.ReflectShieldTimeRemaining > 0f)
+                            if (predictedPlayer.ValueRO.ReflectShieldTimeRemaining > 0f)
                             {
-                                var shieldSpeedCard = WeaponManager.Instance?.CardModifierCatalog?
-                                    .FindByKind(Cards.CardModifierKind.ShieldSpeed);
-                                speedMultiplier *= 1f + modifiers.ValueRO.ShieldSpeed *
-                                    Mathf.Max(0f, shieldSpeedCard?.ValuePerStack ?? 0.5f);
+                                speedMultiplier *= 1f + playerEffects.ShieldSpeedBonus;
                             }
                             speedMultiplier *= playerGhost
                                 .GetUtilityMovementSpeedMultiplier(
@@ -1191,6 +1191,8 @@ namespace Unity.MP_FPS
             {
                 var controllerLink = SystemAPI.ManagedAPI.GetComponent<PlayerControllerLink>(entity);
                 var playerGhost = controllerLink.Controller.GetComponent<PlayerGhost>();
+                var playerEffects = Cards.PlayerEffectResolver.Resolve(in modifiers.ValueRO,
+                    WeaponManager.Instance?.CardModifierCatalog);
                 bool wasFalling = predictedPlayer.ValueRO.ControllerState.MovementType ==
                                   FirstPersonController.MovementType.Falling;
                 float fallHeightBeforeMove =
@@ -1213,7 +1215,7 @@ namespace Unity.MP_FPS
                 bool landedThisUpdate = wasFalling && isStanding;
                 float completedFallHeight = Mathf.Max(fallHeightBeforeMove,
                     predictedPlayer.ValueRO.ControllerState.FallHeight);
-                bool canStomp = modifiers.ValueRO.HeavyFooted > 0 &&
+                bool canStomp = playerEffects.StompStacks > 0 &&
                                 predictedPlayer.ValueRO.SizeState ==
                                 FirstPersonController.LargeSizeState &&
                                 completedFallHeight >= 3f &&
@@ -1225,7 +1227,7 @@ namespace Unity.MP_FPS
                         out Entity groundedStompTarget);
                     TriggerHeavyFooted(entity,
                         ghostOwnerLookup[entity].NetworkId,
-                        modifiers.ValueRO.HeavyFooted, serverTick,
+                        in playerEffects, serverTick,
                         groundedStompTarget);
                     m_HeavyFootedTriggeredThisAirborne.Add(entity);
                 }
@@ -1237,7 +1239,7 @@ namespace Unity.MP_FPS
                 {
                     TriggerHeavyFooted(entity,
                         ghostOwnerLookup[entity].NetworkId,
-                        modifiers.ValueRO.HeavyFooted, serverTick, stompTarget);
+                        in playerEffects, serverTick, stompTarget);
                     m_HeavyFootedTriggeredThisAirborne.Add(entity);
                 }
                 else if (isStanding && !landedThisUpdate)
@@ -1655,26 +1657,20 @@ namespace Unity.MP_FPS
         }
 
         private void TryTriggerConservationOfMass(Entity sourceEntity,
-            int sourceNetworkId, int stacks, uint hitTick)
+            int sourceNetworkId, in Cards.PlayerEffectValues effects, uint hitTick)
         {
-            if (stacks <= 0 ||
+            if (effects.ShockwaveStacks <= 0 ||
                 m_ConservationCooldownTimers.ContainsKey(sourceNetworkId) ||
                 !m_PlayerGhostLookup.HasComponent(sourceEntity))
             {
                 return;
             }
 
-            var card = WeaponManager.Instance?.CardModifierCatalog?
-                .FindByKind(Cards.CardModifierKind.ConservationOfMass);
             float sizeOutputMultiplier = GetSizeOutputMultiplier(sourceEntity);
-            float radius = Mathf.Max(0f, card?.EffectRadiusMetres ?? 4f) *
-                           sizeOutputMultiplier;
-            float force = Mathf.Max(0f, card?.ValuePerStack ?? 8f) * stacks *
-                          sizeOutputMultiplier;
-            float damage = Mathf.Max(0f,
-                card?.AreaDamagePerStack ?? 10f) * stacks * sizeOutputMultiplier;
-            float cooldown = Mathf.Max(0.01f,
-                card?.EffectDurationSeconds ?? 10f);
+            float radius = effects.ShockwaveRadius * sizeOutputMultiplier;
+            float force = effects.ShockwaveForce * sizeOutputMultiplier;
+            float damage = effects.ShockwaveDamage * sizeOutputMultiplier;
+            float cooldown = Mathf.Max(0.01f, effects.ShockwaveCooldown);
             m_ConservationCooldownTimers[sourceNetworkId] = cooldown;
             ApplyRadialCardImpulse(sourceEntity, sourceNetworkId,
                 m_PlayerGhostLookup[sourceEntity].ControllerState.CurrentPosition,
@@ -1807,23 +1803,18 @@ namespace Unity.MP_FPS
         }
 
         private void TriggerHeavyFooted(Entity sourceEntity, int sourceNetworkId,
-            int stacks, uint hitTick, Entity directStompTarget)
+            in Cards.PlayerEffectValues effects, uint hitTick, Entity directStompTarget)
         {
-            if (stacks <= 0 || !m_PlayerGhostLookup.HasComponent(sourceEntity))
+            if (effects.StompStacks <= 0 || !m_PlayerGhostLookup.HasComponent(sourceEntity))
             {
                 return;
             }
 
-            var card = WeaponManager.Instance?.CardModifierCatalog?
-                .FindByKind(Cards.CardModifierKind.HeavyFooted);
             float sizeOutputMultiplier = GetSizeOutputMultiplier(sourceEntity);
-            float radius = Mathf.Max(0f, card?.EffectRadiusMetres ?? 4f) *
-                           sizeOutputMultiplier;
-            float damageRadius = Mathf.Max(0f,
-                card?.SecondaryEffectRadiusMetres ?? 1f) * sizeOutputMultiplier;
-            float damage = Mathf.Max(0f, card?.ValuePerStack ?? 50f) * stacks *
-                           sizeOutputMultiplier;
-            float force = 8f * stacks * sizeOutputMultiplier;
+            float radius = effects.StompRadius * sizeOutputMultiplier;
+            float damageRadius = effects.StompDamageRadius * sizeOutputMultiplier;
+            float damage = effects.StompDamage * sizeOutputMultiplier;
+            float force = 8f * effects.StompStacks * sizeOutputMultiplier;
             ApplyRadialCardImpulse(sourceEntity, sourceNetworkId,
                 m_PlayerGhostLookup[sourceEntity].ControllerState.CurrentPosition,
                 radius, force, damageRadius, damage, hitTick);
@@ -2020,7 +2011,9 @@ namespace Unity.MP_FPS
                 EntityManager.HasComponent<Cards.PlayerModifierStacks>(playerEntity)
                     ? EntityManager.GetComponentData<Cards.PlayerModifierStacks>(playerEntity)
                     : default;
-            int maximumUses = modifiers.SecondChance;
+            var playerEffects = Cards.PlayerEffectResolver.Resolve(in modifiers,
+                WeaponManager.Instance?.CardModifierCatalog);
+            int maximumUses = playerEffects.LethalHitUses;
             int consumedUses = m_SecondChanceUsesConsumed.TryGetValue(
                 playerNetworkId, out int existingUses)
                 ? existingUses
@@ -2031,10 +2024,7 @@ namespace Unity.MP_FPS
             }
 
             m_SecondChanceUsesConsumed[playerNetworkId] = consumedUses + 1;
-            var card = WeaponManager.Instance?.CardModifierCatalog?
-                .FindByKind(Cards.CardModifierKind.SecondChance);
-            float protectionDuration = Mathf.Max(0f,
-                card?.EffectDurationSeconds ?? 0f);
+            float protectionDuration = playerEffects.LethalHitProtectionSeconds;
             if (protectionDuration > 0f)
             {
                 m_SecondChanceInvulnerabilityTimers[playerNetworkId] =
@@ -2150,7 +2140,8 @@ namespace Unity.MP_FPS
                      SystemAPI.Query<RefRW<PredictedPlayerGhost>,
                          RefRO<Cards.PlayerModifierStacks>>().WithAll<Simulate>())
             {
-                int desiredMaximum = 1 + modifiers.ValueRO.ExtraReflectCharges;
+                int desiredMaximum = 1 + Cards.PlayerEffectResolver.Resolve(in modifiers.ValueRO,
+                    WeaponManager.Instance?.CardModifierCatalog).ExtraReflectCharges;
                 if (player.ValueRO.MaxReflectCharges <= 0)
                 {
                     player.ValueRW.MaxReflectCharges = desiredMaximum;
@@ -2230,17 +2221,13 @@ namespace Unity.MP_FPS
             int projectileOwnerNetworkId, out Vector3 absorptionPosition)
         {
             absorptionPosition = segmentEnd;
-            var nullFieldCard = WeaponManager.Instance?.CardModifierCatalog?
-                .FindByKind(Cards.CardModifierKind.NullField);
-            float baseFieldRadius = Mathf.Max(0f,
-                nullFieldCard?.EffectRadiusMetres ?? 0f);
-            if (baseFieldRadius <= 0f || m_ReflectActiveTimers.Count == 0)
+            if (m_ReflectActiveTimers.Count == 0)
             {
                 return false;
             }
 
             int selectedNetworkId = -1;
-            int selectedStacks = 0;
+            float selectedDurationBonus = 0f;
             float closestDistanceSq = float.MaxValue;
             Vector3 selectedPoint = segmentEnd;
             foreach (var activeShield in m_ReflectActiveTimers)
@@ -2260,7 +2247,9 @@ namespace Unity.MP_FPS
                     playerEntity);
                 var modifiers = EntityManager.GetComponentData<Cards.PlayerModifierStacks>(
                     playerEntity);
-                if (player.CurrentHealth <= 0f || modifiers.NullField <= 0)
+                var effects = Cards.PlayerEffectResolver.Resolve(in modifiers,
+                    WeaponManager.Instance?.CardModifierCatalog);
+                if (player.CurrentHealth <= 0f || effects.AbsorptionRadius <= 0f)
                 {
                     continue;
                 }
@@ -2269,7 +2258,7 @@ namespace Unity.MP_FPS
                     playerNetworkId, out float snapshotMultiplier)
                     ? snapshotMultiplier
                     : GetSizeOutputMultiplier(playerEntity);
-                float fieldRadius = baseFieldRadius * sizeOutputMultiplier;
+                float fieldRadius = effects.AbsorptionRadius * sizeOutputMultiplier;
                 Vector3 fieldCentre = (Vector3)player.ControllerState.CurrentPosition +
                                       Vector3.up * sizeOutputMultiplier;
                 Vector3 closestPoint = ClosestPointOnSegment(segmentStart,
@@ -2282,7 +2271,7 @@ namespace Unity.MP_FPS
                 }
 
                 selectedNetworkId = playerNetworkId;
-                selectedStacks = modifiers.NullField;
+                selectedDurationBonus = effects.AbsorptionDurationBonus;
                 closestDistanceSq = distanceSq;
                 selectedPoint = closestPoint;
             }
@@ -2293,26 +2282,22 @@ namespace Unity.MP_FPS
             }
 
             absorptionPosition = selectedPoint;
-            ExtendNullFieldShield(selectedNetworkId, selectedStacks);
+            ExtendNullFieldShield(selectedNetworkId, selectedDurationBonus);
             Debug.Log($"[Server] Null Field absorbed player " +
                       $"{projectileOwnerNetworkId}'s projectile for player " +
                       $"{selectedNetworkId}.");
             return true;
         }
 
-        private void ExtendNullFieldShield(int playerNetworkId, int stacks)
+        private void ExtendNullFieldShield(int playerNetworkId, float addedDuration)
         {
-            if (stacks <= 0 ||
+            if (addedDuration <= 0f ||
                 !m_ReflectActiveTimers.TryGetValue(playerNetworkId,
                     out float remaining))
             {
                 return;
             }
 
-            var card = WeaponManager.Instance?.CardModifierCatalog?
-                .FindByKind(Cards.CardModifierKind.NullField);
-            float addedDuration = Mathf.Max(0f, card?.ValuePerStack ?? 0f) *
-                                  stacks;
             float extendedDuration = remaining + addedDuration;
             m_ReflectActiveTimers[playerNetworkId] = extendedDuration;
             if (m_PlayerEntitiesByNetworkId.TryGetValue(playerNetworkId,
@@ -2402,10 +2387,12 @@ namespace Unity.MP_FPS
                     ? EntityManager.GetComponentData<Cards.PlayerModifierStacks>(intendedTargetEntity)
                     : default;
 
-            if (reflected && defenderModifiers.NullField > 0)
+            var defenderEffects = reflected ? Cards.PlayerEffectResolver.Resolve(in defenderModifiers,
+                WeaponManager.Instance?.CardModifierCatalog) : default;
+            if (reflected && defenderEffects.AbsorbsProjectiles)
             {
                 ExtendNullFieldShield(intendedTargetNetworkId,
-                    defenderModifiers.NullField);
+                    defenderEffects.AbsorptionDurationBonus);
                 return true;
             }
 
@@ -2455,24 +2442,19 @@ namespace Unity.MP_FPS
                         ? EntityManager.GetComponentData<Cards.PlayerModifierStacks>(
                             damageTargetEntity)
                         : default;
-                var tinyTerrorCard = WeaponManager.Instance?.CardModifierCatalog?
-                    .FindByKind(Cards.CardModifierKind.TinyTerror);
+                var sizeEffectCatalog = WeaponManager.Instance?.CardModifierCatalog;
                 if (sourcePlayer.SizeState == FirstPersonController.SmallSizeState &&
-                    sourcePlayer.SizeState < damagedPlayer.ValueRO.SizeState &&
-                    sourceModifiers.TinyTerror > 0)
+                    sourcePlayer.SizeState < damagedPlayer.ValueRO.SizeState)
                 {
-                    signedSizeDelta *= 1f + sourceModifiers.TinyTerror *
-                        Mathf.Max(0f, tinyTerrorCard?.ValuePerStack ?? 0.2f);
+                    signedSizeDelta *= 1f + Cards.PlayerEffectResolver.Resolve(in sourceModifiers,
+                        sizeEffectCatalog).SmallOutgoingBonus;
                 }
                 if (damagedPlayer.ValueRO.SizeState ==
                         FirstPersonController.SmallSizeState &&
-                    damagedPlayer.ValueRO.SizeState < sourcePlayer.SizeState &&
-                    targetModifiers.TinyTerror > 0)
+                    damagedPlayer.ValueRO.SizeState < sourcePlayer.SizeState)
                 {
-                    signedSizeDelta *= Mathf.Pow(
-                        Mathf.Max(0f,
-                            tinyTerrorCard?.IncomingDamageMultiplierPerStack ?? 1.2f),
-                        targetModifiers.TinyTerror);
+                    signedSizeDelta *= 1f + Cards.PlayerEffectResolver.Resolve(in targetModifiers,
+                        sizeEffectCatalog).SmallIncomingBonus;
                 }
             }
 
@@ -2577,38 +2559,23 @@ namespace Unity.MP_FPS
 
             if (reflected)
             {
-                if (defenderModifiers.SlowShield > 0)
+                if (defenderEffects.ReflectSlow > 0f || defenderEffects.ReflectSlowDuration > 0f)
                 {
-                    var slowShieldCard = WeaponManager.Instance?.CardModifierCatalog?
-                        .FindByKind(Cards.CardModifierKind.SlowShield);
-                    float slowPerStack = Mathf.Clamp01(
-                        slowShieldCard?.ValuePerStack ?? 0f);
-                    float stackedSlow = 1f - Mathf.Pow(1f - slowPerStack,
-                        defenderModifiers.SlowShield);
-                    float stackedDuration = Mathf.Max(0f,
-                        slowShieldCard?.EffectDurationSeconds ?? 0f) *
-                        (1f + 0.5f * (defenderModifiers.SlowShield - 1));
                     damagedPlayer.ValueRW.MoveSlowPercent = Mathf.Max(
                         damagedPlayer.ValueRO.MoveSlowPercent,
-                        stackedSlow);
+                        defenderEffects.ReflectSlow);
                     damagedPlayer.ValueRW.MoveSlowTimeRemaining = Mathf.Max(
                         damagedPlayer.ValueRO.MoveSlowTimeRemaining,
-                        stackedDuration);
+                        defenderEffects.ReflectSlowDuration);
                 }
-                if (defenderModifiers.ReflectHealing > 0)
+                if (defenderEffects.ReflectHealing > 0f)
                 {
-                    var reflectHealingCard = WeaponManager.Instance?.CardModifierCatalog?
-                        .FindByKind(Cards.CardModifierKind.ReflectHealing);
                     var defender = playerGhostLookup.GetRefRW(intendedTargetEntity);
-                    float healPerStack = Mathf.Clamp01(
-                        reflectHealingCard?.ValuePerStack ?? 0f);
-                    float stackedHealing = 1f - Mathf.Pow(1f - healPerStack,
-                        defenderModifiers.ReflectHealing);
                     defender.ValueRW.CurrentHealth = Mathf.Min(defender.ValueRO.MaxHealth,
                         defender.ValueRO.CurrentHealth + Mathf.Abs(signedSizeDelta) *
-                        stackedHealing);
+                        defenderEffects.ReflectHealing);
                 }
-                if (defenderModifiers.SwapOnReflect > 0 &&
+                if (defenderEffects.SwapOnReflect &&
                     playerGhostLookup.HasComponent(intendedTargetEntity) &&
                     EntityManager.HasComponent<LocalTransform>(intendedTargetEntity) &&
                     EntityManager.HasComponent<LocalTransform>(damageTargetEntity))
@@ -2616,9 +2583,6 @@ namespace Unity.MP_FPS
                     var defenderPlayer = playerGhostLookup.GetRefRW(intendedTargetEntity);
                     var defenderState = defenderPlayer.ValueRO.ControllerState;
                     var attackerState = damagedPlayer.ValueRO.ControllerState;
-                    var swapCard = WeaponManager.Instance?.CardModifierCatalog?
-                        .FindByKind(Cards.CardModifierKind.SwapOnReflect);
-                    float teleportFreeze = swapCard?.TeleportFreezeSeconds ?? 0f;
                     float3 defenderPosition = defenderState.CurrentPosition;
                     quaternion defenderRotation = defenderState.CurrentRotation;
                     float defenderYaw = defenderState.YawDegrees;
@@ -2631,9 +2595,8 @@ namespace Unity.MP_FPS
                     attackerState.CurrentRotation = defenderRotation;
                     defenderState.YawDegrees = attackerYaw;
                     attackerState.YawDegrees = defenderYaw;
-                    defenderState.TeleportFreeze = teleportFreeze;
-                    attackerState.TeleportFreeze = teleportFreeze *
-                        defenderModifiers.SwapOnReflect;
+                    defenderState.TeleportFreeze = defenderEffects.DefenderFreeze;
+                    attackerState.TeleportFreeze = defenderEffects.AttackerFreeze;
 
                     // Look input contains an absolute yaw, so exchanging only the
                     // transforms would be undone on the next prediction tick. Shift
@@ -2927,6 +2890,7 @@ namespace Unity.MP_FPS
 
             float reduction = 0f;
             float increase = 0f;
+            var sizeEffects = Cards.PlayerEffectResolver.Resolve(in modifiers, catalog);
             if (player.SizeState == FirstPersonController.LargeSizeState)
             {
                 reduction = 0.25f;
@@ -2940,9 +2904,7 @@ namespace Unity.MP_FPS
                     }
                 }
 
-                reduction += modifiers.BigHealthCapacity *
-                    (catalog?.FindByKind(Cards.CardModifierKind.BigHealthCapacity)?
-                        .DamageReductionPercent ?? 0f);
+                reduction += sizeEffects.LargeDamageReduction;
             }
             else if (player.SizeState == FirstPersonController.SmallSizeState)
             {
@@ -2956,9 +2918,7 @@ namespace Unity.MP_FPS
                     }
                 }
 
-                reduction = modifiers.SmallHealthCapacity *
-                    (catalog?.FindByKind(Cards.CardModifierKind.SmallHealthCapacity)?
-                        .DamageReductionPercent ?? 0f);
+                reduction = sizeEffects.SmallDamageReduction;
             }
 
             return (1f + Mathf.Clamp01(increase)) *

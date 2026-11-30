@@ -13,6 +13,14 @@ MonoBehaviour:
   m_Name: Heavy Footed
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 30
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 38
+    Enabled: 1
+    EffectStrength: 50
+    BlastRadius: 4
+    SecondaryRadius: 1
+    StatMultiplier: 0.75
   m_DisplayName: Heavy Footed
   m_Description: Landing after falling three metres while large launches players
     within four metres and deals 50 damage per stack within one metre. Large movement

@@ -7,6 +7,12 @@ MonoBehaviour:
   m_Name: Bounce
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 1
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 16
+    Enabled: 1
+    BounceCount: 1
+    BounceRetention: 0.8
   m_DisplayName: Bounce
   m_Description: Projectiles from the selected hand bounce once at 80% speed and can return to hit you.
   m_Icon: {fileID: 0}

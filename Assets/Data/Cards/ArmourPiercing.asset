@@ -7,6 +7,12 @@ MonoBehaviour:
   m_Name: Armour Piercing
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 25
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 18
+    Enabled: 1
+    PenetrationCount: 1
+    WallDamageRetention: 0.5
   m_DisplayName: Armour Piercing
   m_Description: Projectiles pass through one wall per stack. Each wall passed reduces that shot's remaining damage by 50%.
   m_Icon: {fileID: 0}

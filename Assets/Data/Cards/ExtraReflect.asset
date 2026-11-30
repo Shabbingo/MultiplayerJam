@@ -7,6 +7,12 @@ MonoBehaviour:
   m_Name: Extra Reflect
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
   m_CardId: 4
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 27
+    Enabled: 1
+    EffectStrength: 1
+    DurationSeconds: 0
   m_DisplayName: Extra Reflect
   m_Description: Adds one reflect use at the start of every round.
   m_Icon: {fileID: 0}
