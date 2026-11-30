@@ -124,8 +124,19 @@ namespace Gameplay.Leaderboard
                                         _localNetworkId == GetLobbyHostNetworkId();
         public bool CanLocalPlayerStartLobby => IsLocalLobbyHost &&
                                                 LobbyPlayerCount >= 2;
-        private static readonly bool ServerAllowsCardTesting = Debug.isDebugBuild || Application.isEditor ||
+        private static readonly bool CardTestingRequested =
             System.Array.Exists(System.Environment.GetCommandLineArgs(), arg => arg == "-enableCardTesting");
+        private static bool ServerAllowsCardTesting
+        {
+            get
+            {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                return true;
+#else
+                return CardTestingRequested;
+#endif
+            }
+        }
         private bool _serverAllowsCardTesting;
         public static bool CardTestingEnabled => ClientInstance != null && ClientInstance._serverAllowsCardTesting;
 
