@@ -12,6 +12,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8ea0d67bb85b448c8ea2f83f32a65fb1, type: 3}
   m_Name: Bullet Speed
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
+  m_ParticleLayers:
+  - Trigger: 0
+    Prefab: {fileID: 8150759930938069886, guid: c646cdafbc32a8e45a612829db2e28af, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 0.75
+    CleanupSeconds: 3
   m_CardId: 15
   m_UsesEffectRecipe: 1
   m_WorkshopEffects:

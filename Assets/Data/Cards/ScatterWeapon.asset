@@ -24,6 +24,12 @@ MonoBehaviour:
   - Kind: 6
     Enabled: 1
     MagazineDelta: -1
+  m_ParticleLayers:
+  - Trigger: 4
+    Prefab: {fileID: 4715912098946727167, guid: e10fa0dacdc10ca43bc773d9719093a5, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 1
+    CleanupSeconds: 3
   m_CardId: 8
   m_DisplayName: Scatter Weapon
   m_Description: Adds five pellets per shot, widens projectile spread, and removes

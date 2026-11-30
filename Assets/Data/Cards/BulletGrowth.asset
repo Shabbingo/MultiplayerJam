@@ -12,6 +12,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8ea0d67bb85b448c8ea2f83f32a65fb1, type: 3}
   m_Name: Bullet Size Distance
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
+  m_ParticleLayers:
+  - Trigger: 0
+    Prefab: {fileID: 7652979226704018310, guid: 9224929b4f128f341a317295f4636592, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 0.65
+    CleanupSeconds: 3
   m_CardId: 16
   m_UsesEffectRecipe: 1
   m_WorkshopEffects:

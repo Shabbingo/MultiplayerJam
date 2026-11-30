@@ -6,6 +6,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8ea0d67bb85b448c8ea2f83f32a65fb1, type: 3}
   m_Name: Siphon Life Bullets
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
+  m_ParticleLayers:
+  - Trigger: 4
+    Prefab: {fileID: 8389035597239235161, guid: 8567a886eb4cf2d4691437121898bf4a, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 0.65
+    CleanupSeconds: 3
   m_CardId: 13
   m_UsesEffectRecipe: 1
   m_WorkshopEffects:

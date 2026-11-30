@@ -23,6 +23,12 @@ MonoBehaviour:
   - Kind: 6
     Enabled: 1
     MagazineDelta: 6
+  m_ParticleLayers:
+  - Trigger: 4
+    Prefab: {fileID: 6922363837485935198, guid: cff255c6e9d34164f8e3dfa7d6009925, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 0.6
+    CleanupSeconds: 3
   m_CardId: 26
   m_DisplayName: Rapid Fire
   m_Description: Reduces firing interval by 50%, reduces bullet damage by 55%, and adds six magazine rounds per stack.

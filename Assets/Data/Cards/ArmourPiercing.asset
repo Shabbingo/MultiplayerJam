@@ -49,7 +49,12 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
-  m_ParticleLayers: []
+  m_ParticleLayers:
+  - Trigger: 1
+    Prefab: {fileID: 649247832744640727, guid: eea6e6cce73ad4046af6985a05347159, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 0.8
+    CleanupSeconds: 3
   m_CardId: 25
   m_DisplayName: Armour Piercing
   m_Description: Projectiles pass through one wall per stack. Each wall passed reduces

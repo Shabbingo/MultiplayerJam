@@ -12,6 +12,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8ea0d67bb85b448c8ea2f83f32a65fb1, type: 3}
   m_Name: Bleed
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
+  m_ParticleLayers:
+  - Trigger: 1
+    Prefab: {fileID: 4702274372008081652, guid: 722b303fd8be88941b42cd2c96f77375, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 0.7
+    CleanupSeconds: 3
   m_CardId: 12
   m_UsesEffectRecipe: 1
   m_WorkshopEffects:

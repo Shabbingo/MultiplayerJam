@@ -6,6 +6,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8ea0d67bb85b448c8ea2f83f32a65fb1, type: 3}
   m_Name: Slow Target
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
+  m_ParticleLayers:
+  - Trigger: 1
+    Prefab: {fileID: 2019784690544053151, guid: ede8af5d254c8ba4595eb60c7890cc26, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 0.85
+    CleanupSeconds: 3
   m_CardId: 6
   m_UsesEffectRecipe: 1
   m_WorkshopEffects:

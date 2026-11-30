@@ -6,6 +6,22 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8ea0d67bb85b448c8ea2f83f32a65fb1, type: 3}
   m_Name: Bounce
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
+  m_ParticleLayers:
+  - Trigger: 3
+    Prefab: {fileID: 4120592104130843916, guid: 7176be2172a223240b0d4253f8173e0c, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 0.85
+    CleanupSeconds: 3
+  - Trigger: 3
+    Prefab: {fileID: 140158698159620359, guid: a0edeb52d1a1ba04bab51eeb03fa0e45, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 0.45
+    CleanupSeconds: 3
+  - Trigger: 3
+    Prefab: {fileID: 4997107477964325947, guid: 6086046a8f334b94f8c52c8388e45aa5, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 0.55
+    CleanupSeconds: 3
   m_CardId: 1
   m_UsesEffectRecipe: 1
   m_WorkshopEffects:

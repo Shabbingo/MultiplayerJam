@@ -119,7 +119,27 @@ MonoBehaviour:
     MirageWobble: 0.009
   m_ParticleLayers:
   - Trigger: 0
+    Prefab: {fileID: 4028616657745616023, guid: 7e75aacead5ea1549b1cc99251be421b, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 1
+    CleanupSeconds: 3
+  - Trigger: 1
+    Prefab: {fileID: 649247832744640727, guid: eea6e6cce73ad4046af6985a05347159, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 1
+    CleanupSeconds: 3
+  - Trigger: 0
     Prefab: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 1
+    CleanupSeconds: 3
+  - Trigger: 4
+    Prefab: {fileID: 6747130659126990015, guid: 1e81c09c5878c7040918549848422f6c, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 0.85
+    CleanupSeconds: 3
+  - Trigger: 2
+    Prefab: {fileID: 2583665452634203413, guid: b38588c6eaa526c47af86b7a5fd4a0d2, type: 3}
     Offset: {x: 0, y: 0, z: 0}
     Scale: 1
     CleanupSeconds: 3
