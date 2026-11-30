@@ -13,7 +13,6 @@ namespace Unity.MP_FPS.UI
     {
         public VisualTreeAsset ScoreItemTemplate;
 
-        private EntityManager _entityManager;
         private World _currentClientWorld;
         private EntityQuery _inGameQuery;
         private VisualElement _rootElement;
@@ -124,46 +123,29 @@ namespace Unity.MP_FPS.UI
 
         private void InitializeClientWorld(World clientWorld)
         {
+            if (_currentClientWorld != null && _currentClientWorld.IsCreated)
+                _inGameQuery.Dispose();
             if (clientWorld != null)
             {
-                _entityManager = clientWorld.EntityManager;
-                _inGameQuery = _entityManager.CreateEntityQuery(
+                _inGameQuery = clientWorld.EntityManager.CreateEntityQuery(
                     ComponentType.ReadOnly<NetworkStreamInGame>(),
                     ComponentType.ReadOnly<NetworkStreamConnection>());
                 _rootElement.style.display = DisplayStyle.None;
             }
-            else
-            {
-                _entityManager = default;
-            }
-
             _currentClientWorld = clientWorld;
-        }
-
-        private static World GetClientWorld()
-        {
-            const string clientWorldName = "ClientWorld";
-            for (int i = 0; i < World.All.Count; i++)
-            {
-                if (World.All[i].Name == clientWorldName && World.All[i].IsCreated)
-                    return World.All[i];
-            }
-
-            return null;
         }
 
         private void Update()
         {
-            var clientWorld = GetClientWorld();
+            var manager = LeaderboardManager.ClientInstance;
+            var clientWorld = manager != null && manager.GhostGameObject != null ? manager.World : null;
+            if (clientWorld != null && !clientWorld.IsCreated) clientWorld = null;
             if (clientWorld != _currentClientWorld) InitializeClientWorld(clientWorld);
-            if (_currentClientWorld == null || _inGameQuery.CalculateEntityCount() == 0)
+            if (_currentClientWorld == null || (!manager.IsDrafting && _inGameQuery.CalculateEntityCount() == 0))
             {
                 _rootElement.style.display = DisplayStyle.None;
                 return;
             }
-
-            var manager = LeaderboardManager.ClientInstance;
-            if (manager == null) return;
 
             _matchTimerLabel.text =
                 $"ROUND {manager.CurrentRound} — FIRST TO {manager.RoundWinsToWin} WINS";

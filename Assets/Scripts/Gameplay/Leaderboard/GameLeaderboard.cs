@@ -49,6 +49,8 @@ namespace Gameplay.Leaderboard
         private int _draftIndex;
         private int _matchDraftSeed;
         private int _draftOfferSequence;
+        private uint _draftTurnRevision;
+        private bool _draftTurnClosed;
         private int _activeDraftNetworkId = -1;
         private float _draftSecondsRemaining;
         private float _draftSyncTimer;
@@ -79,7 +81,7 @@ namespace Gameplay.Leaderboard
         public bool IsMatchEnded => _matchEnded;
         public bool IsDrafting => _phase == RoundPhase.Drafting;
         public bool IsPreparingRound => _phase == RoundPhase.PreparingRound;
-        public bool IsLocalDraftTurn => IsDrafting &&
+        public bool IsLocalDraftTurn => IsDrafting && _localNetworkId >= 0 &&
                                         _activeDraftNetworkId == _localNetworkId;
         public RoundPhase Phase => _phase;
         public int CurrentRound => _currentRound;
@@ -232,7 +234,7 @@ namespace Gameplay.Leaderboard
 
             _pendingClientPick = new DraftPickRequestRpc
             {
-                RequesterNetworkId = _localNetworkId,
+                TurnRevision = _draftTurnRevision,
                 CardId = cardId,
                 Target = (byte)target
             };
@@ -344,10 +346,14 @@ namespace Gameplay.Leaderboard
             ProcessPendingPlayers(buffer);
             ProcessAnnouncements(buffer);
 
-            while (ConsumeDirectedRPC(out DraftPickRequestRpc request))
+            while (GhostGameObject.ConsumeDirectedRPC(out DraftPickRequestRpc request, out var draftConnection))
             {
-                TryApplyDraftPick(request.RequesterNetworkId, request.CardId,
-                    (ModifierTarget)request.Target);
+                if (request.TurnRevision == _draftTurnRevision &&
+                    World.EntityManager.HasComponent<NetworkId>(draftConnection))
+                {
+                    int requesterId = World.EntityManager.GetComponentData<NetworkId>(draftConnection).Value;
+                    TryApplyDraftPick(requesterId, request.CardId, (ModifierTarget)request.Target);
+                }
             }
 
             while (ConsumeDirectedRPC(out LobbyStartRequestRpc request))
@@ -398,6 +404,8 @@ namespace Gameplay.Leaderboard
             while (ConsumeRPC(out RoundStateSyncRpc stateRpc))
             {
                 _serverAllowsCardTesting = stateRpc.CardTestingAllowed != 0;
+                if (stateRpc.DraftTurnRevision < _draftTurnRevision)
+                    continue;
                 _phase = (RoundPhase)stateRpc.Phase;
                 _currentRound = stateRpc.RoundNumber;
                 if (_phase == RoundPhase.PreparingRound)
@@ -419,6 +427,14 @@ namespace Gameplay.Leaderboard
 
             while (ConsumeRPC(out DraftTurnRpc draftRpc))
             {
+                if (draftRpc.TurnRevision < _draftTurnRevision ||
+                    (draftRpc.TurnRevision == _draftTurnRevision && _draftTurnClosed) ||
+                    draftRpc.RoundNumber < _currentRound)
+                    continue;
+
+                bool isNewTurn = draftRpc.TurnRevision != _draftTurnRevision;
+                _draftTurnRevision = draftRpc.TurnRevision;
+                _draftTurnClosed = false;
                 _phase = RoundPhase.Drafting;
                 _lastPickMessage = default;
                 _currentRound = draftRpc.RoundNumber;
@@ -430,7 +446,8 @@ namespace Gameplay.Leaderboard
                 _activeCatchUpPickTotal = draftRpc.CatchUpPickTotal;
                 _activeCatchUpReferenceLoserName =
                     draftRpc.ReferenceLoserName;
-                _draftSecondsRemaining = draftRpc.SecondsRemaining;
+                _draftSecondsRemaining = isNewTurn ? draftRpc.SecondsRemaining :
+                    Mathf.Min(_draftSecondsRemaining, draftRpc.SecondsRemaining);
                 _offeredCardIds[0] = draftRpc.CardId0;
                 _offeredCardIds[1] = draftRpc.CardId1;
                 _offeredCardIds[2] = draftRpc.CardId2;
@@ -440,6 +457,10 @@ namespace Gameplay.Leaderboard
 
             while (ConsumeRPC(out CardPickedRpc pickedRpc))
             {
+                if (pickedRpc.TurnRevision < _draftTurnRevision)
+                    continue;
+                _draftTurnRevision = pickedRpc.TurnRevision;
+                _draftTurnClosed = true;
                 _lastPickMessage = pickedRpc.Message;
                 _activeDraftNetworkId = -1;
                 _draftSecondsRemaining = 0f;
@@ -665,7 +686,8 @@ namespace Gameplay.Leaderboard
                 Phase = (byte)_phase,
                 RoundNumber = _currentRound,
                 SecondsRemaining = secondsRemaining,
-                CardTestingAllowed = ServerAllowsCardTesting ? (byte)1 : (byte)0
+                CardTestingAllowed = ServerAllowsCardTesting ? (byte)1 : (byte)0,
+                DraftTurnRevision = _draftTurnRevision
             });
         }
 
@@ -902,6 +924,7 @@ namespace Gameplay.Leaderboard
             }
 
             _draftSecondsRemaining = GetRules().SecondsPerDraftTurn;
+            _draftTurnRevision++;
             _draftSyncTimer = 1f;
             _pickRevealTimer = 0f;
             BroadcastCurrentDraftTurn(buffer);
@@ -933,6 +956,7 @@ namespace Gameplay.Leaderboard
         {
             BroadcastRPC(new DraftTurnRpc
             {
+                TurnRevision = _draftTurnRevision,
                 RoundNumber = _currentRound,
                 ActiveNetworkId = _activeDraftNetworkId,
                 ActivePlayerName = FindPlayerName(buffer, _activeDraftNetworkId, "Player"),
@@ -984,7 +1008,7 @@ namespace Gameplay.Leaderboard
             };
             var message = new FixedString128Bytes(
                 $"{playerName} PICKED {card.DisplayName.ToUpperInvariant()} → {targetName}");
-            BroadcastRPC(new CardPickedRpc { Message = message });
+            BroadcastRPC(new CardPickedRpc { TurnRevision = _draftTurnRevision, Message = message });
             _activeDraftPlayerName = new FixedString64Bytes(playerName);
             _activeDraftNetworkId = -1;
             _draftSecondsRemaining = 0f;
@@ -1197,6 +1221,7 @@ namespace Gameplay.Leaderboard
 
         private void ClearDraftPresentation()
         {
+            _draftTurnClosed = true;
             _activeDraftNetworkId = -1;
             _activeDraftPlayerName = default;
             _isOpeningDraft = false;
@@ -1402,6 +1427,7 @@ namespace Gameplay.Leaderboard
 
     public struct DraftTurnRpc : IRpcCommand
     {
+        public uint TurnRevision;
         public int RoundNumber;
         public int ActiveNetworkId;
         public FixedString64Bytes ActivePlayerName;
@@ -1420,13 +1446,14 @@ namespace Gameplay.Leaderboard
 
     public struct CardPickedRpc : IRpcCommand
     {
+        public uint TurnRevision;
         public FixedString128Bytes Message;
     }
 
     public struct DraftPickRequestRpc : IRpcCommand, IGhostGameObjectDirectedRPC
     {
         public Unity.Entities.Hash128 TargetGuid;
-        public int RequesterNetworkId;
+        public uint TurnRevision;
         public int CardId;
         public byte Target;
     }
@@ -1449,6 +1476,7 @@ namespace Gameplay.Leaderboard
     public struct RoundStateSyncRpc : IRpcCommand
     {
         public byte CardTestingAllowed;
+        public uint DraftTurnRevision;
         public byte Phase;
         public int RoundNumber;
         public float SecondsRemaining;
