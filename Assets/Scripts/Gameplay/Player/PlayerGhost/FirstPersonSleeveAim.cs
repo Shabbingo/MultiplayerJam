@@ -12,7 +12,8 @@ namespace Unity.MP_FPS
             private readonly Transform m_Elbow;
             private readonly Transform m_Wrist;
             private readonly Transform m_Bone;
-            private readonly Quaternion m_RestOffset;
+            private readonly Quaternion m_RestRotation;
+            private readonly Vector3 m_RestPositionPerArmLength;
             private Vector3 m_PreviousUp;
 
             public Sleeve(Transform elbow, Transform wrist, Transform bone, Vector3 restUp)
@@ -21,8 +22,10 @@ namespace Unity.MP_FPS
                 m_Wrist = wrist;
                 m_Bone = bone;
                 m_PreviousUp = restUp;
-                var restFrame = Quaternion.LookRotation(wrist.position - elbow.position, restUp);
-                m_RestOffset = Quaternion.Inverse(restFrame) * bone.rotation;
+                var forearm = wrist.position - elbow.position;
+                var inverseFrame = Quaternion.Inverse(Quaternion.LookRotation(forearm, restUp));
+                m_RestRotation = inverseFrame * bone.rotation;
+                m_RestPositionPerArmLength = (inverseFrame * (bone.position - elbow.position)) / forearm.magnitude;
             }
 
             public void Apply(float deltaTime)
@@ -31,7 +34,8 @@ namespace Unity.MP_FPS
                 if (direction.sqrMagnitude < 1e-8f)
                     return;
 
-                direction.Normalize();
+                float armLength = direction.magnitude;
+                direction /= armLength;
                 var worldUp = Vector3.ProjectOnPlane(Vector3.up, direction);
                 var previousUp = Vector3.ProjectOnPlane(m_PreviousUp, direction);
                 // Gravity has no roll direction when the forearm points vertically.
@@ -49,7 +53,11 @@ namespace Unity.MP_FPS
                     up = Quaternion.AngleAxis(Mathf.Clamp(roll, -maxRoll, maxRoll), direction) * up;
                 }
 
-                m_Bone.rotation = Quaternion.LookRotation(direction, up) * m_RestOffset;
+                var frame = Quaternion.LookRotation(direction, up);
+                // Carry the cuff's rest offset with the forearm, including viewmodel scale changes.
+                m_Bone.SetPositionAndRotation(
+                    m_Elbow.position + frame * (m_RestPositionPerArmLength * armLength),
+                    frame * m_RestRotation);
                 m_PreviousUp = up;
             }
         }
