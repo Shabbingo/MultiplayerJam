@@ -1,5 +1,6 @@
 ﻿using UnityEngine;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using System;
 using Unity.Mathematics;
 using Unity.NetCode;
@@ -287,7 +288,8 @@ namespace Unity.MP_FPS
         }
 
         public async void SpawnMuzzleFlash(PlayerGhost player, uint weaponId,
-            bool isFirstPerson, bool playAudio = true)
+            bool isFirstPerson, bool playAudio = true,
+            Task<PlayerGhost.FirstPersonLaunchPose> firstPersonLaunch = null)
         {
             try
             {
@@ -321,18 +323,40 @@ namespace Unity.MP_FPS
 
                 try
                 {
+                    var position = spawnPoint.position;
+                    var rotation = spawnPoint.rotation;
+                    var parent = spawnPoint;
+                    bool useViewmodelLayer = isFirstPerson && player.UsesViewmodelCamera;
+                    if (firstPersonLaunch != null)
+                    {
+                        var launch = await firstPersonLaunch;
+                        position = launch.HandPosition;
+                        rotation = launch.HandRotation;
+                        parent = null;
+                        useViewmodelLayer = launch.UseViewmodelLayer;
+                    }
+
                     var vfxInstance = await weaponData.MuzzleFlashVfxPrefab.GhostPrefab.InstantiateAsync(
-                        spawnPoint.position, spawnPoint.rotation, spawnPoint).Task;
+                        position, rotation, parent).Task;
                     if (vfxInstance == null)
                     {
                         Debug.LogWarning("Cannot spawn muzzle flash: vfx instance is null");
                         return;
                     }
 
+                    if (useViewmodelLayer)
+                    {
+                        foreach (var child in vfxInstance.GetComponentsInChildren<Transform>(true))
+                            child.gameObject.layer = (int)LayerIndex.FirstPersonOverlay;
+                    }
                     vfxInstance.transform.localScale *= m_MuzzleFlashScale;
                     vfxInstance.AddComponent<DestroyAfterDelay>().Lifetime = 0.5f;
 
                     vfxInstance.SetActive(true);
+                }
+                catch (OperationCanceledException) when (firstPersonLaunch?.IsCanceled == true)
+                {
+                    // The local player despawned before the release pose was available.
                 }
                 catch (Exception e)
                 {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Unity.Cinemachine;
 using Unity.Collections;
 using Unity.Entities;
@@ -7,6 +8,7 @@ using Unity.Mathematics;
 using Unity.NetCode;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.Serialization;
 using static FirstPersonController;
 
@@ -20,6 +22,10 @@ namespace Unity.MP_FPS
         [SerializeField] private GameObject m_OtherPlayerVisuals;
         [SerializeField, Tooltip("Vertical offset that aligns the third-person model's feet with the bottom of the character capsule.")]
         private float m_ThirdPersonVisualGroundOffset = -0.25f;
+        private SkinnedMeshRenderer m_WizardBoots;
+        private Mesh m_WizardBootPose;
+        private readonly List<Vector3> m_WizardBootVertices = new();
+        private readonly RaycastHit[] m_WizardFloorHits = new RaycastHit[8];
         [SerializeField] private SoundDef m_SpawnSFX;
         [SerializeField, Range(0.1f, 1f)] private float m_MinimumPlayerScale = 0.5f;
         public float MinimumPlayerScale => m_MinimumPlayerScale;
@@ -163,14 +169,80 @@ namespace Unity.MP_FPS
         [field: SerializeField] public GameObject MainCameraPrefab { get; private set; }
 
         private Camera m_PlayerCamera;
+        private Camera m_ViewmodelCamera;
+        private bool m_DeathPresentationStarted;
+        private static readonly int DeathVariantHash = Animator.StringToHash("DeathVariant");
+        private static readonly int IsDeadHash = Animator.StringToHash("IsDead");
+        private static readonly int DeathForwardHash = Animator.StringToHash("Standing React Death Forward");
+        private static readonly int DeathRightHash = Animator.StringToHash("Standing React Death Right");
+
+        internal bool DeathAnimationFinished
+        {
+            get
+            {
+                if (!m_Animator3P || !m_DeathPresentationStarted) return false;
+                var state = m_Animator3P.GetCurrentAnimatorStateInfo(0);
+                return (state.shortNameHash == DeathForwardHash || state.shortNameHash == DeathRightHash) &&
+                       state.normalizedTime >= 1f;
+            }
+        }
+
+        internal void BeginDeathPresentation(byte variant)
+        {
+            if (m_DeathPresentationStarted) return;
+            m_DeathPresentationStarted = true;
+            m_OwnerVisuals.SetActive(false);
+            m_OtherPlayerVisuals.SetActive(true);
+            Controller.CharacterController.enabled = false;
+            if (m_PlayerCamera) m_PlayerCamera.enabled = false;
+            if (!m_Animator3P) return;
+
+            m_Animator3P.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            if (m_Animator3P.GetLayerIndex("Upper Body Cast") >= 0)
+            {
+                m_Animator3P.SetInteger(DeathVariantHash, variant);
+                m_Animator3P.SetBool("WizardReloadActive", false);
+            }
+            m_Animator3P.SetBool(IsDeadHash, true);
+        }
         private Animator _animatorCharacter;
         private Vector3 m_InitialScale;
         private float m_ManualScaleMultiplier = 1f;
+        private const float VisualSizeUnitsPerSecond = 3.5f;
+        private float m_VisualScaleMultiplier = 1f;
+        private WizardResizeEffects m_ResizeEffects;
+        private bool m_ShowResizeEchoes;
+        private Vector3 m_ThirdPersonBaseScale;
+        private Vector3 m_FirstPersonBaseScale;
         private Vector3 m_ReticleVector;
         private Transform m_LeftHandShotOrigin;
         private Transform m_RightHandShotOrigin;
         private Transform m_ThirdPersonLeftHandShotOrigin;
         private Transform m_ThirdPersonRightHandShotOrigin;
+        private Transform m_FirstPersonLeftHandShotOrigin;
+        private Transform m_FirstPersonRightHandShotOrigin;
+        private Vector3 m_FirstPersonViewmodelBasePosition;
+        private readonly Dictionary<uint, Task<FirstPersonLaunchPose>> m_FirstPersonLaunches = new();
+        private readonly Queue<uint> m_FirstPersonLaunchTicks = new();
+        private readonly List<(Transform Hand, TaskCompletionSource<FirstPersonLaunchPose> Completion)>
+            m_PendingFirstPersonLaunches = new();
+
+        public readonly struct FirstPersonLaunchPose
+        {
+            public readonly Vector3 HandPosition;
+            public readonly Quaternion HandRotation;
+            public readonly Vector3 ProjectilePosition;
+            public readonly bool UseViewmodelLayer;
+
+            public FirstPersonLaunchPose(Vector3 handPosition, Quaternion handRotation,
+                Vector3 projectilePosition, bool useViewmodelLayer)
+            {
+                HandPosition = handPosition;
+                HandRotation = handRotation;
+                ProjectilePosition = projectilePosition;
+                UseViewmodelLayer = useViewmodelLayer;
+            }
+        }
         private Light m_ReflectGlow;
         private MeshRenderer m_ReflectShieldRenderer;
         private Material m_ReflectShieldMaterial;
@@ -493,6 +565,8 @@ namespace Unity.MP_FPS
             GetRequiredComponent(out m_Controller);
             m_ReticleVector = ReticlePoint.localPosition;
             m_InitialScale = transform.localScale;
+            m_ThirdPersonBaseScale = m_OtherPlayerVisuals.transform.localScale;
+            m_FirstPersonBaseScale = m_OwnerVisuals.transform.localScale;
             m_LeftHandShotOrigin = CreateHandShotOrigin("LeftHandShotOrigin",
                 GetHandShotOffset(WeaponManager.PrimaryWeaponId));
             m_RightHandShotOrigin = CreateHandShotOrigin("RightHandShotOrigin",
@@ -556,6 +630,10 @@ namespace Unity.MP_FPS
             }
 
             bool useRightHand = weaponId == WeaponManager.SecondaryWeaponId;
+            var animatedOrigin = useRightHand ? m_FirstPersonRightHandShotOrigin : m_FirstPersonLeftHandShotOrigin;
+            if (animatedOrigin != null)
+                return animatedOrigin;
+
             var origin = useRightHand ? m_RightHandShotOrigin : m_LeftHandShotOrigin;
             if (origin != null)
             {
@@ -566,6 +644,47 @@ namespace Unity.MP_FPS
             }
 
             return VisualShotOrigin1P;
+        }
+
+        internal Vector3 ProjectViewmodelEffectToWorld(Vector3 position)
+        {
+            if (!m_ViewmodelCamera || !m_PlayerCamera)
+                return position;
+
+            return m_PlayerCamera.ViewportToWorldPoint(m_ViewmodelCamera.WorldToViewportPoint(position));
+        }
+
+        internal bool UsesViewmodelCamera => m_ViewmodelCamera != null;
+
+        internal Task<FirstPersonLaunchPose> CaptureFirstPersonLaunch(uint tick, bool rightHand)
+        {
+            if (m_FirstPersonLaunches.TryGetValue(tick, out var existing))
+                return existing;
+
+            var hand = GetVisualShotOrigin(rightHand ? WeaponManager.SecondaryWeaponId
+                : WeaponManager.PrimaryWeaponId, true);
+            var completion = new TaskCompletionSource<FirstPersonLaunchPose>();
+            m_FirstPersonLaunches.Add(tick, completion.Task);
+            m_FirstPersonLaunchTicks.Enqueue(tick);
+            if (m_FirstPersonLaunchTicks.Count > 16)
+                m_FirstPersonLaunches.Remove(m_FirstPersonLaunchTicks.Dequeue());
+            m_PendingFirstPersonLaunches.Add((hand, completion));
+            return completion.Task;
+        }
+
+        internal bool TryGetFirstPersonLaunch(uint tick, out Task<FirstPersonLaunchPose> launch) =>
+            m_FirstPersonLaunches.TryGetValue(tick, out launch);
+
+        private void CompleteFirstPersonLaunches()
+        {
+            foreach (var pending in m_PendingFirstPersonLaunches)
+            {
+                var origin = pending.Hand ? pending.Hand : transform;
+                var position = origin.position;
+                pending.Completion.TrySetResult(new FirstPersonLaunchPose(position, origin.rotation,
+                    ProjectViewmodelEffectToWorld(position), UsesViewmodelCamera));
+            }
+            m_PendingFirstPersonLaunches.Clear();
         }
 
         private void OnDrawGizmosSelected()
@@ -586,6 +705,10 @@ namespace Unity.MP_FPS
         
         private void LateUpdate()
         {
+            if (Role == MultiplayerRole.ClientOwned && m_ViewmodelCamera && m_OwnerVisuals.activeSelf)
+                ApplyFirstPersonHandOffset();
+            CompleteFirstPersonLaunches();
+
             // This logic is for visual clients only
             if ((Role != MultiplayerRole.ClientProxy && Role != MultiplayerRole.ClientOwned) || m_Animator3P == null)
             {
@@ -606,18 +729,101 @@ namespace Unity.MP_FPS
             if (m_OtherPlayerVisuals != null)
             {
                 ResetThirdPersonVisualRoot();
+                if (predictedPlayerGhost.CurrentHealth > 0f && m_WizardBoots &&
+                    m_OtherPlayerVisuals.activeInHierarchy)
+                    GroundWizardVisual(in controllerState);
             }
+            if (m_ResizeEffects)
+                m_ResizeEffects.Tick(Time.deltaTime, m_ShowResizeEchoes);
+        }
+
+        private void GroundWizardVisual(in ControllerState state)
+        {
+            bool resizing = !Mathf.Approximately(m_VisualScaleMultiplier, m_ManualScaleMultiplier);
+            bool standing = state.MovementType == MovementType.Standing;
+            bool justLostContact = resizing && state.MovementType == MovementType.Falling &&
+                state.PreviousMovementType == MovementType.Standing;
+            if ((!standing && !justLostContact) || (!m_WizardBoots.isVisible && !resizing))
+                return;
+
+            float groundHeight = GetWizardCapsuleBottom();
+            if (TryReadGhostComponentData<PredictedPlayerControllerConsts>(out var config) &&
+                TryGetWizardFloorHeight(config.ControllerConsts.GroundLayers, out float floorHeight))
+                groundHeight = floorHeight;
+            else if (!standing)
+                return;
+
+            AlignWizardBootsToGround(groundHeight);
+        }
+
+        private bool TryGetWizardFloorHeight(LayerMask groundLayers, out float floorHeight)
+        {
+            floorHeight = 0f;
+            var capsule = Controller.CharacterController;
+            var bottom = transform.TransformPoint(new Vector3(capsule.center.x,
+                GetWizardCapsuleBottom(), capsule.center.z));
+            float range = 0.22f * Mathf.Abs(transform.lossyScale.y / m_ManualScaleMultiplier);
+            int count = UnityEngine.Physics.RaycastNonAlloc(bottom + Vector3.up * range, Vector3.down,
+                m_WizardFloorHits, range * 2f, groundLayers, QueryTriggerInteraction.Ignore);
+            float nearest = float.PositiveInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                var hit = m_WizardFloorHits[i];
+                if (hit.normal.y < 0.5f || hit.collider.transform.IsChildOf(transform))
+                    continue;
+                if (GhostGameObject.TryFindGhostGameObject(hit.collider.gameObject, out var ghost) &&
+                    !GhostGameObject.BroadClientServerRolesMatch(ghost.Role, Role))
+                    continue;
+
+                float distance = Mathf.Abs(hit.point.y - bottom.y);
+                if (distance >= nearest)
+                    continue;
+                nearest = distance;
+                floorHeight = transform.InverseTransformPoint(hit.point).y;
+            }
+            return nearest < float.PositiveInfinity;
+        }
+
+        private void AlignWizardBootsToGround(float groundHeight)
+        {
+            if (!m_WizardBootPose)
+                m_WizardBootPose = new Mesh { name = "Wizard boot pose" };
+
+            // BakeMesh includes the renderer scale by default.
+            m_WizardBoots.BakeMesh(m_WizardBootPose);
+            m_WizardBootPose.GetVertices(m_WizardBootVertices);
+            if (m_WizardBootVertices.Count == 0)
+                return;
+
+            var boots = m_WizardBoots.transform;
+            var bootsToPlayer = transform.worldToLocalMatrix *
+                Matrix4x4.TRS(boots.position, boots.rotation, Vector3.one);
+            float soleHeight = float.PositiveInfinity;
+            foreach (Vector3 vertex in m_WizardBootVertices)
+                soleHeight = Mathf.Min(soleHeight, bootsToPlayer.MultiplyPoint3x4(vertex).y);
+
+            var visual = m_OtherPlayerVisuals.transform;
+            visual.localPosition += Vector3.up * (groundHeight - soleHeight);
+        }
+
+        private float GetWizardCapsuleBottom()
+        {
+            var capsule = Controller.CharacterController;
+            return capsule.center.y - capsule.height * 0.5f;
         }
 
         public override void OnGhostLinked()
         {
             bool isClientOwned = (Role == MultiplayerRole.ClientOwned);
+            if (Role != MultiplayerRole.Server)
+                m_VisualScaleMultiplier = GetTargetScaleMultiplier(ReadGhostComponentData<PredictedPlayerGhost>());
             m_OwnerVisuals.SetActive(isClientOwned);
             m_OtherPlayerVisuals.SetActive(!isClientOwned);
 
             if (Role != MultiplayerRole.Server)
             {
                 ConfigureWizardVisuals();
+                ConfigureResizeEffects(isClientOwned);
                 CreateReflectGlow();
                 CreateGraceShieldSilhouette();
                 CreatePingSilhouette();
@@ -684,8 +890,41 @@ namespace Unity.MP_FPS
             playerManager.Register(this);
         }
 
+        private void ConfigureResizeEffects(bool isClientOwned)
+        {
+            if (m_Animator3P)
+            {
+                foreach (var renderer in m_Animator3P.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    if (renderer.name.StartsWith("Boots", StringComparison.Ordinal))
+                    {
+                        m_WizardBoots = renderer;
+                        break;
+                    }
+                }
+            }
+
+            var visual = isClientOwned ? m_OwnerVisuals : m_OtherPlayerVisuals;
+            var echoSources = new List<SkinnedMeshRenderer>();
+            foreach (var renderer in visual.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                string meshName = renderer.name;
+                if (meshName.StartsWith("BaseMesh", StringComparison.Ordinal) ||
+                    meshName.StartsWith("Boots", StringComparison.Ordinal) ||
+                    meshName.StartsWith("Robe", StringComparison.Ordinal) ||
+                    meshName.StartsWith("Hat", StringComparison.Ordinal))
+                    echoSources.Add(renderer);
+            }
+
+            m_ResizeEffects = gameObject.AddComponent<WizardResizeEffects>();
+            int layer = isClientOwned ? (int)LayerIndex.FirstPersonOverlay : visual.layer;
+            m_ResizeEffects.Configure(echoSources.ToArray(), layer);
+        }
+
         private void ConfigureWizardVisuals()
         {
+            m_FirstPersonLeftHandShotOrigin = FindDescendant(m_OwnerVisuals, "WizardLeftHandEffectOrigin");
+            m_FirstPersonRightHandShotOrigin = FindDescendant(m_OwnerVisuals, "WizardRightHandEffectOrigin");
             m_ThirdPersonLeftHandShotOrigin = FindDescendant(
                 m_OtherPlayerVisuals, "Left_Hand_End");
             m_ThirdPersonRightHandShotOrigin = FindDescendant(
@@ -1231,6 +1470,11 @@ namespace Unity.MP_FPS
 
         public override void OnGhostPreDestroy()
         {
+            foreach (var pending in m_PendingFirstPersonLaunches)
+                pending.Completion.TrySetCanceled();
+            m_PendingFirstPersonLaunches.Clear();
+            if (m_WizardBootPose)
+                Destroy(m_WizardBootPose);
             ClearMirrorDecoys();
             if (Role == MultiplayerRole.ClientOwned)
             {
@@ -1287,6 +1531,12 @@ namespace Unity.MP_FPS
             mainCameraInstance.name = $"MainCamera_{PlayerIndex}";
 
             m_PlayerCamera = mainCameraInstance.GetComponent<Camera>();
+            if (m_FirstPersonLeftHandShotOrigin && m_FirstPersonRightHandShotOrigin)
+            {
+                m_ViewmodelCamera = CreateViewmodelCamera(m_PlayerCamera);
+                m_FirstPersonViewmodelBasePosition = m_OwnerVisuals.transform.localPosition;
+                ApplyFirstPersonHandOffset();
+            }
             if (GameSettings.Instance != null)
                 m_PlayerCamera.fieldOfView = GameSettings.Instance.CameraFov;
 
@@ -1299,21 +1549,73 @@ namespace Unity.MP_FPS
             Utils.SetCursorVisible(false);
         }
 
+        private static Camera CreateViewmodelCamera(Camera worldCamera)
+        {
+            var stack = worldCamera.GetUniversalAdditionalCameraData().cameraStack;
+            if (stack == null)
+                return null;
+
+            int viewmodelMask = 1 << (int)LayerIndex.FirstPersonOverlay;
+            var cameraObject = new GameObject("Wizard Viewmodel Camera");
+            cameraObject.transform.SetParent(worldCamera.transform, false);
+            var camera = cameraObject.AddComponent<Camera>();
+            camera.fieldOfView = 70f;
+            camera.nearClipPlane = 0.01f;
+            camera.farClipPlane = 5f;
+            camera.cullingMask = viewmodelMask;
+            var data = camera.GetUniversalAdditionalCameraData();
+            data.renderType = CameraRenderType.Overlay;
+            data.renderShadows = false;
+            worldCamera.cullingMask &= ~viewmodelMask;
+            stack.Add(camera);
+            return camera;
+        }
+
+        private void ApplyFirstPersonHandOffset()
+        {
+            var visual = m_OwnerVisuals.transform;
+            float scaleRatio = GetVisualScaleRatio();
+            var position = (m_FirstPersonViewmodelBasePosition + GameSettings.Instance.FirstPersonHandOffset) *
+                scaleRatio;
+            var scale = m_FirstPersonBaseScale * scaleRatio;
+            if (visual.localPosition != position)
+                visual.localPosition = position;
+            if (visual.localScale != scale)
+                visual.localScale = scale;
+        }
+
         public void UpdateServer(float deltaTime)
         {
-            ApplyPlayerScale(deltaTime);
+            var predictedPlayerGhost = ReadGhostComponentData<PredictedPlayerGhost>();
+            if (predictedPlayerGhost.CurrentHealth <= 0f)
+            {
+                Controller.CharacterController.enabled = false;
+                return;
+            }
+            ApplyPlayerScale(in predictedPlayerGhost);
         }
 
         public void UpdateClient(float deltaTime)
         {
-            ApplyPlayerScale(deltaTime);
-
             var predictedPlayerGhost = ReadGhostComponentData<PredictedPlayerGhost>();
+            float previousTargetSize = m_ManualScaleMultiplier;
+            ApplyPlayerScale(in predictedPlayerGhost);
+            if (predictedPlayerGhost.WasKilledByOpponent(GhostGameObject.Owner))
+                BeginDeathPresentation(predictedPlayerGhost.DeathVariant);
             bool activeCamo = Role == MultiplayerRole.ClientProxy &&
                 predictedPlayerGhost.CurrentHealth > 0f &&
                 predictedPlayerGhost.UtilityEffectTimeRemaining > 0f &&
                 (UtilityAbility)predictedPlayerGhost.ActiveUtilityAbility ==
                     UtilityAbility.ActiveCamo;
+            bool alive = predictedPlayerGhost.CurrentHealth > 0f;
+            var visibleModel = Role == MultiplayerRole.ClientOwned ? m_OwnerVisuals : m_OtherPlayerVisuals;
+            m_ShowResizeEchoes = alive && !activeCamo && visibleModel.activeInHierarchy;
+            if (m_ResizeEffects && alive && !activeCamo &&
+                !Mathf.Approximately(previousTargetSize, m_ManualScaleMultiplier) &&
+                !Mathf.Approximately(m_VisualScaleMultiplier, m_ManualScaleMultiplier))
+                m_ResizeEffects.Begin(m_ManualScaleMultiplier > m_VisualScaleMultiplier,
+                    m_ShowResizeEchoes, Role == MultiplayerRole.ClientOwned);
+            UpdateVisualScale(deltaTime);
             UpdateActiveCamoMirage(activeCamo);
             if (Role == MultiplayerRole.ClientOwned)
             {
@@ -1396,7 +1698,7 @@ namespace Unity.MP_FPS
             }
 
             m_OtherPlayerVisuals.transform.localPosition =
-                Vector3.up * m_ThirdPersonVisualGroundOffset;
+                Vector3.up * (m_WizardBoots ? GetWizardCapsuleBottom() : m_ThirdPersonVisualGroundOffset);
             m_OtherPlayerVisuals.transform.localRotation = Quaternion.identity;
         }
 
@@ -1588,9 +1890,8 @@ namespace Unity.MP_FPS
             m_MirrorHistory.Clear();
         }
 
-        private void ApplyPlayerScale(float deltaTime)
+        private void ApplyPlayerScale(in PredictedPlayerGhost predictedPlayerGhost)
         {
-            var predictedPlayerGhost = ReadGhostComponentData<PredictedPlayerGhost>();
             var targetScaleMultiplier = GetTargetScaleMultiplier(in predictedPlayerGhost);
             m_ManualScaleMultiplier = targetScaleMultiplier;
 
@@ -1601,6 +1902,20 @@ namespace Unity.MP_FPS
             {
                 transform.localScale = targetScale;
             }
+        }
+
+        private float GetVisualScaleRatio() => m_VisualScaleMultiplier / m_ManualScaleMultiplier;
+
+        private void UpdateVisualScale(float deltaTime)
+        {
+            m_VisualScaleMultiplier = Mathf.MoveTowards(m_VisualScaleMultiplier,
+                m_ManualScaleMultiplier, VisualSizeUnitsPerSecond * deltaTime);
+
+            // Cancel the collider root's instantaneous scale change on the rendered model.
+            var visual = m_OtherPlayerVisuals.transform;
+            var scale = m_ThirdPersonBaseScale * GetVisualScaleRatio();
+            if (visual.localScale != scale)
+                visual.localScale = scale;
         }
 
         public float GetTargetScaleMultiplier(in PredictedPlayerGhost predictedPlayerGhost)

@@ -40,6 +40,10 @@ namespace Unity.MP_FPS.UI
         private Quaternion m_LastPlayerCameraRotation = Quaternion.identity;
         private bool m_HasLastPlayerCameraPose;
         private bool m_WasSpectating;
+        private Entity m_DeathEntity;
+        private float m_DeathViewDeadline;
+        private int m_PreferredKiller = -1;
+        private bool m_WatchingDeath;
         private bool m_WasShowingLobby;
         private readonly List<SpectatorTarget> m_SpectatorTargets = new();
 
@@ -123,6 +127,9 @@ namespace Unity.MP_FPS.UI
                 if (m_SpectatorAudioListener != null) m_SpectatorAudioListener.enabled = false;
                 m_IsRespawning = false;
                 m_WasSpectating = false;
+                m_DeathEntity = Entity.Null;
+                m_PreferredKiller = -1;
+                m_WatchingDeath = false;
                 HideLobby(false);
                 return;
             }
@@ -203,6 +210,10 @@ namespace Unity.MP_FPS.UI
                     m_RespawnTimerLabel.text =
                         $"ROUND {roundManager.CurrentRound} STARTING IN " +
                         $"{Mathf.CeilToInt(roundManager.RoundStartTimeRemaining)}";
+                }
+                else if (m_WatchingDeath)
+                {
+                    m_RespawnTimerLabel.text = "ELIMINATED";
                 }
                 else if (isSpectating && m_SpectatorTargets.Count > 0)
                 {
@@ -352,6 +363,7 @@ namespace Unity.MP_FPS.UI
 
         private bool UpdateSpectatorCamera()
         {
+            m_WatchingDeath = false;
             bool playerCameraMissing = GetActivePlayerCamera() == null;
             World clientWorld = GetClientWorld();
             if (clientWorld == null || !clientWorld.IsCreated)
@@ -367,16 +379,47 @@ namespace Unity.MP_FPS.UI
             {
                 if (!localPlayerQuery.IsEmptyIgnoreFilter)
                 {
-                    using NativeArray<PredictedPlayerGhost> localPlayers =
-                        localPlayerQuery.ToComponentDataArray<PredictedPlayerGhost>(Allocator.Temp);
-                    foreach (PredictedPlayerGhost localPlayer in localPlayers)
+                    using NativeArray<Entity> localPlayers = localPlayerQuery.ToEntityArray(Allocator.Temp);
+                    foreach (Entity localEntity in localPlayers)
                     {
-                        bool isAlive = localPlayer.CurrentHealth > 0f;
-                        if (isAlive)
+                        var localPlayer = entityManager.GetComponentData<PredictedPlayerGhost>(localEntity);
+                        if (localPlayer.CurrentHealth > 0f)
                         {
                             m_SpectatedNetworkId = -1;
+                            m_DeathEntity = Entity.Null;
+                            m_PreferredKiller = -1;
                             return false;
                         }
+
+                        if (!entityManager.HasComponent<GhostOwner>(localEntity) ||
+                            !localPlayer.WasKilledByOpponent(
+                                entityManager.GetComponentData<GhostOwner>(localEntity).NetworkId))
+                            continue;
+
+                        if (m_DeathEntity != localEntity)
+                        {
+                            m_DeathEntity = localEntity;
+                            m_DeathViewDeadline = Time.unscaledTime + 4f;
+                            m_PreferredKiller = localPlayer.KillerNetworkId;
+                            m_SpectatedNetworkId = -1;
+                        }
+                        if (Time.unscaledTime >= m_DeathViewDeadline ||
+                            !entityManager.HasComponent<GhostGameObjectLink>(localEntity))
+                            continue;
+
+                        var link = entityManager.GetComponentObject<GhostGameObjectLink>(localEntity);
+                        var player = link?.LinkedInstance != null
+                            ? link.LinkedInstance.GetComponent<PlayerGhost>() : null;
+                        if (!player) continue;
+                        player.BeginDeathPresentation(localPlayer.DeathVariant);
+                        if (player.DeathAnimationFinished) continue;
+
+                        m_WatchingDeath = true;
+                        FollowSpectatorTarget(player, true, true);
+                        m_LastPlayerCameraPosition = RespawnCamera.transform.position;
+                        m_LastPlayerCameraRotation = RespawnCamera.transform.rotation;
+                        m_HasLastPlayerCameraPose = true;
+                        return true;
                     }
                 }
             }
@@ -388,9 +431,16 @@ namespace Unity.MP_FPS.UI
                 return true;
             }
 
+            int killerIndex = m_PreferredKiller > 0
+                ? m_SpectatorTargets.FindIndex(target => target.NetworkId == m_PreferredKiller) : -1;
+            m_PreferredKiller = -1;
             int preservedIndex = m_SpectatorTargets.FindIndex(
                 target => target.NetworkId == m_SpectatedNetworkId);
-            if (preservedIndex >= 0)
+            if (killerIndex >= 0)
+            {
+                m_SpectatorIndex = killerIndex;
+            }
+            else if (preservedIndex >= 0)
             {
                 m_SpectatorIndex = preservedIndex;
             }
@@ -401,11 +451,11 @@ namespace Unity.MP_FPS.UI
             }
 
             Mouse mouse = Mouse.current;
-            if (mouse?.leftButton.wasPressedThisFrame == true)
+            if (killerIndex < 0 && mouse?.leftButton.wasPressedThisFrame == true)
             {
                 m_SpectatorIndex = (m_SpectatorIndex + 1) % m_SpectatorTargets.Count;
             }
-            else if (mouse?.rightButton.wasPressedThisFrame == true)
+            else if (killerIndex < 0 && mouse?.rightButton.wasPressedThisFrame == true)
             {
                 m_SpectatorIndex = (m_SpectatorIndex - 1 + m_SpectatorTargets.Count) %
                                    m_SpectatorTargets.Count;
@@ -413,7 +463,7 @@ namespace Unity.MP_FPS.UI
 
             SpectatorTarget selectedTarget = m_SpectatorTargets[m_SpectatorIndex];
             m_SpectatedNetworkId = selectedTarget.NetworkId;
-            FollowSpectatorTarget(selectedTarget.Player, !m_WasSpectating);
+            FollowSpectatorTarget(selectedTarget.Player, !m_WasSpectating || killerIndex >= 0);
             return true;
         }
 
@@ -500,14 +550,14 @@ namespace Unity.MP_FPS.UI
                 left.NetworkId.CompareTo(right.NetworkId));
         }
 
-        private void FollowSpectatorTarget(PlayerGhost player, bool snapToTarget)
+        private void FollowSpectatorTarget(PlayerGhost player, bool snapToTarget, bool showFace = false)
         {
             if (player == null) return;
             Transform targetTransform = player.CameraTarget != null
                 ? player.CameraTarget
                 : player.transform;
             Vector3 focusPoint = targetTransform.position;
-            Vector3 desiredPosition = focusPoint - player.transform.forward * 4f +
+            Vector3 desiredPosition = focusPoint + player.transform.forward * (showFace ? 3.5f : -4f) +
                                       Vector3.up * 1.5f;
             float blend = snapToTarget
                 ? 1f

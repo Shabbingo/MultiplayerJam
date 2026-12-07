@@ -1164,6 +1164,7 @@ namespace Gameplay.Leaderboard
             {
                 var player = entityManager.GetComponentData<PredictedPlayerGhost>(entity);
                 if (player.CurrentHealth <= 0f) continue;
+                player.KillerNetworkId = 0;
                 player.CurrentHealth = 0f;
                 entityManager.SetComponentData(entity, player);
             }

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System;
+using System.Threading.Tasks;
 using Unity.Entities;
 using Unity.Mathematics;
 using Unity.NetCode;
@@ -134,7 +135,7 @@ namespace Unity.MP_FPS
                 $"velocity={initialVelocity} acceleration={acceleration}");
         }
 
-        private void LateUpdate()
+        private void TraceScatterFrame()
         {
             if (_scatterTraceFramesRemaining <= 0)
                 return;
@@ -164,6 +165,117 @@ namespace Unity.MP_FPS
                 $"serverAcceleration={serverData.TrajectoryAcceleration}");
         }
 #endif
+
+        private const float HandLaunchBlendSeconds = 0.08f;
+        private const float MaxRemoteHandLaunchAge = 0.18f;
+        private Transform _launchVisual;
+        private Transform _pendingLaunchHand;
+        private PlayerGhost _pendingViewmodelOwner;
+        private Task<PlayerGhost.FirstPersonLaunchPose> _firstPersonLaunch;
+        private bool _showVisualAfterLaunch;
+        private Vector3 _launchVisualRestPosition;
+        private Vector3 _launchVisualOffset;
+        private float _launchBlendRemaining;
+        private Cards.CardParticleStacks? _pendingLaunchParticles;
+
+        private bool HasPendingVisualLaunch => _pendingLaunchHand || _firstPersonLaunch != null;
+
+        private bool PrepareLaunchVisual()
+        {
+            if (_launchVisual)
+                return false;
+
+            _launchVisual = transform.Find("Visuals");
+            if (!_launchVisual)
+                return false;
+
+            _launchVisualRestPosition = _launchVisual.localPosition;
+            return true;
+        }
+
+        internal void SetFirstPersonLaunch(Task<PlayerGhost.FirstPersonLaunchPose> launch)
+        {
+            if (launch == null || !PrepareLaunchVisual())
+                return;
+
+            _firstPersonLaunch = launch;
+            if (!launch.IsCompleted && _launchVisual.gameObject.activeSelf)
+            {
+                _showVisualAfterLaunch = true;
+                _launchVisual.gameObject.SetActive(false);
+            }
+        }
+
+        internal void SetLaunchVisualOrigin(Transform hand, PlayerGhost viewmodelOwner = null)
+        {
+            if (!hand || !PrepareLaunchVisual())
+                return;
+
+            _pendingLaunchHand = hand;
+            _pendingViewmodelOwner = viewmodelOwner;
+        }
+
+        private void LateUpdate()
+        {
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+            TraceScatterFrame();
+#endif
+            if (!_launchVisual)
+                return;
+
+            bool launching = false;
+            Vector3 position = default;
+            if (_firstPersonLaunch != null)
+            {
+                if (!_firstPersonLaunch.IsCompleted)
+                    return;
+                position = _firstPersonLaunch.IsCompletedSuccessfully
+                    ? _firstPersonLaunch.Result.ProjectilePosition
+                    : transform.TransformPoint(_launchVisualRestPosition);
+                _firstPersonLaunch = null;
+                launching = true;
+            }
+            else if (_pendingLaunchHand)
+            {
+                position = _pendingLaunchHand.position;
+                if (_pendingViewmodelOwner)
+                    position = _pendingViewmodelOwner.ProjectViewmodelEffectToWorld(position);
+                _pendingLaunchHand = null;
+                _pendingViewmodelOwner = null;
+                launching = true;
+            }
+
+            if (launching)
+            {
+                _launchVisualOffset = position -
+                    transform.TransformPoint(_launchVisualRestPosition);
+                _launchBlendRemaining = HandLaunchBlendSeconds;
+            }
+
+            float weight = _launchBlendRemaining / HandLaunchBlendSeconds;
+            _launchVisual.localPosition = _launchVisualRestPosition +
+                transform.InverseTransformVector(_launchVisualOffset * weight);
+            if (_showVisualAfterLaunch)
+            {
+                _showVisualAfterLaunch = false;
+                _launchVisual.gameObject.SetActive(true);
+            }
+            if (launching &&
+                _launchVisual.TryGetComponent<TrailRenderer>(out var trail) && trail.enabled)
+            {
+                trail.Clear();
+                trail.AddPosition(_launchVisual.position);
+                trail.emitting = true;
+            }
+            if (_pendingLaunchParticles is { } stacks)
+            {
+                _pendingLaunchParticles = null;
+                SetCardParticleTrails(stacks);
+            }
+            _launchBlendRemaining = Mathf.Max(0f, _launchBlendRemaining - Time.deltaTime);
+            if (weight <= 0f)
+                _launchVisual = null;
+        }
 
         public void SetWeaponId(uint weaponId)
         {
@@ -283,18 +395,25 @@ namespace Unity.MP_FPS
 
         internal void EnableDefaultTracer(float speed)
         {
-            if (!TryGetComponent<TrailRenderer>(out var trail)) return;
+            var visuals = transform.Find("Visuals");
+            if (!visuals || !visuals.TryGetComponent<TrailRenderer>(out var trail)) return;
             trail.time = Mathf.Clamp(18f / Mathf.Max(1f, speed), 0.1f, 0.6f);
             if (!trail.enabled)
             {
                 trail.Clear();
                 trail.enabled = true;
             }
-            trail.emitting = true;
+            trail.emitting = !HasPendingVisualLaunch;
         }
 
         internal void SetCardParticleTrails(Cards.CardParticleStacks stacks)
         {
+            if (HasPendingVisualLaunch)
+            {
+                _pendingLaunchParticles = stacks;
+                return;
+            }
+
             if (stacks.Low == _cardParticleStacks.Low && stacks.High == _cardParticleStacks.High)
             {
                 if (_cardParticleTrails != null && stacks.EmissionPercent != _cardParticleStacks.EmissionPercent)
@@ -311,9 +430,10 @@ namespace Unity.MP_FPS
             }
             if (!Cards.CardParticleEffects.HasLayers(stacks.Mask, Cards.CardParticleTrigger.ProjectileTrail)) return;
             _cardParticleTrails = new GameObject("Card Particle Trails");
-            _cardParticleTrails.transform.SetParent(transform, false);
+            var visualRoot = transform.Find("Visuals");
+            _cardParticleTrails.transform.SetParent(visualRoot ? visualRoot : transform, false);
             Cards.CardParticleEffects.Play(stacks, Cards.CardParticleTrigger.ProjectileTrail,
-                transform.position, transform.rotation, _cardParticleTrails.transform);
+                _cardParticleTrails.transform.position, transform.rotation, _cardParticleTrails.transform);
         }
 
         public override void OnGhostLinked()
@@ -321,6 +441,36 @@ namespace Unity.MP_FPS
             var projectileData = GhostGameObject.ReadGhostComponentData<ProjectileData>();
             if (GhostGameObject.Role != MultiplayerRole.Server)
             {
+                if (GhostGameObject.Role == MultiplayerRole.ClientOwned &&
+                    !_trajectoryInitialized && projectileData.Age <= MaxRemoteHandLaunchAge &&
+                    PlayerGhostManager.TryGetInstanceByRole(MultiplayerRole.ClientOwned, out var localManager) &&
+                    localManager.TryGetPlayersByRole(MultiplayerRole.ClientOwned, out var localPlayers))
+                {
+                    foreach (var player in localPlayers)
+                    {
+                        if (player.GhostGameObject?.Owner == projectileData.OwnerNetworkId &&
+                            player.TryGetFirstPersonLaunch(projectileData.SpawnTick, out var launch))
+                        {
+                            SetFirstPersonLaunch(launch);
+                            break;
+                        }
+                    }
+                }
+                if (GhostGameObject.Role == MultiplayerRole.ClientProxy &&
+                    projectileData.Age <= MaxRemoteHandLaunchAge &&
+                    projectileData.BounceCount == 0 &&
+                    PlayerGhostManager.TryGetInstanceByRole(MultiplayerRole.ClientAll, out var manager) &&
+                    manager.TryGetPlayersByRole(MultiplayerRole.ClientAll, out var players))
+                {
+                    foreach (var player in players)
+                    {
+                        if (player.GhostGameObject?.Owner != projectileData.OwnerNetworkId)
+                            continue;
+
+                        SetLaunchVisualOrigin(player.GetVisualShotOrigin(projectileData.WeaponID, false));
+                        break;
+                    }
+                }
                 SetCardParticleTrails(GetCardParticleStacks(in projectileData));
                 EnableDefaultTracer(projectileData.ProjectileSpeed);
             }

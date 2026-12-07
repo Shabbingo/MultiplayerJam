@@ -21,6 +21,10 @@ namespace Unity.MP_FPS
         private readonly TextField m_Search;
         private readonly Label m_Status;
         private readonly Button m_Close;
+        private readonly Slider m_HandOffsetX;
+        private readonly Slider m_HandOffsetY;
+        private readonly Slider m_HandOffsetZ;
+        private readonly Button m_ResetHandPosition;
         private InputAction m_ToggleAction;
         private float m_RefreshTimer;
         private string m_LastFilter = string.Empty;
@@ -58,6 +62,14 @@ namespace Unity.MP_FPS
             m_Close = view.Q<Button>("cardTestingClose");
             m_Close.clicked += Close;
             m_Search.RegisterValueChangedCallback(OnSearchChanged);
+            m_HandOffsetX = view.Q<Slider>("handOffsetX");
+            m_HandOffsetY = view.Q<Slider>("handOffsetY");
+            m_HandOffsetZ = view.Q<Slider>("handOffsetZ");
+            m_ResetHandPosition = view.Q<Button>("resetHandPosition");
+            m_HandOffsetX.RegisterValueChangedCallback(OnHandPositionChanged);
+            m_HandOffsetY.RegisterValueChangedCallback(OnHandPositionChanged);
+            m_HandOffsetZ.RegisterValueChangedCallback(OnHandPositionChanged);
+            m_ResetHandPosition.clicked += ResetHandPosition;
 
             EnsureToggleBinding();
         }
@@ -115,6 +127,11 @@ namespace Unity.MP_FPS
             {
                 m_Search.UnregisterValueChangedCallback(OnSearchChanged);
             }
+            m_HandOffsetX?.UnregisterValueChangedCallback(OnHandPositionChanged);
+            m_HandOffsetY?.UnregisterValueChangedCallback(OnHandPositionChanged);
+            m_HandOffsetZ?.UnregisterValueChangedCallback(OnHandPositionChanged);
+            if (m_ResetHandPosition != null)
+                m_ResetHandPosition.clicked -= ResetHandPosition;
             if (IsOpen)
             {
                 Close();
@@ -146,6 +163,7 @@ namespace Unity.MP_FPS
             m_Overlay.pickingMode = PickingMode.Position;
             m_Overlay.AddToClassList("card-test-open");
             Utils.SetCursorVisible(true);
+            RefreshHandPosition();
             m_RefreshTimer = 0f;
             Rebuild();
             m_Search?.Focus();
@@ -170,6 +188,26 @@ namespace Unity.MP_FPS
         {
             m_LastFilter = evt.newValue?.Trim() ?? string.Empty;
             m_RefreshTimer = 0f;
+        }
+
+        private void OnHandPositionChanged(ChangeEvent<float> evt)
+        {
+            GameSettings.Instance.FirstPersonHandOffset =
+                new Vector3(m_HandOffsetX.value, m_HandOffsetY.value, m_HandOffsetZ.value);
+        }
+
+        private void ResetHandPosition()
+        {
+            GameSettings.Instance.FirstPersonHandOffset = Vector3.zero;
+            RefreshHandPosition();
+        }
+
+        private void RefreshHandPosition()
+        {
+            var offset = GameSettings.Instance.FirstPersonHandOffset;
+            m_HandOffsetX.SetValueWithoutNotify(offset.x);
+            m_HandOffsetY.SetValueWithoutNotify(offset.y);
+            m_HandOffsetZ.SetValueWithoutNotify(offset.z);
         }
 
         private void Rebuild()

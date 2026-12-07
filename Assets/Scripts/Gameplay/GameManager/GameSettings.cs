@@ -45,6 +45,11 @@ namespace Unity.MP_FPS
         // V2 lowers the supported minimum and intentionally starts existing
         // installs from the new 40-degree baseline once.
         const string k_CameraFovKey = "CameraFovV2";
+        const string k_FirstPersonHandOffsetXKey = "FirstPersonHandOffsetX";
+        const string k_FirstPersonHandOffsetYKey = "FirstPersonHandOffsetY";
+        const string k_FirstPersonHandOffsetZKey = "FirstPersonHandOffsetZ";
+        const float k_MaximumFirstPersonHandOffset = 0.3f;
+        Vector3 m_FirstPersonHandOffset;
         const string k_ToggleSelfResizeKey = "ToggleSelfResize";
         const string k_SelectedMapSceneKey = "SelectedMapScene";
 
@@ -59,12 +64,41 @@ namespace Unity.MP_FPS
                 PlayerPrefs.GetFloat(k_MouseSensitivityKey, 1.5f), 0.1f, 5f);
             m_CameraFov = Mathf.Clamp(
                 PlayerPrefs.GetFloat(k_CameraFovKey, 40f), 40f, 110f);
+            m_FirstPersonHandOffset = ClampHandOffset(new Vector3(
+                PlayerPrefs.GetFloat(k_FirstPersonHandOffsetXKey),
+                PlayerPrefs.GetFloat(k_FirstPersonHandOffsetYKey),
+                PlayerPrefs.GetFloat(k_FirstPersonHandOffsetZKey)));
             m_ToggleSelfResize = PlayerPrefs.GetInt(k_ToggleSelfResizeKey, 1) != 0;
             m_SelectedMapScene = PlayerPrefs.GetString(
                 k_SelectedMapSceneKey, GameManager.GameSceneName);
         }
 
         public event EventHandler<BindablePropertyChangedEventArgs> propertyChanged;
+
+        public Vector3 FirstPersonHandOffset
+        {
+            get => m_FirstPersonHandOffset;
+            set
+            {
+                var clamped = ClampHandOffset(value);
+                if (m_FirstPersonHandOffset == clamped)
+                    return;
+
+                m_FirstPersonHandOffset = clamped;
+                PlayerPrefs.SetFloat(k_FirstPersonHandOffsetXKey, clamped.x);
+                PlayerPrefs.SetFloat(k_FirstPersonHandOffsetYKey, clamped.y);
+                PlayerPrefs.SetFloat(k_FirstPersonHandOffsetZKey, clamped.z);
+            }
+        }
+
+        private static Vector3 ClampHandOffset(Vector3 value)
+        {
+            for (int axis = 0; axis < 3; axis++)
+                value[axis] = float.IsNaN(value[axis]) ? 0f
+                    : Mathf.Clamp(value[axis], -k_MaximumFirstPersonHandOffset, k_MaximumFirstPersonHandOffset);
+            return value;
+        }
+
         void Notify([CallerMemberName] string property = "") =>
             propertyChanged?.Invoke(this, new BindablePropertyChangedEventArgs(property));
 

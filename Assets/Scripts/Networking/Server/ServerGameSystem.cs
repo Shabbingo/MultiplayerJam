@@ -24,6 +24,15 @@ namespace Unity.MP_FPS
     public partial struct ServerGameSystem : ISystem
     {
         private const float RespawnDelay = 5f;
+        private const float DeathPresentationLifetime = 4.25f;
+        private struct DeadPlayerPresentation : IComponentData
+        {
+            public float Remaining;
+        }
+        private struct LastDeathVariant : IComponentData
+        {
+            public byte Value;
+        }
         private const float MinimumSpawnSeparation = 5f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -352,16 +361,18 @@ namespace Unity.MP_FPS
         {
             var clientsMap = SystemAPI.GetSingletonBuffer<ClientsMap>();
 
-            // --- Part 1: Detect Death and Destroy Player Entity ---
+            // Account for death immediately and retain the ghost for presentation.
             foreach (var (playerGhost, ghostOwner, transform, entity) in
-                     SystemAPI.Query<RefRO<PredictedPlayerGhost>, RefRO<GhostOwner>, RefRO<LocalTransform>>()
+                     SystemAPI.Query<RefRW<PredictedPlayerGhost>, RefRO<GhostOwner>, RefRO<LocalTransform>>()
                          .WithEntityAccess())
             {
                 if (playerGhost.ValueRO.CurrentHealth <= 0f)
                 {
+                    if (SystemAPI.HasComponent<DeadPlayerPresentation>(entity))
+                        continue;
+
                     var networkId = ghostOwner.ValueRO.NetworkId;
                     var connectionEntity = clientsMap[ghostOwner.ValueRO.NetworkId].ConnectionEntity;
-
                     // Weapon kills have already been reported by the damage system.
                     // This also captures environmental and self-inflicted deaths.
                     LeaderboardManager.ServerInstance?.AddDeath(networkId);
@@ -387,18 +398,38 @@ namespace Unity.MP_FPS
                         Debug.Log($"[Server] Player {networkId} is eliminated until the next round.");
                     }
 
-                    if (SystemAPI.HasComponent<PlayerClientCommandInputLookup>(entity))
+                    if (!playerGhost.ValueRO.WasKilledByOpponent(networkId))
                     {
-                        var inputLookup = SystemAPI.GetComponent<PlayerClientCommandInputLookup>(entity);
-                        if (SystemAPI.Exists(inputLookup.ClientCommandInputEntity))
-                        {
-                            ecb.DestroyEntity(inputLookup.ClientCommandInputEntity);
-                        }
+                        DespawnPlayer(ref state, ecb, entity);
+                        continue;
                     }
 
-                    // Destroy the player character entity
-                    ecb.DestroyEntity(entity);
+                    byte variant;
+                    if (SystemAPI.HasComponent<LastDeathVariant>(connectionEntity))
+                    {
+                        var last = SystemAPI.GetComponentRW<LastDeathVariant>(connectionEntity);
+                        variant = (byte)(1 - last.ValueRO.Value);
+                        last.ValueRW.Value = variant;
+                    }
+                    else
+                    {
+                        variant = (byte)(Unity.Mathematics.math.hash(new Unity.Mathematics.uint2(
+                            playerGhost.ValueRO.LastHitTick, unchecked((uint)networkId))) & 1u);
+                        ecb.AddComponent(connectionEntity, new LastDeathVariant { Value = variant });
+                    }
+                    playerGhost.ValueRW.DeathVariant = variant;
+                    ecb.AddComponent(entity, new DeadPlayerPresentation { Remaining = DeathPresentationLifetime });
                 }
+            }
+
+            foreach (var (presentation, entity) in SystemAPI.Query<RefRW<DeadPlayerPresentation>>()
+                         .WithEntityAccess())
+            {
+                presentation.ValueRW.Remaining -= SystemAPI.Time.DeltaTime;
+                if (presentation.ValueRO.Remaining > 0f)
+                    continue;
+
+                DespawnPlayer(ref state, ecb, entity);
             }
 
             // --- Part 2: Countdown Timers and Respawn Players ---
@@ -430,6 +461,18 @@ namespace Unity.MP_FPS
                     }
                 }
             }
+        }
+
+        private static void DespawnPlayer(ref SystemState state, EntityCommandBuffer ecb, Entity entity)
+        {
+            var manager = state.EntityManager;
+            if (manager.HasComponent<PlayerClientCommandInputLookup>(entity))
+            {
+                var input = manager.GetComponentData<PlayerClientCommandInputLookup>(entity).ClientCommandInputEntity;
+                if (manager.Exists(input))
+                    ecb.DestroyEntity(input);
+            }
+            ecb.DestroyEntity(entity);
         }
 
         private static void SendRespawnState(EntityCommandBuffer ecb,

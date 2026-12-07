@@ -466,10 +466,18 @@ public class FirstPersonController : MonoBehaviour
     private DamageVisualsController m_DamageVisualsController;
     private uint _lastProcessedHitTick = 0;
     private uint _lastAnimatedShotTick = 0;
+    private static readonly int WizardAttackVariant = Animator.StringToHash("AttackVariant");
+    private int _lastWizardAttackVariant = -1;
+    private int _lastWizardHitVariant = -1;
+    private static readonly int WizardHitVariant = Animator.StringToHash("HitVariant");
     private uint _lastAnimatedGrenadeShotTick = 0;
     private uint _lastAnimatedJumpTick = 0;
     private uint _lastAnimatedLandTick = 0;
     private uint _lastAnimatedReloadTick = 0;
+    private uint _wizardReloadTick;
+    private float _wizardReloadDuration;
+    private static readonly int WizardReloadActive = Animator.StringToHash("WizardReloadActive");
+    private static readonly int WizardReloadProgress = Animator.StringToHash("WizardReloadProgress");
 
     private CharacterController m_Controller;
     public CharacterController CharacterController => m_Controller;
@@ -1362,6 +1370,8 @@ public class FirstPersonController : MonoBehaviour
         }
 
         var predictedPlayerGhost = m_PlayerGhost.GhostGameObject.ReadGhostComponentData<PredictedPlayerGhost>();
+        if (predictedPlayerGhost.CurrentHealth <= 0f)
+            return;
         bool isClientOwned = (m_PlayerGhost.Role == MultiplayerRole.ClientOwned);
         var animator = isClientOwned ? m_Animator_1P : m_Animator_3P;
 
@@ -1372,7 +1382,7 @@ public class FirstPersonController : MonoBehaviour
         HandleAnimationEvents(animator, predictedPlayerGhost);
 
         // Then handle continuous state parameters
-        if (isClientOwned)
+        if (isClientOwned && animator.GetLayerIndex("Upper Body Cast") < 0)
         {
             // ShrinkCastHeld only exists on the first-person wizard-hands
             // controller. Sending it to remote players' third-person
@@ -1384,28 +1394,58 @@ public class FirstPersonController : MonoBehaviour
         }
         else
         {
-            ApplyThirdPersonMovementAnimation(animator, state, consts, predictedPlayerGhost.CurrentHealth);
+            ApplyThirdPersonMovementAnimation(animator, state, consts, predictedPlayerGhost.CurrentHealth, deltaTime);
+            UpdateWizardReloadAnimation(animator, in predictedPlayerGhost);
+            if (isClientOwned)
+                animator.SetBool("IsBlocking", predictedPlayerGhost.ShrinkCastHeld);
         }
+    }
+
+    private void UpdateWizardReloadAnimation(Animator animator, in PredictedPlayerGhost ghostState)
+    {
+        if (animator.GetLayerIndex("Upper Body Cast") < 0)
+            return;
+
+        float primaryRemaining = ghostState.ControllerState.IsReloadingState
+            ? ghostState.ReloadTimer : 0f;
+        float secondaryRemaining = ghostState.SecondaryIsReloading
+            ? ghostState.SecondaryReloadTimer : 0f;
+        float remaining = Mathf.Max(primaryRemaining, secondaryRemaining);
+        bool reloading = remaining > 0f && ghostState.CurrentHealth > 0f;
+        if (!reloading || _wizardReloadTick != ghostState.LastReloadTick)
+        {
+            _wizardReloadTick = ghostState.LastReloadTick;
+            _wizardReloadDuration = 0f;
+        }
+
+        _wizardReloadDuration = Mathf.Max(_wizardReloadDuration, remaining);
+        animator.SetFloat(WizardReloadProgress, reloading
+            ? Mathf.Clamp01(1f - remaining / _wizardReloadDuration) : 1f);
+        animator.SetBool(WizardReloadActive, reloading);
     }
 
     private void HandleAnimationEvents(Animator animator, in PredictedPlayerGhost ghostState)
     {
-        // Shooting
+        // The last accepted shot can start auto-reload on the same tick.
         if (ghostState.LastShotTick > _lastAnimatedShotTick)
         {
-            if (!ghostState.ControllerState.IsReloadingState)
+            if (m_EnableAnimationLogging)
             {
-                if (m_EnableAnimationLogging)
-                {
-                    Debug.Log($"[ANIMATION] Firing SHOOT trigger at Tick: {ghostState.LastShotTick.ToString()}");
-                }
-
-                // Accepted shots are replicated by tick. Restart the cast for each
-                // tick so remote Rapid Fire animations stay aligned with projectiles.
-                animator.ResetTrigger(AnimationParameters.Shoot);
-                animator.SetTrigger(AnimationParameters.Shoot);
+                Debug.Log($"[ANIMATION] Firing SHOOT trigger at Tick: {ghostState.LastShotTick.ToString()}");
             }
 
+            if (animator.GetLayerIndex("Upper Body Cast") >= 0)
+            {
+                int variant = _lastWizardAttackVariant < 0
+                    ? UnityEngine.Random.Range(0, 2)
+                    : 1 - _lastWizardAttackVariant;
+
+                animator.SetInteger(WizardAttackVariant, variant);
+                _lastWizardAttackVariant = variant;
+            }
+
+            animator.ResetTrigger(AnimationParameters.Shoot);
+            animator.SetTrigger(AnimationParameters.Shoot);
             _lastAnimatedShotTick = ghostState.LastShotTick;
         }
 
@@ -1495,7 +1535,13 @@ public class FirstPersonController : MonoBehaviour
                     Debug.Log($"[ANIMATION] Firing 3P HIT trigger at Tick: {ghostState.LastHitTick.ToString()}");
                 }
 
-                // Handle the 3P hit animation
+                if (animator.GetLayerIndex("Upper Body Cast") >= 0)
+                {
+                    _lastWizardHitVariant = _lastWizardHitVariant < 0
+                        ? UnityEngine.Random.Range(0, 2) : 1 - _lastWizardHitVariant;
+                    animator.SetInteger(WizardHitVariant, _lastWizardHitVariant);
+                }
+                animator.ResetTrigger(AnimationParameters.IsHit);
                 animator.SetTrigger(AnimationParameters.IsHit);
             }
 
@@ -1515,14 +1561,23 @@ public class FirstPersonController : MonoBehaviour
     }
 
     private void ApplyThirdPersonMovementAnimation(Animator animator, in ControllerState state,
-        in ControllerConsts consts, float currentHealth)
+        in ControllerConsts consts, float currentHealth, float deltaTime)
     {
         float3 relativeSpeed = math.mul(math.inverse(state.CurrentRotation), state.MovementRequest);
 
         float speedZ = (math.abs(relativeSpeed.z) < 0.01f) ? 0.0f : math.sign(relativeSpeed.z);
         float speedX = (math.abs(relativeSpeed.x) < 0.01f) ? 0.0f : math.sign(relativeSpeed.x);
-        animator.SetFloat(AnimationParameters.Speed, speedZ);
-        animator.SetFloat(AnimationParameters.StrafeSpeed, speedX);
+        if (animator.GetLayerIndex("Upper Body Cast") >= 0)
+        {
+            const float directionBlendTime = 0.10f;
+            animator.SetFloat(AnimationParameters.Speed, speedZ, directionBlendTime, deltaTime);
+            animator.SetFloat(AnimationParameters.StrafeSpeed, speedX, directionBlendTime, deltaTime);
+        }
+        else
+        {
+            animator.SetFloat(AnimationParameters.Speed, speedZ);
+            animator.SetFloat(AnimationParameters.StrafeSpeed, speedX);
+        }
 
         // The blend tree parameters select a movement direction, while this parameter controls
         // the cadence of only the locomotion state. This keeps footsteps matched to the actual
@@ -1886,7 +1941,8 @@ public class FirstPersonController : MonoBehaviour
         float growthPerMetre = 0f, float bounceVelocityRetention = 1f,
         int wallPenetrations = 0, float wallDamageRetention = 0.4f,
         bool hasHomingTarget = true,
-        float gravityWellPullStrength = 0f, Unity.MP_FPS.Cards.CardParticleStacks cardParticleStacks = default)
+        float gravityWellPullStrength = 0f, Unity.MP_FPS.Cards.CardParticleStacks cardParticleStacks = default,
+        System.Threading.Tasks.Task<PlayerGhost.FirstPersonLaunchPose> firstPersonLaunch = null)
     {
         try
         {
@@ -1950,6 +2006,10 @@ public class FirstPersonController : MonoBehaviour
             predictedProjectile.transform.SetPositionAndRotation(spawnPosition, spawnRotation);
 
             var projectile = predictedProjectile.GetComponent<Projectile>();
+            if (firstPersonLaunch != null)
+                projectile.SetFirstPersonLaunch(firstPersonLaunch);
+            else
+                projectile.SetLaunchVisualOrigin(playerGhost.GetVisualShotOrigin(weaponId, true), playerGhost);
             projectile.SetWeaponId(weaponId);
             projectile.SetCardParticleTrails(cardParticleStacks);
             projectile.EnableDefaultTracer(projectileSpeed);

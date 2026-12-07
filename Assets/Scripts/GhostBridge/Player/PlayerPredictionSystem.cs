@@ -232,6 +232,7 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                     .WithEntityAccess()
                     .WithAll<Simulate, PlayerControllerLink>())
         {
+            if (predictedPlayer.ValueRO.CurrentHealth <= 0f) continue;
             var controllerLink = SystemAPI.ManagedAPI.GetComponent<PlayerControllerLink>(entity);
             var playerGhost = controllerLink.Controller.GetComponent<PlayerGhost>();
             UtilityAbility resolvedUtility = playerGhost.ResolveUtilityAbility(
@@ -381,10 +382,12 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                 controllerLink.Controller.ApplyAirborneShotThrust(
                                     ref predictedPlayer.ValueRW, aimDirection);
                                     
+                                var launch = playerGhost.CaptureFirstPersonLaunch(shotTick,
+                                    runtimeProfile.Hand == Unity.MP_FPS.Cards.WeaponHand.Right);
                                 if (VisualEffectManager.ClientInstance != null)
                                 {
                                     VisualEffectManager.ClientInstance.SpawnMuzzleFlash(playerGhost,
-                                        abilityWeaponId, true);
+                                        abilityWeaponId, true, firstPersonLaunch: launch);
                                 }
 
                                 if (weaponData.Type == WeaponType.Hitscan)
@@ -497,7 +500,7 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                             runtimeProfile.WallPenetrations,
                                             runtimeProfile.WallDamageRetention,
                                             !runtimeProfile.TracksPlayers,
-                                            shotOutput.GravityWellPullStrength, cardParticleStacks);
+                                            shotOutput.GravityWellPullStrength, cardParticleStacks, launch);
                                     }
 #if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
                                     if (traceScatter)
@@ -607,6 +610,7 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                          RefRO<PredictedPlayerControllerConsts>>() 
                      .WithAll<PlayerControllerLink>().WithEntityAccess())
         {
+            if (predictedPlayer.ValueRO.CurrentHealth <= 0f) continue;
             var controllerLink = SystemAPI.ManagedAPI.GetComponent<PlayerControllerLink>(entity);
             var controllerConsts = playerControllerConsts.ValueRO.ControllerConsts;
             var predictedPlayerGhostStates = predictedPlayerGhostStatesBufferLookup[entity];

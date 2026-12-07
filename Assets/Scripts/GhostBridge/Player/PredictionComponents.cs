@@ -107,6 +107,8 @@ public struct PredictedPlayerGhost : IComponentData
     // +/-4 rear, +/-5 unknown. Negative values mean the hit was blocked.
     [GhostField] public float LastDamageAmount;
     [GhostField] public uint LastHitTick;
+    [GhostField] public int KillerNetworkId;
+    [GhostField] public byte DeathVariant;
     [GhostField] public uint LastShotTick;
     [GhostField] public bool ShrinkCastHeld;
     [GhostField] public bool GrowShotPending;
@@ -116,6 +118,9 @@ public struct PredictedPlayerGhost : IComponentData
     [GhostField] public uint LastReloadTick;
     [GhostField] public uint LastGrenadeShotTick;
     [GhostField] public float ReloadTimer;
+
+    public bool WasKilledByOpponent(int victimNetworkId) =>
+        CurrentHealth <= 0f && KillerNetworkId > 0 && KillerNetworkId != victimNetworkId;
 }
 
 // Server-authoritative rechargeable overshield. Only the current and maximum

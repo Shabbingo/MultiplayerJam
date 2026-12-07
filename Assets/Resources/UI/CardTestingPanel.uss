@@ -63,6 +63,16 @@
     margin-bottom: 10px;
 }
 
+.card-test-hand-position {
+    color: rgb(210, 220, 235);
+    margin-bottom: 8px;
+}
+
+.card-test-hand-position .unity-base-field__label {
+    min-width: 85px;
+    color: rgb(210, 220, 235);
+}
+
 .card-test-list {
     flex-grow: 1;
 }

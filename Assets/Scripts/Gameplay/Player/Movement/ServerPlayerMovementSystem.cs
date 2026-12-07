@@ -454,6 +454,7 @@ namespace Unity.MP_FPS
                          .WithAll<Simulate, GhostGameObjectLink>()
                          .WithEntityAccess())
             {
+                if (predictedPlayer.ValueRO.CurrentHealth <= 0f) continue;
                 var predictedClient = predictedClientInputComponentLookup[
                     inputLookup.ValueRO.ClientCommandInputEntity];
                 var ghostLink = SystemAPI.ManagedAPI
@@ -617,6 +618,7 @@ namespace Unity.MP_FPS
                          .WithEntityAccess()
                          .WithAll<Simulate, GhostGameObjectLink>())
             {
+                if (predictedPlayer.ValueRO.CurrentHealth <= 0f) continue;
                 var ghostLink = SystemAPI.ManagedAPI.GetComponent<GhostGameObjectLink>(entity);
                 var playerGhost = ghostLink.LinkedInstance.GetComponent<PlayerGhost>();
                 int playerNetworkId = ghostOwnerLookup[entity].NetworkId;
@@ -1134,6 +1136,7 @@ namespace Unity.MP_FPS
                          .WithAll<Simulate, PlayerControllerLink>()
                          .WithEntityAccess())
             {
+                if (predictedPlayer.ValueRO.CurrentHealth <= 0f) continue;
                 var controllerLink = SystemAPI.ManagedAPI.GetComponent<PlayerControllerLink>(entity);
                 var playerGhost = controllerLink.Controller.GetComponent<PlayerGhost>();
                 var playerEffects = Cards.PlayerEffectResolver.Resolve(in modifiers.ValueRO,
@@ -1220,6 +1223,7 @@ namespace Unity.MP_FPS
                          .WithNone<GhostGameObjectDeferredActivation>()
                          .WithEntityAccess())
             {
+                if (predictedPlayer.ValueRO.CurrentHealth <= 0f) continue;
                 var controllerLink = SystemAPI.ManagedAPI.GetComponent<PlayerControllerLink>(entity);
                 var playerGhost = controllerLink.Controller.GetComponent<PlayerGhost>();
                 var playerEffects = Cards.PlayerEffectResolver.Resolve(in modifiers.ValueRO,
@@ -1294,6 +1298,7 @@ namespace Unity.MP_FPS
                          .WithAll<Simulate, PlayerControllerLink, GhostGameObjectLink>()
                          .WithEntityAccess())
             {
+                if (predictedPlayer.ValueRO.CurrentHealth <= 0f) continue;
                 transform.ValueRW.Position = predictedPlayer.ValueRO.ControllerState.CurrentPosition;
                 transform.ValueRW.Rotation = predictedPlayer.ValueRO.ControllerState.CurrentRotation;
 
@@ -2577,6 +2582,7 @@ namespace Unity.MP_FPS
 
             if (lethalDamage && !secondChanceActivated)
             {
+                damagedPlayer.ValueRW.KillerNetworkId = damageSourceNetworkId;
                 if (LeaderboardManager.ServerInstance != null)
                 {
                     LeaderboardManager.ServerInstance.AddKill(
@@ -2896,6 +2902,7 @@ namespace Unity.MP_FPS
                         continue;
                     }
 
+                    player.KillerNetworkId = effect.SourceNetworkId;
                     EntityManager.SetComponentData(effect.Target, player);
                     if (victimId >= 0)
                         LeaderboardManager.ServerInstance?.AddKill(
