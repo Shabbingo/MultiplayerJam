@@ -642,14 +642,6 @@ namespace Gameplay.Leaderboard
                 return false;
             }
 
-            _matchEnded = false;
-            _winnerName = default;
-            _eliminatedThisRound.Clear();
-            _finishingOrder.Clear();
-            _draftOrder.Clear();
-            _lateJoinersAwaitingCatchUp.Clear();
-            _waitingForNextRound.Clear();
-            _currentOffers.Clear();
             BeginOpeningDraft(buffer, false);
             Debug.Log($"[Server] Lobby host {requesterNetworkId} started the " +
                       $"opening draft with {buffer.Length} players.");
@@ -664,9 +656,14 @@ namespace Gameplay.Leaderboard
             _draftOfferSequence = 0;
             _currentRound = 1;
             _phase = RoundPhase.Drafting;
+            _matchEnded = false;
+            _winnerName = default;
             _isOpeningDraft = true;
             _respawnAllAfterOpeningDraft = respawnAllAfterDraft;
             _activeDraftNetworkId = -1;
+            _eliminatedThisRound.Clear();
+            _finishingOrder.Clear();
+            _lateJoinersAwaitingCatchUp.Clear();
             _currentOffers.Clear();
             _draftOrder.Clear();
             _waitingForNextRound.Clear();
@@ -1151,10 +1148,6 @@ namespace Gameplay.Leaderboard
             }
 
             World.GetExistingSystemManaged<PlayerRunModifierStoreSystem>()?.ClearMatch();
-            _lateJoinersAwaitingCatchUp.Clear();
-            _currentRound = 0;
-            _matchEnded = false;
-            _winnerName = default;
             BroadcastRPC(new MatchRestartedRpc());
             BeginOpeningDraft(buffer, true);
         }
