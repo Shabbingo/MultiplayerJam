@@ -462,6 +462,7 @@ public class FirstPersonController : MonoBehaviour
 
     [SerializeField] private Animator m_Animator_1P;
     [SerializeField] private Animator m_Animator_3P;
+    private WizardOrbViewmodel m_OrbViewmodel;
     [SerializeField] private bool m_EnableAnimationLogging = false;
     private DamageVisualsController m_DamageVisualsController;
     private uint _lastProcessedHitTick = 0;
@@ -529,6 +530,8 @@ public class FirstPersonController : MonoBehaviour
         Debug.Assert(m_PlayerGhost, "[THIRDPERSONCONTROLLER] Player has no PlayerGhost component");
 
         TryGetComponent(out m_DamageVisualsController);
+        if (m_Animator_1P)
+            m_Animator_1P.TryGetComponent(out m_OrbViewmodel);
         Debug.Assert(m_DamageVisualsController,
             "[FIRSTPERSONCONTROLLER] Player has no DamageVisualsController component");
     }
@@ -1379,10 +1382,16 @@ public class FirstPersonController : MonoBehaviour
             return;
 
         // Handle one-shot events first
-        HandleAnimationEvents(animator, predictedPlayerGhost);
+        var orbViewmodel = isClientOwned ? m_OrbViewmodel : null;
+        HandleAnimationEvents(animator, predictedPlayerGhost, orbViewmodel);
 
         // Then handle continuous state parameters
-        if (isClientOwned && animator.GetLayerIndex("Upper Body Cast") < 0)
+        if (orbViewmodel)
+        {
+            ApplyThirdPersonMovementAnimation(animator, state, consts, predictedPlayerGhost.CurrentHealth, deltaTime);
+            UpdateWizardReloadAnimation(animator, in predictedPlayerGhost);
+        }
+        else if (isClientOwned && animator.GetLayerIndex("Upper Body Cast") < 0)
         {
             // ShrinkCastHeld only exists on the first-person wizard-hands
             // controller. Sending it to remote players' third-person
@@ -1403,15 +1412,12 @@ public class FirstPersonController : MonoBehaviour
 
     private void UpdateWizardReloadAnimation(Animator animator, in PredictedPlayerGhost ghostState)
     {
-        if (animator.GetLayerIndex("Upper Body Cast") < 0)
+        if (animator.GetLayerIndex("Upper Body Cast") < 0 &&
+            animator.GetLayerIndex(WizardOrbViewmodel.ActionLayer) < 0)
             return;
 
-        float primaryRemaining = ghostState.ControllerState.IsReloadingState
-            ? ghostState.ReloadTimer : 0f;
-        float secondaryRemaining = ghostState.SecondaryIsReloading
-            ? ghostState.SecondaryReloadTimer : 0f;
-        float remaining = Mathf.Max(primaryRemaining, secondaryRemaining);
-        bool reloading = remaining > 0f && ghostState.CurrentHealth > 0f;
+        float remaining = GetWizardReloadTimeRemaining(in ghostState);
+        bool reloading = remaining > 0f;
         if (!reloading || _wizardReloadTick != ghostState.LastReloadTick)
         {
             _wizardReloadTick = ghostState.LastReloadTick;
@@ -1424,7 +1430,18 @@ public class FirstPersonController : MonoBehaviour
         animator.SetBool(WizardReloadActive, reloading);
     }
 
-    private void HandleAnimationEvents(Animator animator, in PredictedPlayerGhost ghostState)
+    internal static float GetWizardReloadTimeRemaining(in PredictedPlayerGhost ghostState)
+    {
+        if (ghostState.CurrentHealth <= 0f)
+            return 0f;
+
+        float primary = ghostState.ControllerState.IsReloadingState ? ghostState.ReloadTimer : 0f;
+        float secondary = ghostState.SecondaryIsReloading ? ghostState.SecondaryReloadTimer : 0f;
+        return Mathf.Max(primary, secondary);
+    }
+
+    private void HandleAnimationEvents(Animator animator, in PredictedPlayerGhost ghostState,
+        WizardOrbViewmodel orbViewmodel)
     {
         // The last accepted shot can start auto-reload on the same tick.
         if (ghostState.LastShotTick > _lastAnimatedShotTick)
@@ -1434,18 +1451,26 @@ public class FirstPersonController : MonoBehaviour
                 Debug.Log($"[ANIMATION] Firing SHOOT trigger at Tick: {ghostState.LastShotTick.ToString()}");
             }
 
-            if (animator.GetLayerIndex("Upper Body Cast") >= 0)
+            if (orbViewmodel)
             {
-                int variant = _lastWizardAttackVariant < 0
-                    ? UnityEngine.Random.Range(0, 2)
-                    : 1 - _lastWizardAttackVariant;
+                orbViewmodel.PlayCast();
+            }
+            else
+            {
+                if (animator.GetLayerIndex("Upper Body Cast") >= 0)
+                {
+                    int variant = _lastWizardAttackVariant < 0
+                        ? UnityEngine.Random.Range(0, 2)
+                        : 1 - _lastWizardAttackVariant;
 
-                animator.SetInteger(WizardAttackVariant, variant);
-                _lastWizardAttackVariant = variant;
+                    animator.SetInteger(WizardAttackVariant, variant);
+                    _lastWizardAttackVariant = variant;
+                }
+
+                animator.ResetTrigger(AnimationParameters.Shoot);
+                animator.SetTrigger(AnimationParameters.Shoot);
             }
 
-            animator.ResetTrigger(AnimationParameters.Shoot);
-            animator.SetTrigger(AnimationParameters.Shoot);
             _lastAnimatedShotTick = ghostState.LastShotTick;
         }
 
@@ -1455,7 +1480,10 @@ public class FirstPersonController : MonoBehaviour
         {
             if (!ghostState.SecondaryIsReloading)
             {
-                animator.SetTrigger(AnimationParameters.ShootGrenade);
+                if (orbViewmodel)
+                    orbViewmodel.PlayCast();
+                else
+                    animator.SetTrigger(AnimationParameters.ShootGrenade);
 
             }
 
@@ -1470,14 +1498,20 @@ public class FirstPersonController : MonoBehaviour
                 Debug.Log($"[ANIMATION] Firing RELOAD trigger at Tick: {ghostState.LastReloadTick.ToString()}");
             }
 
-            animator.SetTrigger(AnimationParameters.Reload);
+            if (!orbViewmodel)
+                animator.SetTrigger(AnimationParameters.Reload);
 
 
             var weaponData = WeaponManager.Instance.WeaponRegistry.GetWeaponData(ghostState.EquippedWeaponID);
             if (weaponData != null && weaponData.WeaponReloadSfx != null)
             {
                 Unity.MP_FPS.EventHandler eventHandler = animator.GetComponent<Unity.MP_FPS.EventHandler>();
-                eventHandler.reloadSFX = weaponData.WeaponReloadSfx;
+                if (eventHandler)
+                {
+                    eventHandler.reloadSFX = weaponData.WeaponReloadSfx;
+                    if (orbViewmodel)
+                        eventHandler.ReloadAnimationSFXTrigger(null);
+                }
             }
 
             _lastAnimatedReloadTick = ghostState.LastReloadTick;
@@ -1567,7 +1601,8 @@ public class FirstPersonController : MonoBehaviour
 
         float speedZ = (math.abs(relativeSpeed.z) < 0.01f) ? 0.0f : math.sign(relativeSpeed.z);
         float speedX = (math.abs(relativeSpeed.x) < 0.01f) ? 0.0f : math.sign(relativeSpeed.x);
-        if (animator.GetLayerIndex("Upper Body Cast") >= 0)
+        if (animator.GetLayerIndex("Upper Body Cast") >= 0 ||
+            animator.GetLayerIndex(WizardOrbViewmodel.ActionLayer) >= 0)
         {
             const float directionBlendTime = 0.10f;
             animator.SetFloat(AnimationParameters.Speed, speedZ, directionBlendTime, deltaTime);

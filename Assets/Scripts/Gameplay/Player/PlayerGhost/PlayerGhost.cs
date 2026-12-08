@@ -10,6 +10,7 @@ using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.Serialization;
+using UnityEngine.VFX;
 using static FirstPersonController;
 
 namespace Unity.MP_FPS
@@ -153,7 +154,18 @@ namespace Unity.MP_FPS
 
         [Header("Manual Aiming Setup")]
         [SerializeField] private Animator m_Animator3P;
+        [SerializeField] private GameObject m_ThirdPersonOrb;
+        [SerializeField] private VisualEffect m_FirstPersonOrbEffect;
+        [SerializeField] private VisualEffect m_ThirdPersonOrbEffect;
         private static readonly int AimPitchHash = Animator.StringToHash("AimPitch");
+        private static readonly int OrbLocomotionHash = Animator.StringToHash("Locomotion");
+        private static readonly int OrbLegacyIdleHash = Animator.StringToHash("OrbHolding Idle");
+        private static readonly int OrbPalmIdleHash = Animator.StringToHash("Standing Idle - Palm Up Orb");
+        private static readonly int OrbReadyHash = Animator.StringToHash("Ready");
+        private static readonly int OrbReloadHash = Animator.StringToHash("Standing Reload");
+        private static readonly int OrbFireToggle = Shader.PropertyToID("FireToggle");
+        private static readonly int OrbForwardSpeedHash = Animator.StringToHash("Speed");
+        private static readonly int OrbStrafeSpeedHash = Animator.StringToHash("SpeedStrafe");
         
         public int PlayerIndex { get; private set; }
         public int InputUserId { get; set; } = -1;
@@ -221,6 +233,7 @@ namespace Unity.MP_FPS
         private Transform m_ThirdPersonRightHandShotOrigin;
         private Transform m_FirstPersonLeftHandShotOrigin;
         private Transform m_FirstPersonRightHandShotOrigin;
+        private bool m_UsesOrbViewmodel;
         private Vector3 m_FirstPersonViewmodelBasePosition;
         private readonly Dictionary<uint, Task<FirstPersonLaunchPose>> m_FirstPersonLaunches = new();
         private readonly Queue<uint> m_FirstPersonLaunchTicks = new();
@@ -630,7 +643,8 @@ namespace Unity.MP_FPS
             }
 
             bool useRightHand = weaponId == WeaponManager.SecondaryWeaponId;
-            var animatedOrigin = useRightHand ? m_FirstPersonRightHandShotOrigin : m_FirstPersonLeftHandShotOrigin;
+            var animatedOrigin = useRightHand || m_UsesOrbViewmodel
+                ? m_FirstPersonRightHandShotOrigin : m_FirstPersonLeftHandShotOrigin;
             if (animatedOrigin != null)
                 return animatedOrigin;
 
@@ -722,6 +736,8 @@ namespace Unity.MP_FPS
             float normalizedPitch = controllerState.PitchDegrees / 85f;
             
             m_Animator3P.SetFloat(AimPitchHash, normalizedPitch);
+            UpdateThirdPersonOrb();
+            UpdateOrbFire(in predictedPlayerGhost);
 
             // Animator root curves are evaluated after the GhostBridge client
             // update. Correct the visual root here so shoot/jump clips cannot
@@ -754,6 +770,42 @@ namespace Unity.MP_FPS
                 return;
 
             AlignWizardBootsToGround(groundHeight);
+        }
+
+        private void UpdateThirdPersonOrb()
+        {
+            if (!m_ThirdPersonOrb)
+                return;
+
+            int upperLayer = m_Animator3P.GetLayerIndex("Upper Body Cast");
+            if (upperLayer < 0)
+                return;
+
+            int action = (m_Animator3P.IsInTransition(upperLayer)
+                ? m_Animator3P.GetNextAnimatorStateInfo(upperLayer)
+                : m_Animator3P.GetCurrentAnimatorStateInfo(upperLayer)).shortNameHash;
+            int body = (m_Animator3P.IsInTransition(0)
+                ? m_Animator3P.GetNextAnimatorStateInfo(0)
+                : m_Animator3P.GetCurrentAnimatorStateInfo(0)).shortNameHash;
+            bool idle = body == OrbLegacyIdleHash || body == OrbPalmIdleHash ||
+                (body == OrbLocomotionHash && Mathf.Abs(m_Animator3P.GetFloat(OrbForwardSpeedHash)) < 0.08f &&
+                 Mathf.Abs(m_Animator3P.GetFloat(OrbStrafeSpeedHash)) < 0.08f);
+            bool showOrb = action == OrbReloadHash || (action == OrbReadyHash && idle);
+            if (m_ThirdPersonOrb.activeSelf != showOrb)
+                m_ThirdPersonOrb.SetActive(showOrb);
+        }
+
+        private void UpdateOrbFire(in PredictedPlayerGhost state)
+        {
+            bool reloading = GetWizardReloadTimeRemaining(in state) > 0f;
+            SetOrbFire(m_FirstPersonOrbEffect, reloading);
+            SetOrbFire(m_ThirdPersonOrbEffect, reloading);
+        }
+
+        private static void SetOrbFire(VisualEffect effect, bool enabled)
+        {
+            if (effect && effect.HasBool(OrbFireToggle) && effect.GetBool(OrbFireToggle) != enabled)
+                effect.SetBool(OrbFireToggle, enabled);
         }
 
         private bool TryGetWizardFloorHeight(LayerMask groundLayers, out float floorHeight)
@@ -834,6 +886,7 @@ namespace Unity.MP_FPS
                 TryReadGhostComponentData<GhostOwner>(out var ghostOwner))
             {
                 ApplyPlayerColor(GetPlayerColor(ghostOwner.NetworkId));
+                ApplyWizardAppearance(WizardAppearance.ForPlayer(ghostOwner.NetworkId));
             }
 
             if (Role != MultiplayerRole.Server)
@@ -923,6 +976,7 @@ namespace Unity.MP_FPS
 
         private void ConfigureWizardVisuals()
         {
+            m_UsesOrbViewmodel = m_OwnerVisuals.TryGetComponent<WizardOrbViewmodel>(out _);
             m_FirstPersonLeftHandShotOrigin = FindDescendant(m_OwnerVisuals, "WizardLeftHandEffectOrigin");
             m_FirstPersonRightHandShotOrigin = FindDescendant(m_OwnerVisuals, "WizardRightHandEffectOrigin");
             m_ThirdPersonLeftHandShotOrigin = FindDescendant(
@@ -1430,6 +1484,12 @@ namespace Unity.MP_FPS
         {
             ApplyPlayerColor(m_OwnerVisuals, playerColor);
             ApplyPlayerColor(m_OtherPlayerVisuals, playerColor);
+        }
+
+        public void ApplyWizardAppearance(WizardAppearance appearance)
+        {
+            appearance.ApplyTo(m_OwnerVisuals);
+            appearance.ApplyTo(m_OtherPlayerVisuals);
         }
 
         private static void ApplyPlayerColor(GameObject visualRoot, Color playerColor)
