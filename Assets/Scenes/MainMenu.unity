@@ -547,6 +547,7 @@ MonoBehaviour:
   - Tom_Map1
   - LachiesMap
   - NetworkTest_Map
+  - Scott_EngineCore
 --- !u!4 &985785698
 Transform:
   m_ObjectHideFlags: 0
