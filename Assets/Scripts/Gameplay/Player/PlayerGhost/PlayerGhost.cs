@@ -1736,11 +1736,12 @@ namespace Unity.MP_FPS
             m_WasReflectShieldActive = reflectShieldActive;
 
             var controllerState = predictedPlayerGhost.ControllerState;
-            if (Role == MultiplayerRole.ClientOwned)
+            if (Role == MultiplayerRole.ClientOwned && CameraTarget &&
+                m_PlayerCamera && m_PlayerCamera.isActiveAndEnabled)
             {
-                CameraTarget.transform.rotation = Quaternion.Euler(controllerState.PitchDegrees,
-                    Camera.main.transform.rotation.eulerAngles.y,
-                    Camera.main.transform.rotation.eulerAngles.z);
+                var cameraAngles = m_PlayerCamera.transform.eulerAngles;
+                CameraTarget.rotation = Quaternion.Euler(controllerState.PitchDegrees,
+                    cameraAngles.y, cameraAngles.z);
             }
 
             var rot = Quaternion.Euler(controllerState.PitchDegrees, 0.0f, 0.0f);

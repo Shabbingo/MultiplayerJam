@@ -443,9 +443,9 @@ namespace Gameplay.Leaderboard
 
             while (ConsumeRPC(out DraftTurnRpc draftRpc))
             {
+                // Turn revisions keep increasing when round numbers reset for a rematch.
                 if (draftRpc.TurnRevision < _draftTurnRevision ||
-                    (draftRpc.TurnRevision == _draftTurnRevision && _draftTurnClosed) ||
-                    draftRpc.RoundNumber < _currentRound)
+                    (draftRpc.TurnRevision == _draftTurnRevision && _draftTurnClosed))
                     continue;
 
                 bool isNewTurn = draftRpc.TurnRevision != _draftTurnRevision;
@@ -501,6 +501,9 @@ namespace Gameplay.Leaderboard
 
             while (ConsumeRPC(out MatchEndedRpc matchEndedRpc))
             {
+                if (matchEndedRpc.DraftTurnRevision < _draftTurnRevision)
+                    continue;
+
                 _phase = RoundPhase.MatchEnded;
                 _matchEnded = true;
                 _winnerName = matchEndedRpc.WinnerName;
@@ -1116,6 +1119,7 @@ namespace Gameplay.Leaderboard
             {
                 BroadcastRPC(new MatchEndedRpc
                 {
+                    DraftTurnRevision = _draftTurnRevision,
                     WinnerName = _winnerName,
                     RestartDelay = _matchRestartTimeRemaining
                 });
@@ -1129,6 +1133,7 @@ namespace Gameplay.Leaderboard
             {
                 BroadcastRPC(new MatchEndedRpc
                 {
+                    DraftTurnRevision = _draftTurnRevision,
                     WinnerName = _winnerName,
                     RestartDelay = _matchRestartTimeRemaining
                 });
@@ -1512,6 +1517,7 @@ namespace Gameplay.Leaderboard
 
     public struct MatchEndedRpc : IRpcCommand
     {
+        public uint DraftTurnRevision;
         public FixedString64Bytes WinnerName;
         public float RestartDelay;
     }

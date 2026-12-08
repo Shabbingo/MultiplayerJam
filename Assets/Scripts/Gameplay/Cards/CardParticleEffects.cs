@@ -65,6 +65,11 @@ namespace Unity.MP_FPS.Cards
                         };
                     particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
                     particles.transform.localScale *= scale;
+                    foreach (var system in particles.GetComponentsInChildren<ParticleSystem>(true))
+                    {
+                        var main = system.main;
+                        main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
+                    }
                     float emissionMultiplier = stacks.EmissionMultiplier * (1f + EmissionBonusPerStack * (count - 1));
                     if (!Mathf.Approximately(emissionMultiplier, 1f))
                         ScaleEmission(particles.transform, emissionMultiplier);

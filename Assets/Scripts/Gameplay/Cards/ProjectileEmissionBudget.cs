@@ -4,8 +4,8 @@ namespace Unity.MP_FPS.Cards
 {
     internal sealed class ProjectileEmissionBudget
     {
-        private const int TargetProjectilesPerSecond = 8;
-        private const int MinimumEmissionPercent = 15;
+        private const int TargetProjectilesPerSecond = 24;
+        private const int MinimumEmissionPercent = 45;
         private readonly Queue<(uint Tick, double Time, int Count)> m_Shots = new();
         private readonly Dictionary<uint, byte> m_EmissionByTick = new();
         private int m_ProjectileCount;
