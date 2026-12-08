@@ -29,6 +29,9 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/SpawnPointsSubScene.unity
     guid: 4b2b8f84db1610c4a8bbf1528d4eb489
+  - enabled: 1
+    path: Assets/Scenes/Scott_EngineCore.unity
+    guid: a1760ec7a9c40eb41b4feeef0458f5ba
   m_configObjects:
     com.unity.addressableassets: {fileID: 11400000, guid: 8a359052d73013046af0cccc79347d43, type: 2}
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

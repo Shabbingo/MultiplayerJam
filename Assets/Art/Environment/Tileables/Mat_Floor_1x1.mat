@@ -146,13 +146,13 @@ Material:
     - _SrcBlend: 1
     - _SrcBlendAlpha: 1
     - _Surface: 0
-    - _TilingX: 1
-    - _TilingY: 1
+    - _TilingX: 25
+    - _TilingY: 25
     - _Use_Emissive_ColorMap: 0
     - _WorkflowMode: 1
     - _WorldSpace_UV: 1
     - _WorldSpace_UV_XAxis_Only: 1
-    - _WorldSpace_UV_YAxis_Only: 0
+    - _WorldSpace_UV_YAxis_Only: 1
     - _ZTest: 4
     - _ZWrite: 1
     - _ZWriteControl: 0
