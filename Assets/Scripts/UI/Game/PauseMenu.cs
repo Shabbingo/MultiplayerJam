@@ -1,3 +1,5 @@
+using System;
+using System.Globalization;
 using Unity.Properties;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -16,9 +18,13 @@ namespace Unity.MP_FPS
             public const string QuitButton = "QuitButton";
             public const string SensitivitySlider = "MouseSensitivitySlider";
             public const string CameraFovSlider = "CameraFovSlider";
-            public const string HoldToShrinkToggle = "HoldToShrinkToggle";
-            public const string ShrinkBindingButton = "ShrinkBindingButton";
-            public const string GrenadeBindingButton = "GrenadeBindingButton";
+            public const string ToggleSelfResize = "ToggleSelfResize";
+            public const string SelfShrinkBindingButton = "SelfShrinkBindingButton";
+            public const string SelfGrowBindingButton = "SelfGrowBindingButton";
+            public const string ReflectBindingButton = "ReflectBindingButton";
+            public const string UtilityBindingButton = "UtilityBindingButton";
+            public const string CardTestingBindingButton =
+                "CardTestingBindingButton";
         }
 
         Button m_ResumeButton;
@@ -26,16 +32,29 @@ namespace Unity.MP_FPS
         Button m_QuitButton;
         Slider m_SensitivitySlider;
         Slider m_CameraFovSlider;
-        Toggle m_HoldToShrinkToggle;
-        Button m_ShrinkBindingButton;
-        Button m_GrenadeBindingButton;
-        InputActionRebindingExtensions.RebindingOperation m_ShrinkRebindOperation;
-        InputActionRebindingExtensions.RebindingOperation m_GrenadeRebindOperation;
+        Toggle m_ToggleSelfResize;
+        Button m_SelfShrinkBindingButton;
+        Button m_SelfGrowBindingButton;
+        Button m_ReflectBindingButton;
+        Button m_UtilityBindingButton;
+        Button m_CardTestingBindingButton;
+        InputActionRebindingExtensions.RebindingOperation m_RebindOperation;
         int m_IgnorePauseToggleFrame = -1;
+        static readonly string[] SettingsTabs = { "Controls", "Audio", "Video", "Accessibility" };
+        VisualElement m_Root;
+        VisualElement m_PauseActions;
+        VisualElement m_SettingsPanel;
+        Button m_SettingsButton;
+        Button m_SettingsBack;
+        Toggle m_InvertY;
+        Slider[] m_VolumeSliders;
+        readonly Action[] m_SelectTab = new Action[SettingsTabs.Length];
+        bool m_SettingsOpen;
 
         void OnEnable()
         {
             var root = GetComponent<UIDocument>().rootVisualElement;
+            m_Root = root;
             GameInput.Actions.UI.TogglePauseMenu.performed += TogglePauseMenuVisibility;
 
             root.SetBinding("style.display", new DataBinding
@@ -63,17 +82,47 @@ namespace Unity.MP_FPS
             RefreshCameraFovSlider();
             m_CameraFovSlider.RegisterValueChangedCallback(OnCameraFovChanged);
 
-            m_HoldToShrinkToggle = root.Q<Toggle>(UIElementNames.HoldToShrinkToggle);
-            m_HoldToShrinkToggle.SetValueWithoutNotify(GameSettings.Instance.HoldToShrink);
-            m_HoldToShrinkToggle.RegisterValueChangedCallback(OnHoldToShrinkChanged);
+            m_ToggleSelfResize = root.Q<Toggle>(UIElementNames.ToggleSelfResize);
+            RefreshToggleSelfResize();
+            m_ToggleSelfResize.RegisterValueChangedCallback(OnToggleSelfResizeChanged);
 
-            m_ShrinkBindingButton = root.Q<Button>(UIElementNames.ShrinkBindingButton);
-            m_ShrinkBindingButton.clicked += StartShrinkRebind;
-            RefreshShrinkBinding();
+            m_SelfShrinkBindingButton = root.Q<Button>(UIElementNames.SelfShrinkBindingButton);
+            m_SelfGrowBindingButton = root.Q<Button>(UIElementNames.SelfGrowBindingButton);
+            m_ReflectBindingButton = root.Q<Button>(UIElementNames.ReflectBindingButton);
+            m_UtilityBindingButton = root.Q<Button>(UIElementNames.UtilityBindingButton);
+            m_CardTestingBindingButton = root.Q<Button>(
+                UIElementNames.CardTestingBindingButton);
+            m_SelfShrinkBindingButton.clicked += StartSelfShrinkRebind;
+            m_SelfGrowBindingButton.clicked += StartSelfGrowRebind;
+            m_ReflectBindingButton.clicked += StartReflectRebind;
+            m_UtilityBindingButton.clicked += StartUtilityRebind;
+            m_CardTestingBindingButton.clicked += StartCardTestingRebind;
+            RefreshBindings();
 
-            m_GrenadeBindingButton = root.Q<Button>(UIElementNames.GrenadeBindingButton);
-            m_GrenadeBindingButton.clicked += StartGrenadeRebind;
-            RefreshGrenadeBinding();
+            m_PauseActions = root.Q("PauseActions");
+            m_SettingsPanel = root.Q("PauseSettings");
+            m_SettingsButton = root.Q<Button>("PauseSettingsButton");
+            m_SettingsBack = root.Q<Button>("PauseSettingsBack");
+            m_SettingsButton.clicked += OpenSettings;
+            m_SettingsBack.clicked += CloseSettings;
+            m_InvertY = root.Q<Toggle>("PauseInvertY");
+            m_InvertY.RegisterValueChangedCallback(OnInvertYChanged);
+            m_VolumeSliders = new[]
+            {
+                root.Q<Slider>("PauseMasterVolume"),
+                root.Q<Slider>("PauseMusicVolume"),
+                root.Q<Slider>("PauseEffectsVolume")
+            };
+            foreach (var slider in m_VolumeSliders)
+                slider.RegisterValueChangedCallback(OnVolumeChanged);
+
+            for (int i = 0; i < SettingsTabs.Length; i++)
+            {
+                string tab = SettingsTabs[i];
+                m_SelectTab[i] = () => SelectSettingsTab(tab);
+                root.Q<Button>("Pause" + tab).clicked += m_SelectTab[i];
+            }
+            ShowSettings(false);
         }
 
         void OnDisable()
@@ -84,37 +133,99 @@ namespace Unity.MP_FPS
             m_QuitButton.clicked -= OnQuitPressed;
             m_SensitivitySlider.UnregisterValueChangedCallback(OnSensitivityChanged);
             m_CameraFovSlider.UnregisterValueChangedCallback(OnCameraFovChanged);
-            m_HoldToShrinkToggle.UnregisterValueChangedCallback(OnHoldToShrinkChanged);
-            m_ShrinkBindingButton.clicked -= StartShrinkRebind;
-            m_GrenadeBindingButton.clicked -= StartGrenadeRebind;
+            m_ToggleSelfResize.UnregisterValueChangedCallback(OnToggleSelfResizeChanged);
+            m_SelfShrinkBindingButton.clicked -= StartSelfShrinkRebind;
+            m_SelfGrowBindingButton.clicked -= StartSelfGrowRebind;
+            m_ReflectBindingButton.clicked -= StartReflectRebind;
+            m_UtilityBindingButton.clicked -= StartUtilityRebind;
+            m_CardTestingBindingButton.clicked -= StartCardTestingRebind;
+            m_SettingsButton.clicked -= OpenSettings;
+            m_SettingsBack.clicked -= CloseSettings;
+            m_InvertY.UnregisterValueChangedCallback(OnInvertYChanged);
+            foreach (var slider in m_VolumeSliders)
+                slider.UnregisterValueChangedCallback(OnVolumeChanged);
+            for (int i = 0; i < SettingsTabs.Length; i++)
+                m_Root.Q<Button>("Pause" + SettingsTabs[i]).clicked -= m_SelectTab[i];
 
-            if (m_ShrinkRebindOperation != null)
+            if (m_RebindOperation != null)
             {
-                m_ShrinkRebindOperation.Cancel();
-            }
-
-            if (m_GrenadeRebindOperation != null)
-            {
-                m_GrenadeRebindOperation.Cancel();
+                m_RebindOperation.Cancel();
             }
         }
 
         void TogglePauseMenuVisibility(InputAction.CallbackContext obj)
         {
-            if (m_ShrinkRebindOperation != null || m_GrenadeRebindOperation != null ||
+            if (m_RebindOperation != null ||
                 m_IgnorePauseToggleFrame == Time.frameCount)
             {
                 return;
             }
 
-            EventSystem.current.SetSelectedGameObject(transform.parent.GetComponentInChildren<PanelRaycaster>().gameObject);
-            if (!GameSettings.Instance.IsPauseMenuOpen)
+            if (GameSettings.Instance.IsPauseMenuOpen && m_SettingsOpen)
             {
-                RefreshSensitivitySlider();
-                RefreshCameraFovSlider();
-                RefreshShrinkControls();
+                CloseSettings();
+                return;
             }
+
+            var raycaster = transform.parent?.GetComponentInChildren<PanelRaycaster>();
+            if (raycaster != null)
+                EventSystem.current?.SetSelectedGameObject(raycaster.gameObject);
+            if (!GameSettings.Instance.IsPauseMenuOpen)
+                ShowSettings(false);
             GameSettings.Instance.IsPauseMenuOpen = !GameSettings.Instance.IsPauseMenuOpen;
+        }
+
+        void OpenSettings()
+        {
+            RefreshSensitivitySlider();
+            RefreshCameraFovSlider();
+            RefreshToggleSelfResize();
+            RefreshBindings();
+            m_InvertY.SetValueWithoutNotify(GameSettings.Instance.InvertLookY);
+            m_VolumeSliders[0].SetValueWithoutNotify(SoundMixer.soundMasterVol.FloatValue);
+            m_VolumeSliders[1].SetValueWithoutNotify(SoundMixer.soundMusicVol.FloatValue);
+            m_VolumeSliders[2].SetValueWithoutNotify(SoundMixer.soundSFXVol.FloatValue);
+            SelectSettingsTab("Controls");
+            ShowSettings(true);
+            m_Root.Q<Button>("PauseControls").Focus();
+        }
+
+        void CloseSettings()
+        {
+            m_RebindOperation?.Cancel();
+            ShowSettings(false);
+            m_SettingsButton.Focus();
+        }
+
+        void ShowSettings(bool open)
+        {
+            m_SettingsOpen = open;
+            m_PauseActions.EnableInClassList("lf-hidden", open);
+            m_SettingsPanel.EnableInClassList("lf-hidden", !open);
+        }
+
+        void SelectSettingsTab(string selected)
+        {
+            m_RebindOperation?.Cancel();
+            foreach (string tab in SettingsTabs)
+            {
+                m_Root.Q("Pause" + tab + "Page").EnableInClassList("lf-hidden", tab != selected);
+                m_Root.Q<Button>("Pause" + tab).EnableInClassList("lf-selected", tab == selected);
+            }
+        }
+
+        static void OnInvertYChanged(ChangeEvent<bool> evt) =>
+            GameSettings.Instance.InvertLookY = evt.newValue;
+
+        static void OnVolumeChanged(ChangeEvent<float> evt)
+        {
+            ConfigVar volume = ((Slider)evt.currentTarget).name switch
+            {
+                "PauseMasterVolume" => SoundMixer.soundMasterVol,
+                "PauseMusicVolume" => SoundMixer.soundMusicVol,
+                _ => SoundMixer.soundSFXVol
+            };
+            volume.Value = evt.newValue.ToString(CultureInfo.InvariantCulture);
         }
 
         void RefreshSensitivitySlider()
@@ -143,21 +254,36 @@ namespace Unity.MP_FPS
             m_CameraFovSlider.label = $"Camera FOV: {GameSettings.Instance.CameraFov:0}";
         }
 
-        void RefreshShrinkControls()
+        void RefreshToggleSelfResize()
         {
-            m_HoldToShrinkToggle.SetValueWithoutNotify(GameSettings.Instance.HoldToShrink);
-            RefreshShrinkBinding();
-            RefreshGrenadeBinding();
+            m_ToggleSelfResize.SetValueWithoutNotify(
+                GameSettings.Instance.ToggleSelfResize);
         }
 
-        void OnHoldToShrinkChanged(ChangeEvent<bool> evt)
+        void OnToggleSelfResizeChanged(ChangeEvent<bool> evt)
         {
-            GameSettings.Instance.HoldToShrink = evt.newValue;
+            GameSettings.Instance.ToggleSelfResize = evt.newValue;
         }
 
-        void StartShrinkRebind()
+        void StartSelfShrinkRebind() => StartRebind(
+            InputSystemManager.SelfShrinkActionName, m_SelfShrinkBindingButton);
+
+        void StartSelfGrowRebind() => StartRebind(
+            InputSystemManager.SelfGrowActionName, m_SelfGrowBindingButton);
+
+        void StartReflectRebind() => StartRebind(
+            InputSystemManager.ReflectActionName, m_ReflectBindingButton);
+
+        void StartUtilityRebind() => StartRebind(
+            InputSystemManager.UtilityActionName, m_UtilityBindingButton);
+
+        void StartCardTestingRebind() => StartRebind(
+            InputSystemManager.CardTestingActionName,
+            m_CardTestingBindingButton);
+
+        void StartRebind(string actionName, Button bindingButton)
         {
-            if (m_ShrinkRebindOperation != null || m_GrenadeRebindOperation != null)
+            if (m_RebindOperation != null)
             {
                 return;
             }
@@ -168,129 +294,85 @@ namespace Unity.MP_FPS
             }
 
             var controls = (InputSystem_Actions)user.actions;
-            var shrinkAction = controls.UI.RightClick;
-            shrinkAction.Disable();
-            m_ShrinkBindingButton.text = "Press a key or mouse button...";
+            var action = GetAction(controls, actionName);
+            action.Disable();
+            bindingButton.text = "Press a key or mouse button...";
 
-            m_ShrinkRebindOperation = shrinkAction.PerformInteractiveRebinding(0)
+            m_RebindOperation = action.PerformInteractiveRebinding(0)
                 .WithControlsExcluding("<Mouse>/position")
                 .WithControlsExcluding("<Mouse>/delta")
                 .WithControlsExcluding("<Mouse>/scroll")
                 .WithCancelingThrough("<Keyboard>/escape")
-                .OnCancel(_ => FinishShrinkRebind(false))
-                .OnComplete(_ => FinishShrinkRebind(true))
+                .OnCancel(_ => FinishRebind(false))
+                .OnComplete(_ => FinishRebind(true))
                 .Start();
         }
 
-        void FinishShrinkRebind(bool saveBinding)
+        void FinishRebind(bool saveBinding)
         {
-            if (m_ShrinkRebindOperation == null)
+            if (m_RebindOperation == null)
             {
                 return;
             }
 
-            var shrinkAction = m_ShrinkRebindOperation.action;
+            var action = m_RebindOperation.action;
             if (!saveBinding)
             {
                 m_IgnorePauseToggleFrame = Time.frameCount;
             }
-            m_ShrinkRebindOperation.Dispose();
-            m_ShrinkRebindOperation = null;
-            shrinkAction.Enable();
+
+            m_RebindOperation.Dispose();
+            m_RebindOperation = null;
+            action.Enable();
 
             if (saveBinding)
             {
-                if (InputSystemManager.TryGetFirstInputUser(out var user))
-                {
-                    var controls = (InputSystem_Actions)user.actions;
-                    InputSystemManager.SaveShrinkBinding(controls);
-                }
+                InputSystemManager.SaveGameplayBinding(action);
             }
 
-            RefreshShrinkBinding();
+            RefreshBindings();
         }
 
-        void RefreshShrinkBinding()
+        void RefreshBindings()
         {
             if (!InputSystemManager.TryGetFirstInputUser(out var user))
             {
-                m_ShrinkBindingButton.text = "Shrink Binding: Unavailable";
+                m_SelfShrinkBindingButton.text = "Self Shrink Binding: Unavailable";
+                m_SelfGrowBindingButton.text = "Self Grow Binding: Unavailable";
+                m_ReflectBindingButton.text = "Reflect Shield Binding: Unavailable";
+                m_UtilityBindingButton.text = "Utility Ability Binding: Unavailable";
+                m_CardTestingBindingButton.text =
+                    "Card Testing Binding: Unavailable";
                 return;
             }
 
             var controls = (InputSystem_Actions)user.actions;
-            string bindingPath = controls.UI.RightClick.bindings[0].effectivePath;
-            string displayName = InputControlPath.ToHumanReadableString(bindingPath,
-                InputControlPath.HumanReadableStringOptions.OmitDevice);
-            m_ShrinkBindingButton.text = $"Shrink Binding: {displayName}";
+            SetBindingButtonText(m_SelfShrinkBindingButton, "Self Shrink Binding",
+                InputSystemManager.GetGameplayAction(controls,
+                    InputSystemManager.SelfShrinkActionName));
+            SetBindingButtonText(m_SelfGrowBindingButton, "Self Grow Binding",
+                InputSystemManager.GetGameplayAction(controls,
+                    InputSystemManager.SelfGrowActionName));
+            SetBindingButtonText(m_ReflectBindingButton, "Reflect Shield Binding",
+                InputSystemManager.GetGameplayAction(controls,
+                    InputSystemManager.ReflectActionName));
+            SetBindingButtonText(m_UtilityBindingButton, "Utility Ability Binding",
+                InputSystemManager.GetGameplayAction(controls,
+                    InputSystemManager.UtilityActionName));
+            SetBindingButtonText(m_CardTestingBindingButton,
+                "Card Testing Binding",
+                InputSystemManager.GetGameplayAction(controls,
+                    InputSystemManager.CardTestingActionName));
         }
 
-        void StartGrenadeRebind()
+        static InputAction GetAction(InputSystem_Actions controls, string actionName)
         {
-            if (m_GrenadeRebindOperation != null || m_ShrinkRebindOperation != null)
-            {
-                return;
-            }
-
-            if (!InputSystemManager.TryGetFirstInputUser(out var user))
-            {
-                return;
-            }
-
-            var controls = (InputSystem_Actions)user.actions;
-            var grenadeAction = controls.FPS.ShootGrenade;
-            grenadeAction.Disable();
-            m_GrenadeBindingButton.text = "Press a key or mouse button...";
-
-            m_GrenadeRebindOperation = grenadeAction.PerformInteractiveRebinding(0)
-                .WithControlsExcluding("<Mouse>/position")
-                .WithControlsExcluding("<Mouse>/delta")
-                .WithControlsExcluding("<Mouse>/scroll")
-                .WithCancelingThrough("<Keyboard>/escape")
-                .OnCancel(_ => FinishGrenadeRebind(false))
-                .OnComplete(_ => FinishGrenadeRebind(true))
-                .Start();
+            return InputSystemManager.GetGameplayAction(controls, actionName);
         }
 
-        void FinishGrenadeRebind(bool saveBinding)
+        static void SetBindingButtonText(Button button, string label, InputAction action)
         {
-            if (m_GrenadeRebindOperation == null)
-            {
-                return;
-            }
-
-            var grenadeAction = m_GrenadeRebindOperation.action;
-            if (!saveBinding)
-            {
-                m_IgnorePauseToggleFrame = Time.frameCount;
-            }
-
-            m_GrenadeRebindOperation.Dispose();
-            m_GrenadeRebindOperation = null;
-            grenadeAction.Enable();
-
-            if (saveBinding && InputSystemManager.TryGetFirstInputUser(out var user))
-            {
-                var controls = (InputSystem_Actions)user.actions;
-                InputSystemManager.SaveGrenadeBinding(controls);
-            }
-
-            RefreshGrenadeBinding();
-        }
-
-        void RefreshGrenadeBinding()
-        {
-            if (!InputSystemManager.TryGetFirstInputUser(out var user))
-            {
-                m_GrenadeBindingButton.text = "Toss Grenade Binding: Unavailable";
-                return;
-            }
-
-            var controls = (InputSystem_Actions)user.actions;
-            string bindingPath = controls.FPS.ShootGrenade.bindings[0].effectivePath;
-            string displayName = InputControlPath.ToHumanReadableString(bindingPath,
-                InputControlPath.HumanReadableStringOptions.OmitDevice);
-            m_GrenadeBindingButton.text = $"Toss Grenade Binding: {displayName}";
+            button.text = $"{label}: {InputSystemManager.GetBindingDisplayName(action)}";
         }
 
         static void OnResumePressed() => GameSettings.Instance.IsPauseMenuOpen = false;

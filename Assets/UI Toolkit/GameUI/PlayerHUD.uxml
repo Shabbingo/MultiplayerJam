@@ -1,20 +1,46 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
     <Style src="project://database/Assets/UI%20Toolkit/GameUI/PlayerHUD.uss?fileID=7433441132597879392&amp;guid=89bbe73027f904b8da50bf55484c285f&amp;type=3#PlayerHUD"/>
-    <ui:VisualElement name="weapon-info-container" picking-mode="Ignore">
-        <ui:Label name="weapon-type-label" text="Weapon Name" enabled="true" style="display: none;"/>
-        <ui:Label name="reloading-label" text="RELOADING"/>
-        <ui:VisualElement name="weapon-icon" style="display: none;"/>
-        <ui:VisualElement name="ammo-container">
-            <ui:Label name="ammo-label" text="0 / 0"/>
-            <ui:Label name="ammo-reserve-label" text="Reserve: &#8734;" style="display: none;"/>
-            <ui:ProgressBar value="22" title="AMMO" name="player-ammo-bar" class="kits-progress-bar kits-ammo-bar"/>
-        </ui:VisualElement>
-    </ui:VisualElement>
-    <ui:VisualElement name="health-info-container" picking-mode="Ignore">
-        <ui:ProgressBar value="63.8" title="HEALTH" name="player-health-bar" class="kits-progress-bar"/>
-        <ui:ProgressBar name="player-stamina-bar" low-value="0" high-value="5" value="5" title="SHRINK" class="kits-progress-bar kits-shrink-resource-bar"/>
-    </ui:VisualElement>
     <ui:VisualElement name="reticle-container" picking-mode="Ignore">
         <ui:VisualElement name="player-reticle" picking-mode="Ignore"/>
+        <ui:VisualElement name="reload-ring" picking-mode="Ignore"/>
+        <ui:VisualElement name="utility-active-ring" picking-mode="Ignore"/>
+        <ui:VisualElement name="reflect-reticle" picking-mode="Ignore"/>
+        <ui:Label name="utility-reticle-time" picking-mode="Ignore"/>
+    </ui:VisualElement>
+    <ui:VisualElement name="hud-top" picking-mode="Ignore">
+        <ui:Label name="hud-round" picking-mode="Ignore"/>
+        <ui:VisualElement name="hud-cards" picking-mode="Ignore"/>
+    </ui:VisualElement>
+    <ui:VisualElement name="center-dock" picking-mode="Ignore">
+        <ui:Label name="reflect-charge-label" picking-mode="Ignore"/>
+        <ui:VisualElement class="dock-row" picking-mode="Ignore">
+            <ui:VisualElement class="dock-side dock-ammo" picking-mode="Ignore">
+                <ui:Label text="LEFT HAND" class="dock-caption" picking-mode="Ignore"/>
+                <ui:Label name="shrink-ammo-label" class="dock-value" picking-mode="Ignore"/>
+            </ui:VisualElement>
+            <ui:VisualElement class="dock-vitals" picking-mode="Ignore">
+                <ui:VisualElement name="shield-row" class="dock-vital" picking-mode="Ignore">
+                    <ui:Label name="grace-shield-label" class="dock-meter-label" picking-mode="Ignore"/>
+                    <ui:ProgressBar name="grace-shield-bar" class="dock-meter" picking-mode="Ignore"/>
+                </ui:VisualElement>
+                <ui:VisualElement class="dock-vital" picking-mode="Ignore">
+                    <ui:Label name="health-label" class="dock-meter-label" picking-mode="Ignore"/>
+                    <ui:ProgressBar name="player-health-bar" class="dock-meter" picking-mode="Ignore"/>
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement name="utility-ability-container" class="dock-side dock-utility" picking-mode="Ignore">
+                <ui:Label name="utility-ability-label" class="dock-caption" picking-mode="Ignore"/>
+                <ui:VisualElement class="dock-utility-readouts" picking-mode="Ignore">
+                    <ui:VisualElement name="utility-cooldown-dial" picking-mode="Ignore"/>
+                    <ui:Label name="utility-status-label" class="dock-utility-status" picking-mode="Ignore"/>
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+    <ui:VisualElement name="damage-indicator-layer" picking-mode="Ignore">
+        <ui:VisualElement name="damage-indicator-left" picking-mode="Ignore" class="damage-indicator damage-indicator-side damage-indicator-left"/>
+        <ui:VisualElement name="damage-indicator-right" picking-mode="Ignore" class="damage-indicator damage-indicator-side damage-indicator-right"/>
+        <ui:VisualElement name="damage-indicator-front" picking-mode="Ignore" class="damage-indicator damage-indicator-horizontal damage-indicator-front"/>
+        <ui:VisualElement name="damage-indicator-rear" picking-mode="Ignore" class="damage-indicator damage-indicator-horizontal damage-indicator-rear"/>
     </ui:VisualElement>
 </ui:UXML>

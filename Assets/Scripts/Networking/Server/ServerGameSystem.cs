@@ -1,5 +1,6 @@
 using UnityEngine;
 using System;
+using System.Collections.Generic;
 using Gameplay.Leaderboard;
 using Unity.Burst;
 using Unity.CharacterController;
@@ -10,6 +11,7 @@ using Unity.Physics;
 using Random = Unity.Mathematics.Random;
 using Unity.Transforms;
 using Collider = UnityEngine.Collider;
+using Unity.MP_FPS.Cards;
 
 namespace Unity.MP_FPS
 {
@@ -21,13 +23,27 @@ namespace Unity.MP_FPS
     [BurstCompile]
     public partial struct ServerGameSystem : ISystem
     {
+        private const float RespawnDelay = 5f;
+        private const float DeathPresentationLifetime = 4.25f;
+        private struct DeadPlayerPresentation : IComponentData
+        {
+            public float Remaining;
+        }
+        private struct LastDeathVariant : IComponentData
+        {
+            public byte Value;
+        }
+        private const float MinimumSpawnSeparation = 5f;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void Init()
         {
             _overlapColliders = new Collider[16];
+            _reservedSpawnPositions = new List<Vector3>();
         }
         
         private static Collider[] _overlapColliders = new Collider[16];
+        private static List<Vector3> _reservedSpawnPositions = new();
         private ComponentLookup<JoinedClient> _joinedClientLookup;
 
         public void OnCreate(ref SystemState state)
@@ -71,7 +87,12 @@ namespace Unity.MP_FPS
                 state.EntityManager.DestroyEntity(SystemAPI.GetSingletonEntity<DisableCharacterDynamicContacts>());
             }
 
+            // ECS instantiation is deferred, so physics cannot see another player
+            // queued earlier in this same tick. Reserve every chosen point locally.
+            _reservedSpawnPositions.Clear();
             HandleJoinRequests(ref state, gameplayMapsEntity, playerEntityPrefabs, ecb);
+            HandleKickRequests(ref state, ecb);
+            HandlePendingDisconnects(ref state, ecb);
             HandlePlayerDeathAndRespawn(ref state, ecb);
         }
 
@@ -96,7 +117,17 @@ namespace Unity.MP_FPS
                 if (evt.State == ConnectionState.State.Disconnected)
                 {
                     var networkId = evt.Id.Value;
-                    Debug.Log($"[Server] Client with NetworkId {networkId} has disconnected.");
+                    string disconnectedPlayer = $"Client {networkId}";
+                    if (_joinedClientLookup.HasComponent(evt.ConnectionEntity))
+                    {
+                        string joinedName = _joinedClientLookup[evt.ConnectionEntity].PlayerName.ToString();
+                        if (!string.IsNullOrWhiteSpace(joinedName))
+                        {
+                            disconnectedPlayer = joinedName;
+                        }
+                    }
+
+                    Debug.Log($"[Server] {disconnectedPlayer} Disconnected");
 
                     // Find and destroy the player character entity by querying for its GhostOwner.
                     foreach (var (ghostOwner, entity) in SystemAPI.Query<RefRO<GhostOwner>>().WithEntityAccess())
@@ -121,7 +152,14 @@ namespace Unity.MP_FPS
                     }
 
                     RemovePlayerFromLeaderboard(networkId);
-                    clientsMap.ElementAt(networkId) = default;
+                    state.World.GetExistingSystemManaged<PlayerRunModifierStoreSystem>()
+                        ?.Remove(networkId);
+                    // A connection can fail before its map entry has completed setup.
+                    // Treat that as a normal disconnect instead of throwing while cleaning up.
+                    if ((uint)networkId < (uint)clientsMap.Length)
+                    {
+                        clientsMap.ElementAt(networkId) = default;
+                    }
                 }
             }
 
@@ -172,7 +210,7 @@ namespace Unity.MP_FPS
         [BurstDiscard]
         private void AddDeathToLeaderboard(int networkId)
         {
-            LeaderboardManager.Instance.AddDeath(networkId);
+            LeaderboardManager.ServerInstance?.AddDeath(networkId);
         }
         
         // Add near the top of the struct/class:
@@ -185,7 +223,7 @@ namespace Unity.MP_FPS
         [BurstDiscard]
         private void RemovePlayerFromLeaderboard(int networkId)
         {
-            LeaderboardManager.Instance.RemovePlayer(networkId);
+            LeaderboardManager.ServerInstance?.RemovePlayer(networkId);
         }
 
         private void SpawnPlayerCharacter(ref SystemState state, EntityCommandBuffer ecb, Entity connectionEntity, FixedString64Bytes playerName, int characterIndex)
@@ -203,33 +241,58 @@ namespace Unity.MP_FPS
             // Instantiate the player entity
             var playerEntityPrefab = playerEntityPrefabs.PlayerRifleEntityPrefab;
             var playerEntity = ecb.Instantiate(playerEntityPrefab);
+            var modifierStore = state.World.GetExistingSystemManaged<PlayerRunModifierStoreSystem>();
+            PlayerModifierStacks modifiers = modifierStore != null
+                ? modifierStore.GetOrCreate(ownerNetworkId.Value)
+                : default;
 
             // Every player starts with the automatic rifle. Weapon selection is handled in-game.
             var weaponId = WeaponManager.PrimaryWeaponId;
             
-            var weaponData = WeaponManager.Instance.WeaponRegistry.GetWeaponData(weaponId);
-            var magazineSize = weaponData != null ? weaponData.MagazineSize : 30; // Default to 30 if weapon not found
-            var secondaryWeaponData = WeaponManager.Instance.WeaponRegistry.GetWeaponData(
-                WeaponManager.SecondaryWeaponId);
+            var primaryProfile = WeaponManager.Instance.ResolveRuntimeProfile(
+                weaponId, in modifiers);
+            var secondaryProfile = WeaponManager.Instance.ResolveRuntimeProfile(
+                WeaponManager.SecondaryWeaponId, in modifiers);
+            int magazineSize = primaryProfile.SourceProfile != null
+                ? primaryProfile.MagazineSize
+                : 30;
+            var playerEffects = PlayerEffectResolver.Resolve(in modifiers,
+                WeaponManager.Instance.CardModifierCatalog);
+            float normalMaximumHealth = FirstPersonController.DefaultNormalMaxHealth *
+                (1f + playerEffects.HealthBonus);
             var initialControllerState = new FirstPersonController.ControllerState();
             initialControllerState.PrimaryWeaponAmmo = magazineSize;
-            initialControllerState.SecondaryWeaponAmmo = secondaryWeaponData != null
-                ? secondaryWeaponData.MagazineSize
+            initialControllerState.SecondaryWeaponAmmo = secondaryProfile.SourceProfile != null
+                ? secondaryProfile.MagazineSize
                 : 0;
 
             ecb.SetComponent(playerEntity, new GhostOwner { NetworkId = ownerNetworkId.Value });
+            ecb.SetComponent(playerEntity, modifiers);
             ecb.AddComponent(playerEntity, new PlayerClientCommandInputLookup { ClientCommandInputEntity = clientInputEntity });
             ecb.SetComponent(playerEntity, new PredictedPlayerGhost
             {
                 InputIndex = 0,
-                MaxHealth = 100f,
-                CurrentHealth = 100f,
+                MaxHealth = normalMaximumHealth,
+                NormalSizeHealth = normalMaximumHealth,
+                CurrentHealth = normalMaximumHealth,
+                SizeState = FirstPersonController.NormalSizeState,
                 ControllerState = initialControllerState,
                 EquippedWeaponID = weaponId,
                 CurrentAmmo = magazineSize,
-                SecondaryWeaponCooldown = secondaryWeaponData != null
-                    ? secondaryWeaponData.CooldownInMs
-                    : 0f
+                SecondaryWeaponCooldown = secondaryProfile.SourceProfile != null
+                    ? secondaryProfile.FireInterval
+                    : 0f,
+                MaxReflectCharges = 1 + playerEffects.ExtraReflectCharges,
+                ReflectCharges = 1 + playerEffects.ExtraReflectCharges,
+                GraceShieldAmount = GraceShieldState.DefaultMaximum,
+                GraceShieldMaximum = GraceShieldState.DefaultMaximum,
+                GraceShieldRechargeDelayRemaining = 0f
+            });
+            ecb.AddComponent(playerEntity, new GraceShieldState
+            {
+                Amount = GraceShieldState.DefaultMaximum,
+                Maximum = GraceShieldState.DefaultMaximum,
+                RechargeDelayRemaining = 0f
             });
             ecb.AddComponent(playerEntity, new PlayerCharacterInitialized());
             ecb.SetComponentEnabled<PlayerCharacterInitialized>(playerEntity, false);
@@ -246,51 +309,127 @@ namespace Unity.MP_FPS
             var clientsMap = SystemAPI.GetSingletonBuffer<ClientsMap>();
             clientsMap.ElementAt(ownerNetworkId.Value).PlayerEntity = playerEntity;
 
-            if (!SystemAPI.HasComponent<JoinedClient>(connectionEntity))
+            var joinedClient = new JoinedClient
             {
-                // Update the connection's JoinedClient component with the new player entity
-                ecb.AddComponent(connectionEntity, new JoinedClient
-                {
-                    PlayerEntity = playerEntity, PlayerName = playerName, CharacterIndex = characterIndex
-                });
+                PlayerEntity = playerEntity,
+                PlayerName = playerName,
+                CharacterIndex = characterIndex
+            };
+            if (SystemAPI.HasComponent<JoinedClient>(connectionEntity))
+            {
+                // This also replaces the null PlayerEntity stored while a late
+                // joiner was spectating the previous round.
+                ecb.SetComponent(connectionEntity, joinedClient);
+            }
+            else
+            {
+                ecb.AddComponent(connectionEntity, joinedClient);
             }
 
             ecb.AppendToBuffer(connectionEntity, new LinkedEntityGroup { Value = playerEntity });
+            if (!SystemAPI.HasComponent<NetworkStreamInGame>(connectionEntity))
+                ecb.AddComponent(connectionEntity, new NetworkStreamInGame());
+        }
+
+        private void RegisterSpectatingClient(EntityCommandBuffer ecb,
+            Entity connectionEntity, FixedString64Bytes playerName,
+            int characterIndex)
+        {
+            // A player joining after combat has started belongs to the match, but
+            // must not create a combatant part-way through the current round. The
+            // round director will include this connection when it queues everyone
+            // for the next round's respawn.
+            ecb.AddComponent(connectionEntity, new JoinedClient
+            {
+                PlayerEntity = Entity.Null,
+                PlayerName = playerName,
+                CharacterIndex = characterIndex
+            });
             ecb.AddComponent(connectionEntity, new NetworkStreamInGame());
+        }
+
+        [BurstDiscard]
+        private static bool MustSpectateUntilNextRound()
+        {
+            RoundPhase phase = LeaderboardManager.ServerInstance?.Phase ??
+                               RoundPhase.WaitingForPlayers;
+            return phase is RoundPhase.Combat or RoundPhase.Drafting or
+                RoundPhase.MatchEnded;
         }
 
         void HandlePlayerDeathAndRespawn(ref SystemState state, EntityCommandBuffer ecb)
         {
             var clientsMap = SystemAPI.GetSingletonBuffer<ClientsMap>();
 
-            // --- Part 1: Detect Death and Destroy Player Entity ---
-            foreach (var (playerGhost, ghostOwner, entity) in
-                     SystemAPI.Query<RefRO<PredictedPlayerGhost>, RefRO<GhostOwner>>().WithEntityAccess())
+            // Account for death immediately and retain the ghost for presentation.
+            foreach (var (playerGhost, ghostOwner, transform, entity) in
+                     SystemAPI.Query<RefRW<PredictedPlayerGhost>, RefRO<GhostOwner>, RefRO<LocalTransform>>()
+                         .WithEntityAccess())
             {
-                if (playerGhost.ValueRO.CurrentHealth <= 0)
+                if (playerGhost.ValueRO.CurrentHealth <= 0f)
                 {
+                    if (SystemAPI.HasComponent<DeadPlayerPresentation>(entity))
+                        continue;
+
                     var networkId = ghostOwner.ValueRO.NetworkId;
                     var connectionEntity = clientsMap[ghostOwner.ValueRO.NetworkId].ConnectionEntity;
+                    // Weapon kills have already been reported by the damage system.
+                    // This also captures environmental and self-inflicted deaths.
+                    LeaderboardManager.ServerInstance?.AddDeath(networkId);
 
-                    // Add a respawn timer to the connection
-                    if (!SystemAPI.HasComponent<PendingRespawn>(connectionEntity))
+                    // In the round-card mode a death eliminates the player until every
+                    // draft pick is complete. The round director queues all players at
+                    // once when the next round is ready to begin.
+                    bool shouldRespawnNow =
+                        LeaderboardManager.ShouldScheduleImmediateRespawn(networkId);
+                    if (shouldRespawnNow &&
+                        !SystemAPI.HasComponent<PendingRespawn>(connectionEntity))
                     {
                         Debug.Log($"[Server] Player {entity} has died. Starting respawn timer for connection {connectionEntity}.");
-                        ecb.AddComponent(connectionEntity, new PendingRespawn { RespawnTimer = 5f });
-                    }
-                    
-                    if (SystemAPI.HasComponent<PlayerClientCommandInputLookup>(entity))
-                    {
-                        var inputLookup = SystemAPI.GetComponent<PlayerClientCommandInputLookup>(entity);
-                        if (SystemAPI.Exists(inputLookup.ClientCommandInputEntity))
+                        ecb.AddComponent(connectionEntity, new PendingRespawn
                         {
-                            ecb.DestroyEntity(inputLookup.ClientCommandInputEntity);
-                        }
+                            RespawnTimer = RespawnDelay
+                        });
+                        SendRespawnState(ecb, connectionEntity, true, RespawnDelay);
+
+                    }
+                    else if (!shouldRespawnNow)
+                    {
+                        Debug.Log($"[Server] Player {networkId} is eliminated until the next round.");
                     }
 
-                    // Destroy the player character entity
-                    ecb.DestroyEntity(entity);
+                    if (!playerGhost.ValueRO.WasKilledByOpponent(networkId))
+                    {
+                        DespawnPlayer(ref state, ecb, entity);
+                        continue;
+                    }
+
+                    byte variant;
+                    if (SystemAPI.HasComponent<LastDeathVariant>(connectionEntity))
+                    {
+                        var last = SystemAPI.GetComponentRW<LastDeathVariant>(connectionEntity);
+                        variant = (byte)(1 - last.ValueRO.Value);
+                        last.ValueRW.Value = variant;
+                    }
+                    else
+                    {
+                        variant = (byte)(Unity.Mathematics.math.hash(new Unity.Mathematics.uint2(
+                            playerGhost.ValueRO.LastHitTick, unchecked((uint)networkId))) & 1u);
+                        ecb.AddComponent(connectionEntity, new LastDeathVariant { Value = variant });
+                    }
+                    playerGhost.ValueRW.DeathVariant = variant;
+                    ecb.AddComponent(entity, new DeadPlayerPresentation { Remaining = DeathPresentationLifetime });
                 }
+            }
+
+            foreach (var (presentation, entity) in SystemAPI.Query<RefRW<DeadPlayerPresentation>>()
+                         .WithEntityAccess())
+            {
+                presentation.ValueRW.Remaining -= SystemAPI.Time.DeltaTime;
+                if (presentation.ValueRO.Remaining > 0f)
+                    continue;
+
+                DespawnPlayer(ref state, ecb, entity);
             }
 
             // --- Part 2: Countdown Timers and Respawn Players ---
@@ -302,6 +441,7 @@ namespace Unity.MP_FPS
                 if (pendingRespawn.ValueRO.RespawnTimer <= 0f)
                 {
                     Debug.Log($"[Server] Respawning player for connection {entity}.");
+                    SendRespawnState(ecb, entity, false, RespawnDelay);
 
                     if (_joinedClientLookup.HasComponent(entity))
                     {
@@ -323,21 +463,151 @@ namespace Unity.MP_FPS
             }
         }
 
+        private static void DespawnPlayer(ref SystemState state, EntityCommandBuffer ecb, Entity entity)
+        {
+            var manager = state.EntityManager;
+            if (manager.HasComponent<PlayerClientCommandInputLookup>(entity))
+            {
+                var input = manager.GetComponentData<PlayerClientCommandInputLookup>(entity).ClientCommandInputEntity;
+                if (manager.Exists(input))
+                    ecb.DestroyEntity(input);
+            }
+            ecb.DestroyEntity(entity);
+        }
+
+        private static void SendRespawnState(EntityCommandBuffer ecb,
+            Entity connectionEntity, bool isRespawning, float duration)
+        {
+            var rpcEntity = ecb.CreateEntity();
+            ecb.AddComponent(rpcEntity, new PlayerRespawnStateRpc
+            {
+                IsRespawning = isRespawning ? (byte)1 : (byte)0,
+                Duration = duration
+            });
+            ecb.AddComponent(rpcEntity, new SendRpcCommandRequest
+            {
+                TargetConnection = connectionEntity
+            });
+        }
+
         void HandleJoinRequests(ref SystemState state, Entity gameplayMapsEntity, PlayerEntityPrefabs playerEntityPrefabs, EntityCommandBuffer ecb)
         {
+            int joinedPlayerCount = 0;
+            var activeNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var joinedClient in SystemAPI.Query<RefRO<JoinedClient>>())
+            {
+                joinedPlayerCount++;
+                string activeName = joinedClient.ValueRO.PlayerName.ToString().Trim();
+                if (!string.IsNullOrWhiteSpace(activeName))
+                    activeNames.Add(activeName);
+            }
+
             foreach (var (request, rpcReceive, entity) in
                      SystemAPI.Query<RefRO<ClientJoinRequestRpc>, RefRW<ReceiveRpcCommandRequest>>().WithEntityAccess())
             {
-                if (SystemAPI.HasComponent<NetworkId>(rpcReceive.ValueRW.SourceConnection) &&
-                    !SystemAPI.HasComponent<NetworkStreamInGame>(rpcReceive.ValueRW.SourceConnection))
+                Entity connection = rpcReceive.ValueRW.SourceConnection;
+                string requestedName = request.ValueRO.PlayerName.ToString().Trim();
+                string clientBuildVersion = request.ValueRO.BuildVersion.ToString();
+
+                if (request.ValueRO.GameProtocolVersion != NetworkCompatibility.GameProtocolVersion ||
+                    !string.Equals(clientBuildVersion, Application.version, StringComparison.Ordinal))
                 {
-                    SpawnPlayerCharacter(ref state, ecb, rpcReceive.ValueRW.SourceConnection, request.ValueRO.PlayerName, request.ValueRO.CharacterIndex);
-                    
-                    var ownerNetworkId = SystemAPI.GetComponent<NetworkId>(rpcReceive.ValueRW.SourceConnection);
-                    AddPlayerToLeaderboard(ownerNetworkId.Value, request.ValueRO.PlayerName);
+                    RejectConnection(ref state, ecb, connection,
+                        $"Client/server version mismatch (client {clientBuildVersion}, server {Application.version})");
+                }
+                else if (joinedPlayerCount >= GameManager.MaxPlayer)
+                {
+                    RejectConnection(ref state, ecb, connection, "Server Full");
+                }
+                else if (string.IsNullOrWhiteSpace(requestedName))
+                {
+                    RejectConnection(ref state, ecb, connection, "Player name cannot be empty");
+                }
+                else if (activeNames.Contains(requestedName))
+                {
+                    RejectConnection(ref state, ecb, connection,
+                        $"Player name '{requestedName}' is already in use");
+                }
+                else if (SystemAPI.HasComponent<NetworkId>(connection) &&
+                         !SystemAPI.HasComponent<NetworkStreamInGame>(connection))
+                {
+                    var acceptedName = new FixedString64Bytes();
+                    acceptedName.CopyFromTruncated(requestedName);
+                    var ownerNetworkId = SystemAPI.GetComponent<NetworkId>(connection);
+                    if (MustSpectateUntilNextRound())
+                    {
+                        RegisterSpectatingClient(ecb, connection, acceptedName,
+                            request.ValueRO.CharacterIndex);
+                        Debug.Log($"[Server] {acceptedName} joined during an active " +
+                                  "round and will spectate until the next round.");
+                    }
+                    else
+                    {
+                        SpawnPlayerCharacter(ref state, ecb, connection, acceptedName,
+                            request.ValueRO.CharacterIndex);
+                    }
+
+                    AddPlayerToLeaderboard(ownerNetworkId.Value, acceptedName);
+                    activeNames.Add(requestedName);
+                    joinedPlayerCount++;
                 }
 
                 ecb.DestroyEntity(entity);
+            }
+        }
+
+        static void RejectConnection(ref SystemState state, EntityCommandBuffer ecb,
+            Entity connection,
+            string reason)
+        {
+            var rpcEntity = ecb.CreateEntity();
+            var notice = new ServerDisconnectNoticeRpc();
+            notice.Reason.CopyFromTruncated(reason);
+            ecb.AddComponent(rpcEntity, notice);
+            ecb.AddComponent(rpcEntity, new SendRpcCommandRequest
+            {
+                TargetConnection = connection
+            });
+            var pendingDisconnect = new PendingServerDisconnect
+            {
+                SecondsRemaining = 0.5f
+            };
+            if (state.EntityManager.HasComponent<PendingServerDisconnect>(connection))
+                ecb.SetComponent(connection, pendingDisconnect);
+            else
+                ecb.AddComponent(connection, pendingDisconnect);
+            Debug.LogWarning($"[Server] Rejected connection: {reason}");
+        }
+
+        void HandleKickRequests(ref SystemState state, EntityCommandBuffer ecb)
+        {
+            foreach (var (request, entity) in
+                     SystemAPI.Query<RefRO<ServerKickRequest>>().WithEntityAccess())
+            {
+                string reason = request.ValueRO.Reason.ToString();
+                if (string.IsNullOrWhiteSpace(reason))
+                    reason = "Kicked by server";
+
+                RejectConnection(ref state, ecb, entity, reason);
+                ecb.RemoveComponent<ServerKickRequest>(entity);
+            }
+        }
+
+        void HandlePendingDisconnects(ref SystemState state, EntityCommandBuffer ecb)
+        {
+            foreach (var (pending, entity) in
+                     SystemAPI.Query<RefRW<PendingServerDisconnect>>().WithEntityAccess())
+            {
+                pending.ValueRW.SecondsRemaining -= SystemAPI.Time.DeltaTime;
+                if (pending.ValueRO.SecondsRemaining <= 0f &&
+                    !SystemAPI.HasComponent<NetworkStreamRequestDisconnect>(entity))
+                {
+                    ecb.AddComponent(entity, new NetworkStreamRequestDisconnect
+                    {
+                        Reason = NetworkStreamDisconnectReason.ConnectionClose
+                    });
+                    ecb.RemoveComponent<PendingServerDisconnect>(entity);
+                }
             }
         }
 
@@ -346,12 +616,17 @@ namespace Unity.MP_FPS
         {
             var spawnPointsQuery = SystemAPI.QueryBuilder().WithAll<SpawnPoint, LocalToWorld>().Build();
             var spawnPoints = spawnPointsQuery.ToComponentDataArray<LocalToWorld>(Allocator.Temp);
+            var livingPlayersQuery = SystemAPI.QueryBuilder()
+                .WithAll<PredictedPlayerGhost, LocalTransform>().Build();
+            var livingPlayerTransforms = livingPlayersQuery
+                .ToComponentDataArray<LocalTransform>(Allocator.Temp);
             ref FixedRandom random = ref SystemAPI.GetSingletonRW<FixedRandom>().ValueRW;
 
             if (spawnPoints.Length == 0)
             {
                 spawnPoint = default;
                 spawnPoints.Dispose();
+                livingPlayerTransforms.Dispose();
                 return false;
             }
 
@@ -364,28 +639,49 @@ namespace Unity.MP_FPS
             }
 
             int bestSpawnPointIndex = 0;
-            int minColliderCount = int.MaxValue;
+            float bestMinimumDistanceSq = float.NegativeInfinity;
+            float requiredDistanceSq = MinimumSpawnSeparation * MinimumSpawnSeparation;
 
             for (int i = 0; i < spawnPoints.Length; i++)
             {
-                int numColliders = UnityEngine.Physics.OverlapSphereNonAlloc(spawnPoints[i].Position, 2f,
+                Vector3 candidate = spawnPoints[i].Position;
+                int numColliders = UnityEngine.Physics.OverlapSphereNonAlloc(candidate,
+                    MinimumSpawnSeparation,
                     _overlapColliders, LayerMask.GetMask("ServerPlayer"));
+                float minimumDistanceSq = float.MaxValue;
+                foreach (var playerTransform in livingPlayerTransforms)
+                {
+                    minimumDistanceSq = Mathf.Min(minimumDistanceSq,
+                        (candidate - (Vector3)playerTransform.Position).sqrMagnitude);
+                }
 
-                if (numColliders == 0)
+                foreach (Vector3 reservedPosition in _reservedSpawnPositions)
+                {
+                    minimumDistanceSq = Mathf.Min(minimumDistanceSq,
+                        (candidate - reservedPosition).sqrMagnitude);
+                }
+
+                bool hasReservedConflict = minimumDistanceSq < requiredDistanceSq;
+                if (numColliders == 0 && !hasReservedConflict)
                 {
                     bestSpawnPointIndex = i;
                     break;
                 }
 
-                if (numColliders < minColliderCount)
+                // If every point is occupied, choose the one furthest from all live
+                // and already-queued players instead of stacking at index zero.
+                float score = minimumDistanceSq - numColliders * requiredDistanceSq;
+                if (score > bestMinimumDistanceSq)
                 {
-                    minColliderCount = numColliders;
+                    bestMinimumDistanceSq = score;
                     bestSpawnPointIndex = i;
                 }
             }
 
             spawnPoint = spawnPoints[bestSpawnPointIndex];
+            _reservedSpawnPositions.Add(spawnPoint.Position);
             spawnPoints.Dispose();
+            livingPlayerTransforms.Dispose();
             return true;
         }
     }

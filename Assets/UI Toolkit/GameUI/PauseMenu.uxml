@@ -1,18 +1,54 @@
-<ui:UXML xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" noNamespaceSchemaLocation="../../../UIElementsSchema/UIElements.xsd" editor-extension-mode="False">
-    <Style src="project://database/Assets/UI%20Toolkit/GameUI/GameUIStyleSheet.uss?fileID=7433441132597879392&amp;guid=35b9b2a65173fdb47ad41dfdb0b5a02a&amp;type=3#GameUIStyleSheet"/>
-    <ui:VisualElement name="Canvas" class="canvas canvas-transparent-background">
-        <ui:VisualElement name="Container" picking-mode="Ignore" class="container container-in-game">
-            <ui:VisualElement name="UIWrapper" picking-mode="Ignore">
-                <ui:VisualElement name="InGamePanel" picking-mode="Ignore">
-                    <ui:Slider label="Mouse Sensitivity: 1.50" low-value="0.1" high-value="5" value="1.5" show-input-field="true" name="MouseSensitivitySlider" class="sensitivity-slider"/>
-                    <ui:Slider label="Camera FOV: 75" low-value="60" high-value="110" value="75" show-input-field="true" name="CameraFovSlider" class="sensitivity-slider"/>
-                    <ui:Toggle label="Hold to Shrink (Off = Toggle)" value="true" name="HoldToShrinkToggle" class="shrink-mode-toggle"/>
-                    <ui:Button text="Shrink Binding: Right Button" name="ShrinkBindingButton" tabindex="0"/>
-                    <ui:Button text="Toss Grenade Binding: G" name="GrenadeBindingButton" tabindex="1"/>
-                    <ui:Button text="Resume" name="ResumeButton" tabindex="2" selectable="false" focusable="false"/>
-                    <ui:Button text="Main Menu" name="MainMenuButton" tabindex="3"/>
-                    <ui:Button text="Quit" name="QuitButton" tabindex="4"/>
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <Style src="LobbyFirst.uss" />
+    <ui:VisualElement name="Canvas" class="lf-screen pause-screen">
+        <ui:VisualElement name="PauseActions" class="lf-settings pause-panel pause-actions">
+            <ui:Label text="PAUSE" class="lf-title pause-title" />
+            <ui:Button text="Resume" name="ResumeButton" class="lf-primary" />
+            <ui:Button text="Settings" name="PauseSettingsButton" />
+            <ui:Button text="Main Menu" name="MainMenuButton" />
+            <ui:Button text="Quit" name="QuitButton" />
+        </ui:VisualElement>
+        <ui:VisualElement name="PauseSettings" class="lf-settings pause-panel lf-hidden">
+            <ui:Label text="SETTINGS" class="lf-title pause-title" />
+            <ui:VisualElement class="pause-tabs">
+                <ui:Button text="Controls" name="PauseControls" />
+                <ui:Button text="Audio" name="PauseAudio" />
+                <ui:Button text="Video" name="PauseVideo" />
+                <ui:Button text="Accessibility" name="PauseAccessibility" />
+            </ui:VisualElement>
+            <ui:ScrollView name="InGamePanel" class="pause-scroll">
+                <ui:VisualElement name="PauseControlsPage" class="pause-columns">
+                    <ui:VisualElement class="pause-section">
+                        <ui:Slider label="Mouse Sensitivity" low-value="0.1" high-value="5" value="1.5" show-input-field="true" name="MouseSensitivitySlider" />
+                        <ui:Toggle label="Invert Y" name="PauseInvertY" />
+                        <ui:Toggle label="Toggle Resize Keys (Off = Hold)" value="true" name="ToggleSelfResize" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="pause-section pause-bindings">
+                        <ui:Label text="Ability keybinds" class="pause-section-heading" />
+                        <ui:Button text="Self Shrink Binding: Ctrl" name="SelfShrinkBindingButton" />
+                        <ui:Button text="Self Grow Binding: Shift" name="SelfGrowBindingButton" />
+                        <ui:Button text="Reflect Shield Binding: F" name="ReflectBindingButton" />
+                        <ui:Button text="Utility Ability Binding: Right Button" name="UtilityBindingButton" />
+                        <ui:Button text="Card Testing Binding" name="CardTestingBindingButton" />
+                    </ui:VisualElement>
                 </ui:VisualElement>
+                <ui:VisualElement name="PauseAudioPage" class="pause-section lf-hidden">
+                    <ui:Slider label="Master volume" low-value="0" high-value="1" show-input-field="true" name="PauseMasterVolume" />
+                    <ui:Slider label="Music volume" low-value="0" high-value="1" show-input-field="true" name="PauseMusicVolume" />
+                    <ui:Slider label="Effects volume" low-value="0" high-value="1" show-input-field="true" name="PauseEffectsVolume" />
+                </ui:VisualElement>
+                <ui:VisualElement name="PauseVideoPage" class="pause-section lf-hidden">
+                    <ui:Slider label="Camera FOV" low-value="40" high-value="110" value="40" show-input-field="true" name="CameraFovSlider" />
+                    <ui:Label text="Display mode, graphics quality and FPS cap are available from Main Menu settings." class="lf-notice" />
+                </ui:VisualElement>
+                <ui:VisualElement name="PauseAccessibilityPage" class="pause-section lf-hidden">
+                    <ui:Label text="UI scale · WIP" class="lf-wip" />
+                    <ui:Label text="Reduced screen shake · WIP" class="lf-wip" />
+                    <ui:Label text="Reduced flashes · WIP" class="lf-wip" />
+                </ui:VisualElement>
+            </ui:ScrollView>
+            <ui:VisualElement class="lf-toolbar pause-footer">
+                <ui:Button text="Back" name="PauseSettingsBack" />
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>

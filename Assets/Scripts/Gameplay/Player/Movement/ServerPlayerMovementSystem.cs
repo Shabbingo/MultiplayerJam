@@ -22,6 +22,40 @@ namespace Unity.MP_FPS
         public int OwnerNetworkId;
         public uint SpawnTick;
         public uint WeaponId;
+        public int PelletIndex;
+        public float3 TargetPosition;
+        public float SignedSizeDelta;
+        public byte IsHoming;
+        public byte HasHomingTarget;
+        public byte TracksPlayers;
+        public byte TracksAim;
+        public float HomingTurnSpeed;
+        public byte HasExplosion;
+        public float ExplosionRadius;
+        public byte AppliesSlow;
+        public float SlowPercent;
+        public float SlowDuration;
+        public float ProjectileSpeed;
+        public float ProjectileLifetime;
+        public Cards.CardParticleStacks CardParticleStacks;
+        public int MaxBounces;
+        public float ProjectileScale;
+        public byte GrowsOverDistance;
+        public float BleedDamagePerSecond;
+        public float BleedDuration;
+        public float LifeStealPercent;
+        public float GrowthPerMetre;
+        public float BounceVelocityRetention;
+        public int WallPenetrations;
+        public float WallDamageRetention;
+        public float GravityWellPullStrength;
+        public byte UsesTrajectory;
+        public float3 TrajectoryOrigin;
+        public float3 TrajectoryInitialVelocity;
+        public float3 TrajectoryAcceleration;
+        public uint TrajectoryStartTick;
+        public float TrajectoryAgeOffset;
+        public float TrajectoryDistanceOffset;
     }
 
     struct VfxSpawnData
@@ -37,6 +71,7 @@ namespace Unity.MP_FPS
         public Collider Collider;
         public Vector3 Point;
         public Vector3 Normal;
+        public int WallsPenetrated;
     }
 
     [WorldSystemFilter(WorldSystemFilterFlags.ServerSimulation)]
@@ -44,15 +79,58 @@ namespace Unity.MP_FPS
     public partial class ServerPlayerMovementSystem : SingletonSystem<ServerPlayerMovementSystem>
     {
         private const int k_NumHistoryTicks = 20;
-        private static readonly int s_ShootableLayerMask = LayerMask.GetMask("Ground", "Default");
+        private const string k_UnpenetrableTag = "Unpenetrable";
+        private const float k_MaxClientLaunchPositionError = 1.5f;
+        private const float k_MinClientLaunchDirectionDot = 0.70710678f;
+        private const float k_MaxClientProjectileSpeed = 250f;
+        private const float k_MaxClientProjectileDownwardAcceleration = 200f;
+        private static readonly int s_ShootableLayerMask = LayerMask.GetMask(
+            "Ground", "Default");
         private NativeList<ClientCommandInput> m_ProcessedClientInputCommands;
         private ComponentLookup<PredictedClientInput> m_PredictedClientInputComponentLookup;
         private ComponentLookup<PredictedPlayerGhost> m_PlayerGhostLookup;
         private readonly RaycastHit[] m_HitscanCastResults = new RaycastHit[32];
         private readonly Dictionary<Entity, LagCompensatedHitboxHistory> m_LagCompensatedHitboxes = new();
+        private readonly Dictionary<int, GuidedAimRay> m_GuidedAimRays = new();
         private readonly Dictionary<Entity, float> m_ForcedFullSizeTimers = new();
         private readonly List<Entity> m_ForcedFullSizeEntitiesScratch = new();
         private readonly HashSet<Entity> m_PendingSelfGrowthChecks = new();
+        private readonly Dictionary<int, HitscanBloomState> m_HitscanBloomByPlayer = new();
+        private readonly List<int> m_HitscanBloomPlayersScratch = new();
+        private readonly Dictionary<int, float> m_ReflectActiveTimers = new();
+        private readonly Dictionary<int, float> m_ReflectSizeMultipliers = new();
+        private readonly List<int> m_ReflectPlayersScratch = new();
+        private readonly Dictionary<int, int> m_SecondChanceUsesConsumed = new();
+        private readonly Dictionary<int, Cards.ProjectileEmissionBudget> m_ProjectileEmissionByPlayer = new();
+        private readonly Dictionary<int, float> m_SecondChanceInvulnerabilityTimers = new();
+        private readonly Dictionary<int, float> m_ConservationCooldownTimers = new();
+        private readonly HashSet<Entity> m_HeavyFootedTriggeredThisAirborne = new();
+        private readonly Dictionary<int, uint> m_ChargeActivationTicks = new();
+        private readonly Dictionary<int, HashSet<int>> m_ChargeHitTargets = new();
+        private int m_SecondChanceRound = -1;
+        private readonly Dictionary<int, Entity> m_PlayerEntitiesByNetworkId = new();
+        private readonly HashSet<Entity> m_RuntimeAreaHitEntities = new();
+        private readonly List<BleedEffect> m_BleedEffects = new();
+
+        private struct BleedEffect
+        {
+            public Entity Target;
+            public int SourceNetworkId;
+            public float DamagePerSecond;
+            public float Remaining;
+        }
+
+        private struct HitscanBloomState
+        {
+            public float AdditionalSpreadDegrees;
+            public float RecoveryDegreesPerSecond;
+        }
+
+        private struct GuidedAimRay
+        {
+            public Vector3 Origin;
+            public Vector3 Direction;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void Init()
@@ -164,6 +242,21 @@ namespace Unity.MP_FPS
             m_ForcedFullSizeTimers.Clear();
             m_ForcedFullSizeEntitiesScratch.Clear();
             m_PendingSelfGrowthChecks.Clear();
+            m_HitscanBloomByPlayer.Clear();
+            m_ProjectileEmissionByPlayer.Clear();
+            m_HitscanBloomPlayersScratch.Clear();
+            m_ReflectActiveTimers.Clear();
+            m_ReflectSizeMultipliers.Clear();
+            m_ReflectPlayersScratch.Clear();
+            m_SecondChanceUsesConsumed.Clear();
+            m_SecondChanceInvulnerabilityTimers.Clear();
+            m_ConservationCooldownTimers.Clear();
+            m_HeavyFootedTriggeredThisAirborne.Clear();
+            m_ChargeActivationTicks.Clear();
+            m_ChargeHitTargets.Clear();
+            m_PlayerEntitiesByNetworkId.Clear();
+            m_RuntimeAreaHitEntities.Clear();
+            m_BleedEffects.Clear();
 
             var query = GetEntityQuery(typeof(PlayerControllerLink));
             foreach (var entity in query.ToEntityArray(Allocator.Temp))
@@ -187,7 +280,21 @@ namespace Unity.MP_FPS
             }
 
             uint serverTick = networkTime.ServerTick.TickIndexForValidTick;
+            // Refresh cached lookups before any tick work. Structural changes made
+            // after the previous update invalidate their safety handles.
+            ghostOwnerLookup.Update(this);
+            m_PlayerGhostLookup.Update(this);
+            m_PredictedClientInputComponentLookup.Update(this);
+
             UpdateForcedFullSizeEffects(deltaTime);
+            UpdateHitscanBloom(deltaTime);
+            UpdateSecondChanceRoundState();
+            UpdateReflectTimerDictionary(m_ReflectActiveTimers, deltaTime);
+            RemoveInactiveReflectSizeSnapshots();
+            UpdateReflectTimerDictionary(m_SecondChanceInvulnerabilityTimers,
+                deltaTime);
+            UpdateReflectTimerDictionary(m_ConservationCooldownTimers, deltaTime);
+            UpdateBleedEffects(deltaTime, serverTick);
 
             s_PlayerMovementActive = true;
             s_PlayerMovementTick = serverTick;
@@ -309,23 +416,159 @@ namespace Unity.MP_FPS
                 }
             }
 
-            ghostOwnerLookup.Update(this);
-            m_PlayerGhostLookup.Update(this);
-            m_PredictedClientInputComponentLookup.Update(this);
+            // Treat the lobby as an authoritative no-gameplay phase. This also
+            // protects against buffered input from the previous match and clients
+            // that have not yet presented their lobby UI.
+            if (LeaderboardManager.ServerInstance?.BlocksGameplayInput == true)
+            {
+                for (int commandIndex = 0; commandIndex < commands.Length;
+                     commandIndex++)
+                {
+                    ClientCommandInput commandInput = commands[commandIndex];
+                    commandInput.SuppressGameplayInput();
+                    commands[commandIndex] = commandInput;
+                }
+            }
 
             var predictedClientInputComponentLookup = m_PredictedClientInputComponentLookup;
             var playerGhostLookup = m_PlayerGhostLookup;
 
+            m_PlayerEntitiesByNetworkId.Clear();
+            foreach (var (owner, entity) in SystemAPI.Query<RefRO<GhostOwner>>()
+                         .WithAll<PredictedPlayerGhost>()
+                         .WithEntityAccess())
+            {
+                m_PlayerEntitiesByNetworkId[owner.ValueRO.NetworkId] = entity;
+            }
+
+            UpdateReflectChargeTimers(deltaTime);
+
+            // Resolve every shield press before processing any player's attack this
+            // tick, so protection never depends on ECS entity iteration order.
+            foreach (var (predictedPlayer, inputLookup, modifiers,
+                         controllerConsts, entity) in
+                     SystemAPI.Query<RefRW<PredictedPlayerGhost>,
+                             RefRO<PlayerClientCommandInputLookup>,
+                             RefRO<Cards.PlayerModifierStacks>,
+                             RefRO<PredictedPlayerControllerConsts>>()
+                         .WithAll<Simulate, GhostGameObjectLink>()
+                         .WithEntityAccess())
+            {
+                if (predictedPlayer.ValueRO.CurrentHealth <= 0f) continue;
+                var predictedClient = predictedClientInputComponentLookup[
+                    inputLookup.ValueRO.ClientCommandInputEntity];
+                var ghostLink = SystemAPI.ManagedAPI
+                    .GetComponent<GhostGameObjectLink>(entity);
+                var playerGhost = ghostLink.LinkedInstance
+                    .GetComponent<PlayerGhost>();
+                UtilityAbility resolvedUtility = playerGhost.ResolveUtilityAbility(
+                    predictedPlayer.ValueRO.SizeState, in modifiers.ValueRO);
+                if (predictedPlayer.ValueRO.ActiveUtilityAbility !=
+                    (int)resolvedUtility)
+                {
+                    predictedPlayer.ValueRW.UtilityEffectTimeRemaining = 0f;
+                }
+                predictedPlayer.ValueRW.ActiveUtilityAbility =
+                    (int)resolvedUtility;
+                for (int inputIndex = 0; inputIndex < predictedClient.InputCount; inputIndex++)
+                {
+                    var abilityInput = commands[
+                        predictedClient.BeginInputIndex + inputIndex];
+                    if (abilityInput.PlayerInput.ReflectPressed)
+                    {
+                        TryActivateReflect(entity, ref predictedPlayer.ValueRW);
+                    }
+                    if (abilityInput.PlayerInput.UtilityPressed)
+                    {
+                        TryActivateUtility(ref predictedPlayer.ValueRW,
+                            playerGhost,
+                            in modifiers.ValueRO,
+                            in controllerConsts.ValueRO.ControllerConsts,
+                            abilityInput.Tick.TickIndexForValidTick);
+                    }
+                }
+            }
+
             var projectileSpawnList = new NativeList<ProjectileSpawnData>(Allocator.Temp);
             var vfxSpawnList = new NativeList<VfxSpawnData>(Allocator.Temp);
 
-            foreach (var predictedPlayer in SystemAPI.Query<RefRW<PredictedPlayerGhost>>()
-                         .WithAll<Simulate>())
+            foreach (var (predictedPlayer, owner, modifiers, entity) in
+                     SystemAPI.Query<RefRW<PredictedPlayerGhost>, RefRO<GhostOwner>,
+                         RefRO<Cards.PlayerModifierStacks>>()
+                         .WithAll<Simulate>()
+                         .WithEntityAccess())
             {
+                predictedPlayer.ValueRW.ReflectShieldTimeRemaining =
+                    m_ReflectActiveTimers.TryGetValue(
+                        owner.ValueRO.NetworkId, out float shieldTimeRemaining)
+                        ? shieldTimeRemaining
+                        : 0f;
+                var playerEffects = Cards.PlayerEffectResolver.Resolve(in modifiers.ValueRO,
+                    WeaponManager.Instance?.CardModifierCatalog);
+                int secondChanceMaximum = playerEffects.LethalHitUses;
+                int secondChanceConsumed = m_SecondChanceUsesConsumed.TryGetValue(
+                    owner.ValueRO.NetworkId, out int consumedUses)
+                    ? consumedUses
+                    : 0;
+                predictedPlayer.ValueRW.SecondChanceUsesRemaining = Mathf.Max(0,
+                    secondChanceMaximum - secondChanceConsumed);
+                predictedPlayer.ValueRW.SecondChanceInvulnerabilityTimeRemaining =
+                    m_SecondChanceInvulnerabilityTimers.TryGetValue(
+                        owner.ValueRO.NetworkId, out float invulnerabilityRemaining)
+                        ? invulnerabilityRemaining
+                        : 0f;
+                if (EntityManager.HasComponent<GraceShieldState>(entity))
+                {
+                    GraceShieldState graceShield = EntityManager
+                        .GetComponentData<GraceShieldState>(entity);
+                    GetOvershieldTuning(entity, out float configuredMaximum,
+                        out _, out float rechargePerSecond);
+                    float previousMaximum = Mathf.Max(0f, graceShield.Maximum);
+                    if (!Mathf.Approximately(previousMaximum, configuredMaximum))
+                    {
+                        float fillFraction = previousMaximum > 0f
+                            ? Mathf.Clamp01(graceShield.Amount / previousMaximum)
+                            : 0f;
+                        graceShield.Maximum = configuredMaximum;
+                        graceShield.Amount = configuredMaximum * fillFraction;
+                    }
+                    else
+                    {
+                        graceShield.Maximum = configuredMaximum;
+                    }
+                    graceShield.Amount = Mathf.Clamp(graceShield.Amount, 0f,
+                        graceShield.Maximum);
+                    graceShield.RechargeDelayRemaining = Mathf.Max(0f,
+                        graceShield.RechargeDelayRemaining - deltaTime);
+                    if (graceShield.RechargeDelayRemaining <= 0f &&
+                        graceShield.Amount < graceShield.Maximum)
+                    {
+                        graceShield.Amount = Mathf.MoveTowards(
+                            graceShield.Amount, graceShield.Maximum,
+                            rechargePerSecond * deltaTime);
+                    }
+                    EntityManager.SetComponentData(entity, graceShield);
+                    predictedPlayer.ValueRW.GraceShieldAmount =
+                        graceShield.Amount;
+                    predictedPlayer.ValueRW.GraceShieldMaximum =
+                        graceShield.Maximum;
+                    predictedPlayer.ValueRW.GraceShieldRechargeDelayRemaining =
+                        graceShield.RechargeDelayRemaining;
+                }
                 if (predictedPlayer.ValueRO.WeaponCooldown < float.MaxValue)
                 {
                     predictedPlayer.ValueRW.WeaponCooldown += deltaTime;
                 }
+
+                predictedPlayer.ValueRW.CrossWeaponCooldownRemaining = Mathf.Max(
+                    0f, predictedPlayer.ValueRO.CrossWeaponCooldownRemaining -
+                        deltaTime);
+                predictedPlayer.ValueRW.UtilityCooldownTimeRemaining = Mathf.Max(
+                    0f, predictedPlayer.ValueRO.UtilityCooldownTimeRemaining -
+                        deltaTime);
+                predictedPlayer.ValueRW.UtilityEffectTimeRemaining = Mathf.Max(
+                    0f, predictedPlayer.ValueRO.UtilityEffectTimeRemaining -
+                        deltaTime);
 
 
                 if (predictedPlayer.ValueRO.EquippedWeaponID != WeaponManager.SecondaryWeaponId &&
@@ -334,31 +577,61 @@ namespace Unity.MP_FPS
                     predictedPlayer.ValueRW.SecondaryWeaponCooldown += deltaTime;
                 }
 
+                if (predictedPlayer.ValueRO.SecondaryIsReloading)
+                {
+                    predictedPlayer.ValueRW.SecondaryReloadTimer -= deltaTime;
+                    if (predictedPlayer.ValueRO.SecondaryReloadTimer <= 0f)
+                    {
+                        var secondaryWeapon = WeaponManager.Instance.ResolveRuntimeProfile(
+                            WeaponManager.SecondaryWeaponId, in modifiers.ValueRO);
+                        predictedPlayer.ValueRW.ControllerState.SecondaryWeaponAmmo =
+                            secondaryWeapon.SourceProfile != null
+                                ? secondaryWeapon.MagazineSize
+                                : 0;
+                        predictedPlayer.ValueRW.SecondaryReloadTimer = 0f;
+                        predictedPlayer.ValueRW.SecondaryIsReloading = false;
+                    }
+                }
+
                 if (predictedPlayer.ValueRO.ControllerState.IsReloadingState)
                 {
                     predictedPlayer.ValueRW.ReloadTimer -= deltaTime;
                     if (predictedPlayer.ValueRO.ReloadTimer <= 0f)
                     {
                         predictedPlayer.ValueRW.ControllerState.IsReloadingState = false;
-                        var weaponData =
-                            WeaponManager.Instance.WeaponRegistry.GetWeaponData(
-                                predictedPlayer.ValueRO.EquippedWeaponID);
-                        if (weaponData != null)
+                        var weaponProfile = WeaponManager.Instance.ResolveRuntimeProfile(
+                            predictedPlayer.ValueRO.EquippedWeaponID,
+                            in modifiers.ValueRO);
+                        if (weaponProfile.SourceProfile != null)
                         {
-                            predictedPlayer.ValueRW.CurrentAmmo = weaponData.MagazineSize;
+                            predictedPlayer.ValueRW.CurrentAmmo = weaponProfile.MagazineSize;
                         }
                     }
                 }
             }
 
-            foreach (var (predictedPlayer, inputLookup,
+            foreach (var (predictedPlayer, inputLookup, modifiers,
                          entity)
-                     in SystemAPI.Query<RefRW<PredictedPlayerGhost>, RefRO<PlayerClientCommandInputLookup>>()
+                     in SystemAPI.Query<RefRW<PredictedPlayerGhost>,
+                             RefRO<PlayerClientCommandInputLookup>,
+                             RefRO<Cards.PlayerModifierStacks>>()
                          .WithEntityAccess()
                          .WithAll<Simulate, GhostGameObjectLink>())
             {
+                if (predictedPlayer.ValueRO.CurrentHealth <= 0f) continue;
                 var ghostLink = SystemAPI.ManagedAPI.GetComponent<GhostGameObjectLink>(entity);
                 var playerGhost = ghostLink.LinkedInstance.GetComponent<PlayerGhost>();
+                int playerNetworkId = ghostOwnerLookup[entity].NetworkId;
+                var liveControllerState = predictedPlayer.ValueRO.ControllerState;
+                quaternion liveAimRotation = quaternion.Euler(
+                    math.radians(liveControllerState.PitchDegrees),
+                    math.radians(liveControllerState.YawDegrees),
+                    0f);
+                m_GuidedAimRays[playerNetworkId] = new GuidedAimRay
+                {
+                    Origin = playerGhost.CameraTarget.position,
+                    Direction = math.mul(liveAimRotation, new float3(0f, 0f, 1f))
+                };
                 var predictedClient = predictedClientInputComponentLookup[inputLookup.ValueRO.ClientCommandInputEntity];
                 if (predictedClient.InputCount > 0)
                 {
@@ -371,61 +644,74 @@ namespace Unity.MP_FPS
 
                     predictedPlayer.ValueRW.ControllerState.Shoot = false;
 
-                    // Apply weapon selection before reload/fire processing so the authoritative
-                    // server and client prediction use the same weapon for this input batch.
-                    for (int i = 0; i < predictedClient.InputCount; i++)
+                    if (commandInput.PlayerInput.Reload &&
+                        playerGhost.Controller.TryReloadBothWeapons(
+                            ref predictedPlayer.ValueRW, in modifiers.ValueRO))
                     {
-                        var selectionCommand = commands[i + predictedClient.BeginInputIndex];
-                        if (!selectionCommand.TryGetPlayerMovementInput(
-                                predictedPlayer.ValueRO.InputIndex, out var selectionInput))
-                        {
-                            continue;
-                        }
-
-                        if (selectionInput.SelectPrimaryWeapon)
-                        {
-                            WeaponManager.Instance.TryEquipWeapon(
-                                ref predictedPlayer.ValueRW, WeaponManager.PrimaryWeaponId);
-                        }
-                        else if (selectionInput.SelectSecondaryWeapon)
-                        {
-                            WeaponManager.Instance.TryEquipWeapon(
-                                ref predictedPlayer.ValueRW, WeaponManager.SecondaryWeaponId);
-                        }
+                        predictedPlayer.ValueRW.LastReloadTick = serverTick;
                     }
+                    // Clear obsolete secondary-fire state retained for snapshot compatibility.
+                    predictedPlayer.ValueRW.GrowShotPending = false;
+                    predictedPlayer.ValueRW.GrowShotReleaseTimer = 0f;
 
-                    var weaponBeforeGrenade = default(WeaponManager.TemporaryWeaponState);
-                    bool restoreWeaponAfterGrenade = commandInput.PlayerInput.TossGrenade &&
+                    predictedPlayer.ValueRW.ShrinkCastHeld = commandInput.PlayerInput.Shoot &&
+                        playerGhost.Controller.CanUseWeapon(
+                            in predictedPlayer.ValueRO,
+                            WeaponManager.PrimaryWeaponId) &&
+                        predictedPlayer.ValueRO.CurrentAmmo > 0 &&
+                        !predictedPlayer.ValueRO.ControllerState.IsReloadingState;
+                    var weaponBeforeAbility = default(WeaponManager.TemporaryWeaponState);
+                    uint abilityWeaponId = WeaponManager.PrimaryWeaponId;
+                    bool wantsToShoot = commandInput.PlayerInput.Shoot;
+                    bool restoreWeaponAfterAbility = wantsToShoot &&
                         WeaponManager.Instance.TryBeginTemporaryWeapon(
                             ref predictedPlayer.ValueRW,
-                            WeaponManager.SecondaryWeaponId,
-                            out weaponBeforeGrenade);
+                            abilityWeaponId,
+                            out weaponBeforeAbility);
 
-                    var weaponData =
-                        WeaponManager.Instance.WeaponRegistry.GetWeaponData(predictedPlayer.ValueRO.EquippedWeaponID);
+                    // Weapon fire is now primary/left-hand only. The right hand is
+                    // reserved for the utility ability.
+                    var runtimeProfile = WeaponManager.Instance.ResolveRuntimeProfile(
+                        abilityWeaponId, in modifiers.ValueRO);
+                    var weaponData = runtimeProfile.SourceProfile;
+                    bool autoReloadRequested = false;
                     if (weaponData != null)
                     {
-                        bool wantsToReload = commandInput.PlayerInput.Reload;
-                        bool wantsToShoot = commandInput.PlayerInput.Shoot ||
-                                            commandInput.PlayerInput.TossGrenade;
-                        bool mustReload = wantsToShoot && predictedPlayer.ValueRO.CurrentAmmo <= 0;
-
-                        if ((wantsToReload || mustReload) &&
-                            !predictedPlayer.ValueRO.ControllerState.IsReloadingState &&
-                            predictedPlayer.ValueRO.CurrentAmmo < weaponData.MagazineSize)
-                        {
-                            predictedPlayer.ValueRW.ControllerState.IsReloadingState = true;
-                            predictedPlayer.ValueRW.ReloadTimer = weaponData.ReloadTime;
-                            predictedPlayer.ValueRW.LastReloadTick = serverTick;
-                        }
+                        // Reload from the canonical weapon state after the temporary
+                        // weapon state is restored.
+                        autoReloadRequested = wantsToShoot &&
+                            predictedPlayer.ValueRO.CurrentAmmo <= 0;
 
                         if (wantsToShoot &&
+                            playerGhost.Controller.CanUseWeapon(
+                                in predictedPlayer.ValueRO, abilityWeaponId) &&
                             !predictedPlayer.ValueRO.ControllerState.IsReloadingState &&
                             predictedPlayer.ValueRO.CurrentAmmo > 0 &&
-                            predictedPlayer.ValueRO.WeaponCooldown >= weaponData.CooldownInMs)
+                            predictedPlayer.ValueRO.WeaponCooldown >= runtimeProfile.FireInterval)
                         {
+                            bool isFinalMagazineRound =
+                                predictedPlayer.ValueRO.CurrentAmmo == 1;
+                            float sizeOutputMultiplier = playerGhost.Controller
+                                .GetSizeOutputMultiplier(in predictedPlayer.ValueRO);
+                            float explosionOutputMultiplier = playerGhost.Controller
+                                .GetExplosionOutputMultiplier(in predictedPlayer.ValueRO);
+                            float weaponDamageMultiplier = playerGhost.Controller
+                                .GetWeaponDamageMultiplier(in predictedPlayer.ValueRO);
+                            Cards.SizeScaledWeaponOutput shotOutput = runtimeProfile
+                                .CreateSizeScaledOutput(sizeOutputMultiplier,
+                                    explosionOutputMultiplier,
+                                    weaponDamageMultiplier);
+                            float shotSignedSizeDelta = shotOutput.SignedSizeDelta *
+                                (isFinalMagazineRound
+                                    ? runtimeProfile.LastWordDamageMultiplier
+                                    : 1f);
                             predictedPlayer.ValueRW.WeaponCooldown = 0f;
                             predictedPlayer.ValueRW.CurrentAmmo--;
+                            autoReloadRequested =
+                                predictedPlayer.ValueRO.CurrentAmmo <= 0;
+                            playerGhost.Controller.StartCrossWeaponCooldown(
+                                ref predictedPlayer.ValueRW,
+                                abilityWeaponId);
                             predictedPlayer.ValueRW.LastShotTick = serverTick;
 
                             var shooterNetworkId = ghostOwnerLookup[entity].NetworkId;
@@ -437,65 +723,164 @@ namespace Unity.MP_FPS
 
                             float3 eyePosition = playerGhost.CameraTarget.position;
                             float3 aimDirection = math.mul(aimRotation, new float3(0, 0, 1));
-                            float3 shotOriginPosition = eyePosition + aimDirection * 0.5f;
+                            // Keep aim centered on the crosshair, but originate each ability
+                            // from its matching hand: primary/left, secondary/right.
+                            float3 handShotOffset = playerGhost.GetScaledHandShotOffset(
+                                abilityWeaponId);
+                            float3 shotOriginPosition = eyePosition +
+                                                        math.mul(aimRotation, handShotOffset);
+                            shotOriginPosition = playerGhost.ApplyShotOriginClearance(
+                                shotOriginPosition,
+                                abilityWeaponId);
+                            float launchSpeed = runtimeProfile.ProjectileSpeed;
+                            float downwardAcceleration =
+                                runtimeProfile.ProjectileDownwardAcceleration;
+                            bool acceptedClientLaunchMotion = false;
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                            float3 serverComputedOrigin = shotOriginPosition;
+                            bool acceptedClientLaunchPose = false;
+#endif
+                            // Accept the exact predicting-client launch pose when it
+                            // is plausible for this authoritative player state. Card
+                            // stats, pellet count, damage and acceleration remain
+                            // server-owned below.
+                            if (commandInput.PlayerInput.HasProjectileLaunchRequest != 0)
+                            {
+                                float3 requestedPosition = commandInput.PlayerInput
+                                    .ProjectileLaunchPosition;
+                                float3 requestedDirection = commandInput.PlayerInput
+                                    .ProjectileAimDirection;
+                                bool finiteRequest = math.all(math.isfinite(
+                                    requestedPosition)) && math.all(math.isfinite(
+                                    requestedDirection));
+                                float requestedDirectionLengthSq = math.lengthsq(
+                                    requestedDirection);
+                                if (finiteRequest &&
+                                    requestedDirectionLengthSq > 0.000001f)
+                                {
+                                    requestedDirection = math.normalize(
+                                        requestedDirection);
+                                    bool positionIsPlausible = math.distancesq(
+                                        requestedPosition, shotOriginPosition) <=
+                                        k_MaxClientLaunchPositionError *
+                                        k_MaxClientLaunchPositionError;
+                                    bool directionIsPlausible = math.dot(
+                                        requestedDirection,
+                                        math.normalizesafe(aimDirection)) >=
+                                        k_MinClientLaunchDirectionDot;
+                                    if (positionIsPlausible && directionIsPlausible)
+                                    {
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                                        acceptedClientLaunchPose = true;
+#endif
+                                        shotOriginPosition = requestedPosition;
+                                        aimDirection = requestedDirection;
+                                        float requestedSpeed = commandInput.PlayerInput
+                                            .ProjectileLaunchSpeed;
+                                        float requestedAcceleration = commandInput.PlayerInput
+                                            .ProjectileDownwardAcceleration;
+                                        if (math.isfinite(requestedSpeed) &&
+                                            math.isfinite(requestedAcceleration) &&
+                                            requestedSpeed >= 0f &&
+                                            requestedSpeed <= k_MaxClientProjectileSpeed &&
+                                            requestedAcceleration >= 0f &&
+                                            requestedAcceleration <=
+                                            k_MaxClientProjectileDownwardAcceleration)
+                                        {
+                                            launchSpeed = requestedSpeed;
+                                            downwardAcceleration = requestedAcceleration;
+                                            acceptedClientLaunchMotion = true;
+                                        }
+                                    }
+                                }
+                            }
                             playerGhost.Controller.ApplyAirborneShotThrust(
                                 ref predictedPlayer.ValueRW, aimDirection);
 
                             if (VisualEffectManager.ServerInstance != null)
                             {
                                 VisualEffectManager.ServerInstance.Server_RequestVfx(shooterNetworkId,
-                                    predictedPlayer.ValueRO.EquippedWeaponID);
+                                    abilityWeaponId);
                             }
 
-                            switch (weaponData.Type)
+                            int pelletCount = Mathf.Max(1, runtimeProfile.PelletCount);
+                            uint shotTick = commandInput.Tick.TickIndexForValidTick;
+                            var cardParticleStacks = Cards.CardParticleEffects.ResolveStacks(
+                                WeaponManager.Instance.CardModifierCatalog, in modifiers.ValueRO,
+                                runtimeProfile.Hand == Cards.WeaponHand.Right ? Cards.ModifierTarget.RightHand : Cards.ModifierTarget.LeftHand);
+                            uint sourceWeaponId = WeaponManager.Instance.GetWeaponId(
+                                runtimeProfile.SourceProfile,
+                                abilityWeaponId);
+                            for (int pelletIndex = 0; pelletIndex < pelletCount; pelletIndex++)
                             {
-                                case WeaponType.Hitscan:
+                                Vector3 shotDirection = ProjectileShotBuilder.ResolvePelletDirection(
+                                    in runtimeProfile, aimDirection, shotTick,
+                                    shooterNetworkId, pelletIndex);
+
+                                if (weaponData.Type == WeaponType.Hitscan)
                                 {
+                                    Vector3 hitscanDirection = pelletCount > 1
+                                        ? shotDirection
+                                        : ApplyHitscanBloom(shotDirection, weaponData,
+                                            shooterNetworkId, serverTick);
                                     uint rewindTick = commandInput.ClientInterpolationTick.IsValid
                                         ? commandInput.ClientInterpolationTick.TickIndexForValidTick
                                         : serverTick;
-                                    if (TryGetClosestHitscanCollision(eyePosition, aimDirection,
+                                    if (TryGetClosestHitscanCollision(eyePosition, hitscanDirection,
                                             weaponData.HitscanRange, shooterNetworkId, rewindTick,
+                                            runtimeProfile.WallPenetrations,
                                             out var hit))
                                     {
-                                        if (hit.PlayerEntity != Entity.Null &&
+                                        float distanceMultiplier = runtimeProfile.GrowsOverDistance
+                                            ? 1f + Vector3.Distance((Vector3)eyePosition,
+                                                hit.Point) * runtimeProfile.GrowthPerMetre
+                                            : 1f;
+                                        float distanceScaledDelta =
+                                            shotSignedSizeDelta * distanceMultiplier *
+                                            Mathf.Pow(runtimeProfile.WallDamageRetention,
+                                                hit.WallsPenetrated);
+                                        if (runtimeProfile.HasExplosion)
+                                        {
+                                            ApplyRuntimeAreaDamage(hit.Point,
+                                                shotOutput.ExplosionRadius,
+                                                shooterNetworkId,
+                                                distanceScaledDelta,
+                                                Mathf.Abs(shotOutput.BleedDamagePerSecond) > 0f
+                                                    ? PlayerResizeEffect.None
+                                                    : weaponData.ResizeEffect,
+                                                weaponData.ResizeEffectDuration,
+                                                runtimeProfile.SlowPercent,
+                                                runtimeProfile.SlowDuration,
+                                                shotOutput.BleedDamagePerSecond,
+                                                runtimeProfile.BleedDuration,
+                                                runtimeProfile.LifeStealPercent,
+                                                shotOutput.GravityWellPullStrength,
+                                                serverTick,
+                                                playerGhostLookup,
+                                                ghostOwnerLookup);
+                                        }
+                                        else if (hit.PlayerEntity != Entity.Null &&
                                             playerGhostLookup.HasComponent(hit.PlayerEntity))
                                         {
-                                            var targetPredictedPlayer =
-                                                playerGhostLookup.GetRefRW(hit.PlayerEntity);
                                             var targetNetworkId = ghostOwnerLookup[hit.PlayerEntity].NetworkId;
 
-                                            if (shooterNetworkId == targetNetworkId)
+                                            if (shooterNetworkId != targetNetworkId)
                                             {
-                                                //skip hitting self
-                                                continue;
-                                            }
-
-                                            var healthBeforeDamage = targetPredictedPlayer.ValueRO.CurrentHealth;
-                                            var appliedDamage = weaponData.PlayerDamage;
-                                            targetPredictedPlayer.ValueRW.CurrentHealth -= appliedDamage;
-                                            ApplyWeaponResizeEffect(hit.PlayerEntity, weaponData,
-                                                ref targetPredictedPlayer.ValueRW);
-                                            targetPredictedPlayer.ValueRW.ControllerState.IsHit = true;
-
-                                            targetPredictedPlayer.ValueRW.LastDamageAmount = appliedDamage;
-                                            targetPredictedPlayer.ValueRW.LastHitTick = serverTick;
-
-                                            if (healthBeforeDamage > 0 &&
-                                                targetPredictedPlayer.ValueRO.CurrentHealth <= 0)
-                                            {
-                                                if (LeaderboardManager.Instance != null)
-                                                {
-                                                    LeaderboardManager.Instance.AddKill(shooterNetworkId,
-                                                        targetNetworkId);
-                                                    Debug.Log(
-                                                        $"[Server] Player {shooterNetworkId.ToString()} killed player {targetNetworkId.ToString()}.");
-                                                }
-                                                else
-                                                {
-                                                    Debug.LogWarning(
-                                                        "[Server] LeaderboardManager instance not found. Cannot add kill.");
-                                                }
+                                                ApplyIncomingWeaponDamage(hit.PlayerEntity,
+                                                    shooterNetworkId,
+                                                    distanceScaledDelta,
+                                                    Mathf.Abs(shotOutput.BleedDamagePerSecond) > 0f
+                                                        ? PlayerResizeEffect.None
+                                                        : weaponData.ResizeEffect,
+                                                    weaponData.ResizeEffectDuration,
+                                                    runtimeProfile.SlowPercent,
+                                                    runtimeProfile.SlowDuration,
+                                                    shotOutput.BleedDamagePerSecond,
+                                                    runtimeProfile.BleedDuration,
+                                                    runtimeProfile.LifeStealPercent,
+                                                    serverTick,
+                                                    playerGhostLookup,
+                                                    ghostOwnerLookup);
                                             }
                                         }
 
@@ -511,34 +896,88 @@ namespace Unity.MP_FPS
                                         }
                                     }
 
-                                    break;
                                 }
-                                case WeaponType.Projectile:
+                                else if (weaponData.Type == WeaponType.Projectile)
                                 {
                                     var prefabEntity =
                                         GhostSpawner.FindGhostPrefabEntity(weaponData.ProjectileGhostPrefab.GhostGuid);
                                     if (prefabEntity != Entity.Null)
                                     {
+                                        if (!m_ProjectileEmissionByPlayer.TryGetValue(shooterNetworkId, out var emissionBudget))
+                                        {
+                                            emissionBudget = new Cards.ProjectileEmissionBudget();
+                                            m_ProjectileEmissionByPlayer.Add(shooterNetworkId, emissionBudget);
+                                        }
+                                        cardParticleStacks.EmissionPercent = emissionBudget.RecordShot(shotTick,
+                                            UnityEngine.Time.unscaledTimeAsDouble, pelletCount);
                                         // Determine target point
                                         Vector3 targetPoint;
                                         // Use calculated eyePosition and aimDirection for the raycast
-                                        if (UnityEngine.Physics.Raycast(eyePosition, aimDirection,
-                                                out RaycastHit aimHit, 1000f,
+                                        float targetRange = runtimeProfile.IsHoming
+                                            ? weaponData.GuidedTargetRange
+                                            : 1000f;
+                                        if (UnityEngine.Physics.Raycast(eyePosition, shotDirection,
+                                                out RaycastHit aimHit, targetRange,
                                                 s_ShootableLayerMask))
                                         {
                                             targetPoint = aimHit.point;
                                         }
                                         else
                                         {
-                                            targetPoint = eyePosition + aimDirection * 1000f;
+                                            targetPoint = eyePosition + (float3)shotDirection * targetRange;
                                         }
 
                                         // Use calculated shotOriginPosition for direction calculation
-                                        Vector3 directionToTarget = weaponData.IsLobbedProjectile
-                                            ? (Vector3)aimDirection
+                                        Vector3 directionToTarget =
+                                            downwardAcceleration > 0f
+                                            ? shotDirection
                                             : (targetPoint - (Vector3)shotOriginPosition).normalized;
-                                        Quaternion spawnRotation = Quaternion.LookRotation(directionToTarget);
+                                        ProjectileShotSpec shotSpec = ProjectileShotBuilder.Build(
+                                            directionToTarget, launchSpeed,
+                                            downwardAcceleration, shotTick, shooterNetworkId,
+                                            sourceWeaponId, pelletIndex);
+                                        if (pelletIndex == 0 &&
+                                            (runtimeProfile.HasExplosion ||
+                                             downwardAcceleration > 0f))
+                                        {
+                                            // Projectile trajectory launch diagnostic disabled.
+                                        }
+                                        Quaternion spawnRotation = Quaternion.LookRotation(
+                                            shotSpec.Direction);
+                                        if (pelletIndex == 0 && Cards.CardParticleEffects.HasLayers(
+                                                cardParticleStacks.Mask, Cards.CardParticleTrigger.Launch))
+                                        {
+                                            VisualEffectManager.ServerInstance?.Server_RequestCardParticles(
+                                                cardParticleStacks, Cards.CardParticleTrigger.Launch,
+                                                shotOriginPosition, shotSpec.Direction);
+                                        }
 
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                                        if (pelletIndex == 0 && sourceWeaponId == WeaponManager.ScatterWeaponId)
+                                        {
+                                            var request = commandInput.PlayerInput;
+                                            uint firstShootTick = 0;
+                                            for (int index = 0; index < predictedClient.InputCount; index++)
+                                            {
+                                                var bufferedCommand = commands[predictedClient.BeginInputIndex + index];
+                                                if (bufferedCommand.PlayerInput.Shoot)
+                                                {
+                                                    firstShootTick = bufferedCommand.Tick.TickIndexForValidTick;
+                                                    break;
+                                                }
+                                            }
+                                            Debug.Log($"[ScatterPellet] serverLaunch tick={shotTick} owner={shooterNetworkId} " +
+                                                $"startTick={commandInput.Tick.TickIndexForValidTick} gravityPull={shotOutput.GravityWellPullStrength:F2} " +
+                                                $"hasRequest={request.HasProjectileLaunchRequest != 0} poseAccepted={acceptedClientLaunchPose} " +
+                                                $"motionAccepted={acceptedClientLaunchMotion} requestedOrigin={request.ProjectileLaunchPosition} " +
+                                                $"computedOrigin={serverComputedOrigin} origin={shotOriginPosition} " +
+                                                $"velocity={shotSpec.InitialVelocity} acceleration={shotSpec.Acceleration}");
+                                            Debug.Log($"[ScatterPellet] serverCommand tick={shotTick} owner={shooterNetworkId} " +
+                                                $"simulationTick={serverTick} batchCount={predictedClient.InputCount} " +
+                                                $"firstCommandTick={commands[predictedClient.BeginInputIndex].Tick.TickIndexForValidTick} " +
+                                                $"firstShootTick={firstShootTick}");
+                                        }
+#endif
                                         projectileSpawnList.Add(new ProjectileSpawnData
                                         {
                                             Prefab = prefabEntity,
@@ -546,7 +985,48 @@ namespace Unity.MP_FPS
                                             Rotation = spawnRotation,
                                             OwnerNetworkId = ghostOwnerLookup[entity].NetworkId,
                                             SpawnTick = commandInput.Tick.TickIndexForValidTick,
-                                            WeaponId = predictedPlayer.ValueRO.EquippedWeaponID
+                                            WeaponId = sourceWeaponId,
+                                            PelletIndex = pelletIndex,
+                                            TargetPosition = targetPoint,
+                                            SignedSizeDelta = shotSignedSizeDelta,
+                                            IsHoming = runtimeProfile.IsHoming ? (byte)1 : (byte)0,
+                                            HasHomingTarget = runtimeProfile.IsHoming &&
+                                                !runtimeProfile.TracksPlayers ? (byte)1 : (byte)0,
+                                            TracksPlayers = runtimeProfile.TracksPlayers ? (byte)1 : (byte)0,
+                                            TracksAim = runtimeProfile.TracksAim ? (byte)1 : (byte)0,
+                                            HomingTurnSpeed = runtimeProfile.HomingTurnSpeed,
+                                            HasExplosion = runtimeProfile.HasExplosion ? (byte)1 : (byte)0,
+                                            ExplosionRadius = shotOutput.ExplosionRadius,
+                                            AppliesSlow = runtimeProfile.AppliesSlow ? (byte)1 : (byte)0,
+                                            SlowPercent = runtimeProfile.SlowPercent,
+                                            SlowDuration = runtimeProfile.SlowDuration,
+                                            ProjectileSpeed = runtimeProfile.ProjectileSpeed,
+                                            ProjectileLifetime = runtimeProfile.ProjectileLifetime,
+                                            CardParticleStacks = cardParticleStacks,
+                                            MaxBounces = runtimeProfile.MaxBounces,
+                                            ProjectileScale = shotOutput.ProjectileScale,
+                                            GrowsOverDistance = runtimeProfile.GrowsOverDistance ? (byte)1 : (byte)0,
+                                            BleedDamagePerSecond = shotOutput.BleedDamagePerSecond,
+                                            BleedDuration = runtimeProfile.BleedDuration,
+                                            LifeStealPercent = runtimeProfile.LifeStealPercent,
+                                            GrowthPerMetre = runtimeProfile.GrowthPerMetre,
+                                            BounceVelocityRetention = runtimeProfile.BounceVelocityRetention,
+                                            WallPenetrations = runtimeProfile.WallPenetrations,
+                                            WallDamageRetention = runtimeProfile.WallDamageRetention,
+                                            GravityWellPullStrength = shotOutput.GravityWellPullStrength,
+                                            UsesTrajectory = Projectile.SupportsTrajectory(
+                                                runtimeProfile.IsHoming,
+                                                runtimeProfile.WallPenetrations,
+                                                shotOutput.GravityWellPullStrength)
+                                                ? (byte)1
+                                                : (byte)0,
+                                            TrajectoryOrigin = shotOriginPosition,
+                                            TrajectoryInitialVelocity = shotSpec.InitialVelocity,
+                                            TrajectoryAcceleration = shotSpec.Acceleration,
+                                            TrajectoryStartTick =
+                                                commandInput.Tick.TickIndexForValidTick,
+                                            TrajectoryAgeOffset = 0f,
+                                            TrajectoryDistanceOffset = 0f
                                         });
                                     }
                                     else
@@ -555,17 +1035,23 @@ namespace Unity.MP_FPS
                                             $"[Server] Projectile ghost for weapon '{weaponData.WeaponName}' is not registered in GhostPrefabsAuthoring.");
                                     }
 
-                                    break;
                                 }
                             }
                         }
                     }
 
-                    if (restoreWeaponAfterGrenade)
+                    if (restoreWeaponAfterAbility)
                     {
                         WeaponManager.Instance.EndTemporaryWeapon(
                             ref predictedPlayer.ValueRW,
-                            in weaponBeforeGrenade);
+                            in weaponBeforeAbility);
+                    }
+
+                    if (autoReloadRequested &&
+                        playerGhost.Controller.TryReloadBothWeapons(
+                            ref predictedPlayer.ValueRW, in modifiers.ValueRO))
+                    {
+                        predictedPlayer.ValueRW.LastReloadTick = serverTick;
                     }
                 }
             }
@@ -584,7 +1070,46 @@ namespace Unity.MP_FPS
                         {
                             OwnerNetworkId = spawnData.OwnerNetworkId,
                             SpawnTick = spawnData.SpawnTick,
-                            WeaponID = spawnData.WeaponId
+                            WeaponID = spawnData.WeaponId,
+                            PelletIndex = spawnData.PelletIndex,
+                            TargetPosition = spawnData.TargetPosition,
+                            SignedSizeDelta = spawnData.SignedSizeDelta,
+                            IsHoming = spawnData.IsHoming,
+                            HasHomingTarget = spawnData.HasHomingTarget,
+                            TracksPlayers = spawnData.TracksPlayers,
+                            TracksAim = spawnData.TracksAim,
+                            HomingTurnSpeed = spawnData.HomingTurnSpeed,
+                            HasExplosion = spawnData.HasExplosion,
+                            ExplosionRadius = spawnData.ExplosionRadius,
+                            AppliesSlow = spawnData.AppliesSlow,
+                            SlowPercent = spawnData.SlowPercent,
+                            SlowDuration = spawnData.SlowDuration,
+                            ProjectileSpeed = spawnData.ProjectileSpeed,
+                            ProjectileLifetime = spawnData.ProjectileLifetime,
+                            CardParticleStackLow = spawnData.CardParticleStacks.Low,
+                            CardParticleStackHigh = spawnData.CardParticleStacks.High,
+                            CardParticleEmissionPercent = spawnData.CardParticleStacks.EmissionPercent,
+                            MaxBounces = spawnData.MaxBounces,
+                            ProjectileScale = spawnData.ProjectileScale,
+                            GrowsOverDistance = spawnData.GrowsOverDistance,
+                            BleedDamagePerSecond = spawnData.BleedDamagePerSecond,
+                            BleedDuration = spawnData.BleedDuration,
+                            LifeStealPercent = spawnData.LifeStealPercent,
+                            GrowthPerMetre = spawnData.GrowthPerMetre,
+                            BounceVelocityRetention = spawnData.BounceVelocityRetention,
+                            WallPenetrations = spawnData.WallPenetrations,
+                            WallDamageRetention = spawnData.WallDamageRetention,
+                            GravityWellPullStrength = spawnData.GravityWellPullStrength,
+                            UsesTrajectory = spawnData.UsesTrajectory,
+                            TrajectoryOrigin = spawnData.TrajectoryOrigin,
+                            TrajectoryInitialVelocity =
+                                spawnData.TrajectoryInitialVelocity,
+                            TrajectoryAcceleration =
+                                spawnData.TrajectoryAcceleration,
+                            TrajectoryStartTick = spawnData.TrajectoryStartTick,
+                            TrajectoryAgeOffset = spawnData.TrajectoryAgeOffset,
+                            TrajectoryDistanceOffset =
+                                spawnData.TrajectoryDistanceOffset
                         });
                     });
             }
@@ -598,17 +1123,28 @@ namespace Unity.MP_FPS
                     GhostGameObject.GenerateRandomHash());
             }
 
+            // Spawning can play back an ECB immediately. Refresh the lookups used
+            // by movement, Forward Charge, and stomp before reading them again.
+            ghostOwnerLookup.Update(this);
+            m_PlayerGhostLookup.Update(this);
             predictedClientInputComponentLookup.Update(this);
 
-            foreach (var (predictedPlayer, inputLookup, controllerConsts, entity)
+            foreach (var (predictedPlayer, inputLookup, controllerConsts, modifiers, entity)
                      in SystemAPI
                          .Query<RefRW<PredictedPlayerGhost>, RefRO<PlayerClientCommandInputLookup>,
-                             RefRO<PredictedPlayerControllerConsts>>()
+                             RefRO<PredictedPlayerControllerConsts>, RefRO<Cards.PlayerModifierStacks>>()
                          .WithAll<Simulate, PlayerControllerLink>()
                          .WithEntityAccess())
             {
+                if (predictedPlayer.ValueRO.CurrentHealth <= 0f) continue;
                 var controllerLink = SystemAPI.ManagedAPI.GetComponent<PlayerControllerLink>(entity);
-                controllerLink.Controller.InitializeShrinkResource(ref predictedPlayer.ValueRW);
+                var playerGhost = controllerLink.Controller.GetComponent<PlayerGhost>();
+                var playerEffects = Cards.PlayerEffectResolver.Resolve(in modifiers.ValueRO,
+                    WeaponManager.Instance?.CardModifierCatalog);
+                predictedPlayer.ValueRW.MoveSlowTimeRemaining = Mathf.Max(0f,
+                    predictedPlayer.ValueRO.MoveSlowTimeRemaining - deltaTime);
+                if (predictedPlayer.ValueRW.MoveSlowTimeRemaining <= 0f)
+                    predictedPlayer.ValueRW.MoveSlowPercent = 0f;
                 var predictedClient = predictedClientInputComponentLookup[inputLookup.ValueRO.ClientCommandInputEntity];
                 if (predictedClient.InputCount > 0)
                 {
@@ -616,48 +1152,50 @@ namespace Unity.MP_FPS
                     for (int i = 0; i < predictedClient.InputCount; i++)
                     {
                         var commandInput = commands[i + predictedClient.BeginInputIndex];
-                        bool wasManuallyShrunk =
-                            predictedPlayer.ValueRO.ControllerState.IsManualShrinkActive;
                         if (commandInput.TryGetPlayerMovementInput(predictedPlayer.ValueRO.InputIndex, out var input))
                         {
-                            controllerLink.Controller.ProcessShrinkInput(
-                                ref predictedPlayer.ValueRW, input);
-
+                            int previousSizeState = predictedPlayer.ValueRO.SizeState;
+                            controllerLink.Controller.ProcessSelfResize(
+                                ref predictedPlayer.ValueRW, input, movementDt,
+                                in modifiers.ValueRO);
+                            if (previousSizeState != FirstPersonController.SmallSizeState &&
+                                predictedPlayer.ValueRO.SizeState ==
+                                    FirstPersonController.SmallSizeState &&
+                                playerEffects.ShockwaveStacks > 0)
+                            {
+                                TryTriggerConservationOfMass(entity,
+                                    ghostOwnerLookup[entity].NetworkId,
+                                    in playerEffects,
+                                    serverTick);
+                            }
+                            controllerLink.Controller.ProcessResizeBounce(
+                                ref predictedPlayer.ValueRW, input, movementDt);
                             controllerLink.Controller.GetSizeMovementMultipliers(
                                 in predictedPlayer.ValueRO,
+                                in modifiers.ValueRO,
                                 out float speedMultiplier,
                                 out float jumpHeightMultiplier);
-                            controllerLink.Controller.ProcessResizeBounce(
-                                ref predictedPlayer.ValueRW,
-                                input,
-                                movementDt);
+                            if (predictedPlayer.ValueRO.ReflectShieldTimeRemaining > 0f)
+                            {
+                                speedMultiplier *= 1f + playerEffects.ShieldSpeedBonus;
+                            }
+                            speedMultiplier *= playerGhost
+                                .GetUtilityMovementSpeedMultiplier(
+                                    in predictedPlayer.ValueRO);
                             FirstPersonController.AccumulateMovement(ref predictedPlayer.ValueRW.ControllerState,
                                 ref predictedPlayer.ValueRW.AccumulatedMovement,
                                 input,
                                 controllerConsts.ValueRO.ControllerConsts,
+                                predictedPlayer.ValueRO.LookYawOffsetDegrees,
                                 speedMultiplier,
                                 jumpHeightMultiplier,
                                 movementDt);
+                            playerGhost.AccumulateUtilityMovement(
+                                ref predictedPlayer.ValueRW, movementDt);
                             controllerLink.Controller.AccumulateAirborneThrust(
                                 ref predictedPlayer.ValueRW, movementDt);
                         }
 
-                        bool selfInstagibbed = TryHandleSelfGrowthInObstruction(
-                            entity, wasManuallyShrunk, ref predictedPlayer.ValueRW);
-                        if (selfInstagibbed)
-                        {
-                            break;
-                        }
-
-                        wasManuallyShrunk =
-                            predictedPlayer.ValueRO.ControllerState.IsManualShrinkActive;
-                        controllerLink.Controller.UpdateShrinkResource(
-                            ref predictedPlayer.ValueRW, movementDt);
-                        if (TryHandleSelfGrowthInObstruction(
-                                entity, wasManuallyShrunk, ref predictedPlayer.ValueRW))
-                        {
-                            break;
-                        }
                     }
 
                     if (predictedPlayer.ValueRW.ControllerState.JumpTriggered)
@@ -672,27 +1210,28 @@ namespace Unity.MP_FPS
                         predictedPlayer.ValueRW.ControllerState.LandTriggered = false;
                     }
                 }
-                else
-                {
-                    bool wasManuallyShrunk =
-                        predictedPlayer.ValueRO.ControllerState.IsManualShrinkActive;
-                    controllerLink.Controller.UpdateShrinkResource(ref predictedPlayer.ValueRW, deltaTime);
-                    TryHandleSelfGrowthInObstruction(
-                        entity, wasManuallyShrunk, ref predictedPlayer.ValueRW);
-                }
             }
 
             foreach (var (transform,
                          predictedPlayer,
-                         controllerConsts, entity)
+                         controllerConsts, modifiers, entity)
                      in SystemAPI
                          .Query<RefRO<LocalTransform>, RefRW<PredictedPlayerGhost>,
-                             RefRO<PredictedPlayerControllerConsts>>()
+                             RefRO<PredictedPlayerControllerConsts>,
+                             RefRO<Cards.PlayerModifierStacks>>()
                          .WithAll<Simulate, PlayerControllerLink, GhostGameObjectLink>()
                          .WithNone<GhostGameObjectDeferredActivation>()
                          .WithEntityAccess())
             {
+                if (predictedPlayer.ValueRO.CurrentHealth <= 0f) continue;
                 var controllerLink = SystemAPI.ManagedAPI.GetComponent<PlayerControllerLink>(entity);
+                var playerGhost = controllerLink.Controller.GetComponent<PlayerGhost>();
+                var playerEffects = Cards.PlayerEffectResolver.Resolve(in modifiers.ValueRO,
+                    WeaponManager.Instance?.CardModifierCatalog);
+                bool wasFalling = predictedPlayer.ValueRO.ControllerState.MovementType ==
+                                  FirstPersonController.MovementType.Falling;
+                float fallHeightBeforeMove =
+                    predictedPlayer.ValueRO.ControllerState.FallHeight;
                 if (math.lengthsq(predictedPlayer.ValueRO.AccumulatedMovement) > 0f)
                 {
                     controllerLink.Controller.ApplyMovementUpdate(ref predictedPlayer.ValueRW.ControllerState,
@@ -702,6 +1241,46 @@ namespace Unity.MP_FPS
                 }
 
                 predictedPlayer.ValueRW.AccumulatedMovement = float3.zero;
+
+                TryApplyForwardChargeHit(entity, playerGhost,
+                    ref predictedPlayer.ValueRW, serverTick);
+
+                bool isStanding = predictedPlayer.ValueRO.ControllerState.MovementType ==
+                                  FirstPersonController.MovementType.Standing;
+                bool landedThisUpdate = wasFalling && isStanding;
+                float completedFallHeight = Mathf.Max(fallHeightBeforeMove,
+                    predictedPlayer.ValueRO.ControllerState.FallHeight);
+                bool canStomp = playerEffects.StompStacks > 0 &&
+                                predictedPlayer.ValueRO.SizeState ==
+                                FirstPersonController.LargeSizeState &&
+                                completedFallHeight >= 3f &&
+                                !m_HeavyFootedTriggeredThisAirborne.Contains(entity);
+
+                if (canStomp && landedThisUpdate)
+                {
+                    TryFindHeavyFootedStompTarget(entity,
+                        out Entity groundedStompTarget);
+                    TriggerHeavyFooted(entity,
+                        ghostOwnerLookup[entity].NetworkId,
+                        in playerEffects, serverTick,
+                        groundedStompTarget);
+                    m_HeavyFootedTriggeredThisAirborne.Add(entity);
+                }
+                else if (canStomp && !isStanding &&
+                         predictedPlayer.ValueRO.ControllerState.MovementType ==
+                         FirstPersonController.MovementType.Falling &&
+                         TryFindHeavyFootedStompTarget(entity,
+                             out Entity stompTarget))
+                {
+                    TriggerHeavyFooted(entity,
+                        ghostOwnerLookup[entity].NetworkId,
+                        in playerEffects, serverTick, stompTarget);
+                    m_HeavyFootedTriggeredThisAirborne.Add(entity);
+                }
+                else if (isStanding && !landedThisUpdate)
+                {
+                    m_HeavyFootedTriggeredThisAirborne.Remove(entity);
+                }
 
                 if (m_PendingSelfGrowthChecks.Remove(entity) &&
                     TryInstagibBlockedGrowth(entity, ref predictedPlayer.ValueRW))
@@ -719,6 +1298,7 @@ namespace Unity.MP_FPS
                          .WithAll<Simulate, PlayerControllerLink, GhostGameObjectLink>()
                          .WithEntityAccess())
             {
+                if (predictedPlayer.ValueRO.CurrentHealth <= 0f) continue;
                 transform.ValueRW.Position = predictedPlayer.ValueRO.ControllerState.CurrentPosition;
                 transform.ValueRW.Rotation = predictedPlayer.ValueRO.ControllerState.CurrentRotation;
 
@@ -771,7 +1351,8 @@ namespace Unity.MP_FPS
         }
 
         private bool TryGetClosestHitscanCollision(Vector3 origin, Vector3 direction, float range,
-            int shooterNetworkId, uint rewindTick, out ShotCollision collision)
+            int shooterNetworkId, uint rewindTick, int wallPenetrations,
+            out ShotCollision collision)
         {
             int hitCount = UnityEngine.Physics.RaycastNonAlloc(
                 origin,
@@ -781,29 +1362,9 @@ namespace Unity.MP_FPS
                 s_ShootableLayerMask,
                 QueryTriggerInteraction.Ignore);
 
-            float closestDistance = float.MaxValue;
+            float closestPlayerDistance = float.MaxValue;
             collision = default;
-            bool foundCollision = false;
-            for (int i = 0; i < hitCount; i++)
-            {
-                var candidate = m_HitscanCastResults[i];
-                if (candidate.collider == null ||
-                    candidate.collider.GetComponentInParent<PlayerGhost>() != null ||
-                    candidate.distance >= closestDistance)
-                {
-                    continue;
-                }
-
-                closestDistance = candidate.distance;
-                collision = new ShotCollision
-                {
-                    PlayerEntity = Entity.Null,
-                    Collider = candidate.collider,
-                    Point = candidate.point,
-                    Normal = candidate.normal
-                };
-                foundCollision = true;
-            }
+            bool foundPlayer = false;
 
             foreach (var pair in m_LagCompensatedHitboxes)
             {
@@ -816,12 +1377,12 @@ namespace Unity.MP_FPS
                     !pair.Value.TryGetAtOrBefore(rewindTick, out var hitbox) ||
                     !RayIntersectsCapsule(origin, direction, hitbox.Point0, hitbox.Point1,
                         hitbox.Radius, out float distance, out Vector3 normal) ||
-                    distance > range || distance >= closestDistance)
+                    distance > range || distance >= closestPlayerDistance)
                 {
                     continue;
                 }
 
-                closestDistance = distance;
+                closestPlayerDistance = distance;
                 collision = new ShotCollision
                 {
                     PlayerEntity = targetEntity,
@@ -829,10 +1390,189 @@ namespace Unity.MP_FPS
                     Point = origin + direction * distance,
                     Normal = normal
                 };
-                foundCollision = true;
+                foundPlayer = true;
             }
 
-            return foundCollision;
+            int geometryBeforeTarget = 0;
+            bool hasNonPenetrableGeometry = false;
+            float nearestBlockingDistance = float.MaxValue;
+            for (int i = 0; i < hitCount; i++)
+            {
+                RaycastHit candidate = m_HitscanCastResults[i];
+                if (candidate.collider == null ||
+                    candidate.collider.GetComponentInParent<PlayerGhost>() != null ||
+                    candidate.distance >= closestPlayerDistance)
+                {
+                    continue;
+                }
+                geometryBeforeTarget++;
+                if (IsNonPenetrableGeometry(candidate.collider))
+                {
+                    hasNonPenetrableGeometry = true;
+                    nearestBlockingDistance = Mathf.Min(nearestBlockingDistance,
+                        candidate.distance);
+                }
+            }
+
+            int allowedPenetrations = Mathf.Max(0, wallPenetrations);
+            if (foundPlayer && !hasNonPenetrableGeometry &&
+                geometryBeforeTarget <= allowedPenetrations)
+            {
+                collision.WallsPenetrated = geometryBeforeTarget;
+                return true;
+            }
+
+            int penetrableBeforeGround = 0;
+            if (hasNonPenetrableGeometry)
+            {
+                for (int i = 0; i < hitCount; i++)
+                {
+                    RaycastHit candidate = m_HitscanCastResults[i];
+                    if (candidate.collider != null &&
+                        candidate.collider.GetComponentInParent<PlayerGhost>() == null &&
+                        !IsNonPenetrableGeometry(candidate.collider) &&
+                        candidate.distance < nearestBlockingDistance)
+                    {
+                        penetrableBeforeGround++;
+                    }
+                }
+            }
+            int stopIndex = hasNonPenetrableGeometry
+                ? Mathf.Min(allowedPenetrations, penetrableBeforeGround)
+                : Mathf.Min(allowedPenetrations, geometryBeforeTarget);
+            float previousDistance = -1f;
+            RaycastHit stoppingHit = default;
+            bool foundStoppingHit = false;
+            for (int selection = 0; selection <= stopIndex; selection++)
+            {
+                float nextDistance = float.MaxValue;
+                foundStoppingHit = false;
+                for (int i = 0; i < hitCount; i++)
+                {
+                    RaycastHit candidate = m_HitscanCastResults[i];
+                    if (candidate.collider == null ||
+                        candidate.collider.GetComponentInParent<PlayerGhost>() != null ||
+                        candidate.distance <= previousDistance ||
+                        candidate.distance >= nextDistance)
+                    {
+                        continue;
+                    }
+                    nextDistance = candidate.distance;
+                    stoppingHit = candidate;
+                    foundStoppingHit = true;
+                }
+                if (!foundStoppingHit) break;
+                previousDistance = nextDistance;
+            }
+
+            if (!foundStoppingHit)
+            {
+                return false;
+            }
+
+            collision = new ShotCollision
+            {
+                PlayerEntity = Entity.Null,
+                Collider = stoppingHit.collider,
+                Point = stoppingHit.point,
+                Normal = stoppingHit.normal,
+                WallsPenetrated = Mathf.Min(allowedPenetrations,
+                    geometryBeforeTarget)
+            };
+            return true;
+        }
+
+        private static bool IsNonPenetrableGeometry(Collider collider)
+        {
+            if (collider == null)
+            {
+                return false;
+            }
+
+            int groundLayer = LayerMask.NameToLayer("Ground");
+            for (Transform current = collider.transform; current != null;
+                 current = current.parent)
+            {
+                int layer = current.gameObject.layer;
+                if (layer == groundLayer ||
+                    current.gameObject.CompareTag(k_UnpenetrableTag))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void UpdateHitscanBloom(float deltaTime)
+        {
+            if (m_HitscanBloomByPlayer.Count == 0)
+            {
+                return;
+            }
+
+            m_HitscanBloomPlayersScratch.Clear();
+            m_HitscanBloomPlayersScratch.AddRange(m_HitscanBloomByPlayer.Keys);
+            foreach (int playerId in m_HitscanBloomPlayersScratch)
+            {
+                var bloom = m_HitscanBloomByPlayer[playerId];
+                bloom.AdditionalSpreadDegrees = Mathf.MoveTowards(
+                    bloom.AdditionalSpreadDegrees,
+                    0f,
+                    bloom.RecoveryDegreesPerSecond * deltaTime);
+
+                if (bloom.AdditionalSpreadDegrees <= 0f)
+                {
+                    m_HitscanBloomByPlayer.Remove(playerId);
+                }
+                else
+                {
+                    m_HitscanBloomByPlayer[playerId] = bloom;
+                }
+            }
+        }
+
+        private Vector3 ApplyHitscanBloom(Vector3 forward, WeaponData weaponData,
+            int shooterNetworkId, uint serverTick)
+        {
+            m_HitscanBloomByPlayer.TryGetValue(shooterNetworkId, out var bloom);
+
+            float baseSpread = Mathf.Max(0f, weaponData.HitscanBaseSpreadDegrees);
+            float maximumSpread = Mathf.Max(baseSpread,
+                weaponData.HitscanMaxSpreadDegrees);
+            float spreadDegrees = Mathf.Min(maximumSpread,
+                baseSpread + bloom.AdditionalSpreadDegrees);
+
+            bloom.AdditionalSpreadDegrees = Mathf.Min(
+                maximumSpread - baseSpread,
+                bloom.AdditionalSpreadDegrees +
+                Mathf.Max(0f, weaponData.HitscanSpreadPerShotDegrees));
+            bloom.RecoveryDegreesPerSecond = Mathf.Max(0f,
+                weaponData.HitscanSpreadRecoveryDegreesPerSecond);
+            m_HitscanBloomByPlayer[shooterNetworkId] = bloom;
+
+            if (spreadDegrees <= 0f)
+            {
+                return forward.normalized;
+            }
+
+            uint seed = math.hash(new uint2(serverTick,
+                unchecked((uint)shooterNetworkId))) | 1u;
+            var random = Unity.Mathematics.Random.CreateFromIndex(seed);
+            float coneRadius = Mathf.Sqrt(random.NextFloat());
+            float angle = Mathf.Deg2Rad * spreadDegrees * coneRadius;
+            float azimuth = random.NextFloat(0f, Mathf.PI * 2f);
+
+            Vector3 normalizedForward = forward.normalized;
+            Vector3 referenceUp = Mathf.Abs(Vector3.Dot(normalizedForward, Vector3.up)) > 0.99f
+                ? Vector3.right
+                : Vector3.up;
+            Vector3 right = Vector3.Cross(referenceUp, normalizedForward).normalized;
+            Vector3 up = Vector3.Cross(normalizedForward, right).normalized;
+            Vector3 radialDirection = right * Mathf.Cos(azimuth) + up * Mathf.Sin(azimuth);
+
+            return (normalizedForward * Mathf.Cos(angle) +
+                    radialDirection * Mathf.Sin(angle)).normalized;
         }
 
         private static bool RayIntersectsCapsule(Vector3 origin, Vector3 direction,
@@ -934,10 +1674,1402 @@ namespace Unity.MP_FPS
             return distance >= 0f;
         }
 
+        private static bool IsHealthLethal(float previous, float current)
+        {
+            return previous > 0f && current <= 0f;
+        }
+
+        private void UpdateSecondChanceRoundState()
+        {
+            int currentRound = LeaderboardManager.ServerInstance?.CurrentRound ?? 0;
+            if (currentRound == m_SecondChanceRound)
+            {
+                return;
+            }
+
+            m_SecondChanceRound = currentRound;
+            m_SecondChanceUsesConsumed.Clear();
+            m_SecondChanceInvulnerabilityTimers.Clear();
+        }
+
+        private void TryTriggerConservationOfMass(Entity sourceEntity,
+            int sourceNetworkId, in Cards.PlayerEffectValues effects, uint hitTick)
+        {
+            if (effects.ShockwaveStacks <= 0 ||
+                m_ConservationCooldownTimers.ContainsKey(sourceNetworkId) ||
+                !m_PlayerGhostLookup.HasComponent(sourceEntity))
+            {
+                return;
+            }
+
+            // The trigger already requires shrinking. Applying the small-form output
+            // multiplier here would shrink the configured radius, force, and damage too.
+            float radius = effects.ShockwaveRadius;
+            float force = effects.ShockwaveForce;
+            float damage = effects.ShockwaveDamage;
+            float cooldown = Mathf.Max(0.01f, effects.ShockwaveCooldown);
+            m_ConservationCooldownTimers[sourceNetworkId] = cooldown;
+            ApplyRadialCardImpulse(sourceEntity, sourceNetworkId,
+                m_PlayerGhostLookup[sourceEntity].ControllerState.CurrentPosition,
+                radius, force, radius, damage, hitTick);
+        }
+
+        private void TryApplyForwardChargeHit(Entity sourceEntity,
+            PlayerGhost sourceGhost, ref PredictedPlayerGhost sourcePlayer,
+            uint hitTick)
+        {
+            if (sourceGhost == null ||
+                (UtilityAbility)sourcePlayer.ActiveUtilityAbility !=
+                    UtilityAbility.ForwardCharge ||
+                sourcePlayer.UtilityEffectTimeRemaining <= 0f ||
+                sourcePlayer.SizeState != FirstPersonController.LargeSizeState ||
+                !ghostOwnerLookup.HasComponent(sourceEntity) ||
+                !EntityManager.HasComponent<PlayerControllerLink>(sourceEntity))
+            {
+                return;
+            }
+
+            int sourceNetworkId = ghostOwnerLookup[sourceEntity].NetworkId;
+            if (!m_ChargeActivationTicks.TryGetValue(sourceNetworkId,
+                    out uint activationTick) ||
+                activationTick != sourcePlayer.LastUtilityAbilityTick)
+            {
+                m_ChargeActivationTicks[sourceNetworkId] =
+                    sourcePlayer.LastUtilityAbilityTick;
+                if (!m_ChargeHitTargets.TryGetValue(sourceNetworkId,
+                        out var resetTargets))
+                {
+                    resetTargets = new HashSet<int>();
+                    m_ChargeHitTargets[sourceNetworkId] = resetTargets;
+                }
+                resetTargets.Clear();
+            }
+
+            HashSet<int> hitTargets = m_ChargeHitTargets[sourceNetworkId];
+            var sourceController = EntityManager
+                .GetComponentObject<PlayerControllerLink>(sourceEntity)?.Controller;
+            if (sourceController == null)
+            {
+                return;
+            }
+
+            sourceController.GetCurrentHitboxCapsule(
+                sourcePlayer.ControllerState.CurrentPosition,
+                sourcePlayer.ControllerState.CurrentRotation,
+                out Vector3 sourcePoint0, out Vector3 sourcePoint1,
+                out float sourceRadius);
+            Vector3 sourceCentre = (sourcePoint0 + sourcePoint1) * 0.5f;
+            float3 forward = math.mul(sourcePlayer.ControllerState.CurrentRotation,
+                new float3(0f, 0f, 1f));
+            forward.y = 0f;
+            forward = math.normalizesafe(forward, new float3(0f, 0f, 1f));
+
+            foreach (var pair in m_PlayerEntitiesByNetworkId)
+            {
+                int targetNetworkId = pair.Key;
+                Entity targetEntity = pair.Value;
+                if (targetEntity == sourceEntity ||
+                    hitTargets.Contains(targetNetworkId) ||
+                    !m_PlayerGhostLookup.HasComponent(targetEntity) ||
+                    m_PlayerGhostLookup[targetEntity].CurrentHealth <= 0f ||
+                    !EntityManager.HasComponent<PlayerControllerLink>(targetEntity))
+                {
+                    continue;
+                }
+
+                var targetController = EntityManager
+                    .GetComponentObject<PlayerControllerLink>(targetEntity)?.Controller;
+                if (targetController == null)
+                {
+                    continue;
+                }
+
+                PredictedPlayerGhost targetPlayer = m_PlayerGhostLookup[targetEntity];
+                targetController.GetCurrentHitboxCapsule(
+                    targetPlayer.ControllerState.CurrentPosition,
+                    targetPlayer.ControllerState.CurrentRotation,
+                    out Vector3 targetPoint0, out Vector3 targetPoint1,
+                    out float targetRadius);
+                Vector3 targetCentre = (targetPoint0 + targetPoint1) * 0.5f;
+                Vector3 horizontalOffset = targetCentre - sourceCentre;
+                horizontalOffset.y = 0f;
+                float horizontalDistance = horizontalOffset.magnitude;
+                float contactDistance = sourceRadius + targetRadius + 0.15f;
+                float sourceBottom = Mathf.Min(sourcePoint0.y, sourcePoint1.y) -
+                                     sourceRadius;
+                float sourceTop = Mathf.Max(sourcePoint0.y, sourcePoint1.y) +
+                                  sourceRadius;
+                float targetBottom = Mathf.Min(targetPoint0.y, targetPoint1.y) -
+                                     targetRadius;
+                float targetTop = Mathf.Max(targetPoint0.y, targetPoint1.y) +
+                                  targetRadius;
+                if (horizontalDistance > contactDistance ||
+                    sourceTop < targetBottom || targetTop < sourceBottom)
+                {
+                    continue;
+                }
+
+                float3 away = horizontalDistance > 0.001f
+                    ? (float3)(horizontalOffset / horizontalDistance)
+                    : forward;
+                if (math.dot(forward, away) < sourceGhost.ForwardChargeFrontDot)
+                {
+                    continue;
+                }
+
+                hitTargets.Add(targetNetworkId);
+                ApplyIncomingWeaponDamage(targetEntity, sourceNetworkId,
+                    -sourceGhost.ForwardChargeDamage, PlayerResizeEffect.None, 0f,
+                    0f, 0f, 0f, 0f, 0f, hitTick,
+                    m_PlayerGhostLookup, ghostOwnerLookup);
+
+                var target = m_PlayerGhostLookup.GetRefRW(targetEntity);
+                target.ValueRW.RecoilVelocity += away *
+                    sourceGhost.ForwardChargePushForce +
+                    new float3(0f, sourceGhost.ForwardChargeUpForce, 0f);
+                target.ValueRW.ControllerState.PreviousMovementType =
+                    target.ValueRO.ControllerState.MovementType;
+                target.ValueRW.ControllerState.MovementType =
+                    FirstPersonController.MovementType.Jumping;
+                target.ValueRW.ControllerState.JumpFallSpeed = Mathf.Max(
+                    target.ValueRO.ControllerState.JumpFallSpeed,
+                    sourceGhost.ForwardChargeUpForce);
+                target.ValueRW.AccumulatedMovement += away * 0.2f +
+                    new float3(0f, 0.2f, 0f);
+            }
+        }
+
+        private void TriggerHeavyFooted(Entity sourceEntity, int sourceNetworkId,
+            in Cards.PlayerEffectValues effects, uint hitTick, Entity directStompTarget)
+        {
+            if (effects.StompStacks <= 0 || !m_PlayerGhostLookup.HasComponent(sourceEntity))
+            {
+                return;
+            }
+
+            float sizeOutputMultiplier = GetSizeOutputMultiplier(sourceEntity);
+            float radius = effects.StompRadius * sizeOutputMultiplier;
+            float damageRadius = effects.StompDamageRadius * sizeOutputMultiplier;
+            float damage = effects.StompDamage * sizeOutputMultiplier;
+            float force = 8f * effects.StompStacks * sizeOutputMultiplier;
+            ApplyRadialCardImpulse(sourceEntity, sourceNetworkId,
+                m_PlayerGhostLookup[sourceEntity].ControllerState.CurrentPosition,
+                radius, force, damageRadius, damage, hitTick);
+
+            // Vertically stacked player centres can be farther apart than the
+            // one-metre damage radius even when their capsules are touching.
+            // Guarantee that the player directly landed on receives the stomp.
+            if (directStompTarget != Entity.Null &&
+                m_PlayerGhostLookup.HasComponent(directStompTarget) &&
+                ghostOwnerLookup.HasComponent(directStompTarget))
+            {
+                float3 offset = m_PlayerGhostLookup[directStompTarget]
+                    .ControllerState.CurrentPosition -
+                    m_PlayerGhostLookup[sourceEntity]
+                        .ControllerState.CurrentPosition;
+                if (math.length(offset) > damageRadius)
+                {
+                    ApplyIncomingWeaponDamage(directStompTarget, sourceNetworkId,
+                        -damage, PlayerResizeEffect.None, 0f,
+                        0f, 0f, 0f, 0f, 0f, hitTick,
+                        m_PlayerGhostLookup, ghostOwnerLookup);
+                }
+            }
+        }
+
+        private bool TryFindHeavyFootedStompTarget(Entity sourceEntity,
+            out Entity stompTarget)
+        {
+            stompTarget = Entity.Null;
+            if (!m_PlayerGhostLookup.HasComponent(sourceEntity) ||
+                !EntityManager.HasComponent<PlayerControllerLink>(sourceEntity))
+            {
+                return false;
+            }
+
+            var sourcePlayer = m_PlayerGhostLookup[sourceEntity];
+            var sourceController = EntityManager
+                .GetComponentObject<PlayerControllerLink>(sourceEntity)?.Controller;
+            if (sourceController == null)
+            {
+                return false;
+            }
+
+            sourceController.GetCurrentHitboxCapsule(
+                sourcePlayer.ControllerState.CurrentPosition,
+                sourcePlayer.ControllerState.CurrentRotation,
+                out Vector3 sourcePoint0, out Vector3 sourcePoint1,
+                out float sourceRadius);
+            Vector3 sourceCentre = (sourcePoint0 + sourcePoint1) * 0.5f;
+            float sourceBottom = Mathf.Min(sourcePoint0.y, sourcePoint1.y) -
+                                 sourceRadius;
+            float closestHorizontalDistanceSq = float.MaxValue;
+
+            foreach (var pair in m_PlayerEntitiesByNetworkId)
+            {
+                Entity targetEntity = pair.Value;
+                if (targetEntity == sourceEntity ||
+                    !m_PlayerGhostLookup.HasComponent(targetEntity) ||
+                    m_PlayerGhostLookup[targetEntity].CurrentHealth <= 0f ||
+                    !EntityManager.HasComponent<PlayerControllerLink>(targetEntity))
+                {
+                    continue;
+                }
+
+                var targetPlayer = m_PlayerGhostLookup[targetEntity];
+                var targetController = EntityManager
+                    .GetComponentObject<PlayerControllerLink>(targetEntity)?.Controller;
+                if (targetController == null)
+                {
+                    continue;
+                }
+
+                targetController.GetCurrentHitboxCapsule(
+                    targetPlayer.ControllerState.CurrentPosition,
+                    targetPlayer.ControllerState.CurrentRotation,
+                    out Vector3 targetPoint0, out Vector3 targetPoint1,
+                    out float targetRadius);
+                Vector3 targetCentre = (targetPoint0 + targetPoint1) * 0.5f;
+                float targetTop = Mathf.Max(targetPoint0.y, targetPoint1.y) +
+                                  targetRadius;
+                float verticalGap = sourceBottom - targetTop;
+                float maximumPenetration = sourceRadius + targetRadius;
+                if (verticalGap < -maximumPenetration || verticalGap > 0.45f)
+                {
+                    continue;
+                }
+
+                Vector2 horizontalOffset = new(
+                    sourceCentre.x - targetCentre.x,
+                    sourceCentre.z - targetCentre.z);
+                float horizontalDistanceSq = horizontalOffset.sqrMagnitude;
+                float contactRadius = sourceRadius + targetRadius;
+                if (horizontalDistanceSq > contactRadius * contactRadius ||
+                    horizontalDistanceSq >= closestHorizontalDistanceSq)
+                {
+                    continue;
+                }
+
+                closestHorizontalDistanceSq = horizontalDistanceSq;
+                stompTarget = targetEntity;
+            }
+
+            return stompTarget != Entity.Null;
+        }
+
+        private float GetSizeOutputMultiplier(Entity sourceEntity)
+        {
+            if (!m_PlayerGhostLookup.HasComponent(sourceEntity))
+            {
+                return 1f;
+            }
+
+            PredictedPlayerGhost sourcePlayer = m_PlayerGhostLookup[sourceEntity];
+            if (EntityManager.HasComponent<PlayerControllerLink>(sourceEntity))
+            {
+                var controllerLink = EntityManager
+                    .GetComponentObject<PlayerControllerLink>(sourceEntity);
+                if (controllerLink?.Controller != null)
+                {
+                    return controllerLink.Controller.GetSizeOutputMultiplier(
+                        in sourcePlayer);
+                }
+            }
+
+            return sourcePlayer.SizeState switch
+            {
+                FirstPersonController.SmallSizeState => 0.2f,
+                FirstPersonController.LargeSizeState => 2f,
+                _ => 1f
+            };
+        }
+
+        private void ApplyRadialCardImpulse(Entity sourceEntity, int sourceNetworkId,
+            float3 origin, float radius, float force, float damageRadius,
+            float damage, uint hitTick)
+        {
+            foreach (var pair in m_PlayerEntitiesByNetworkId)
+            {
+                Entity targetEntity = pair.Value;
+                if (targetEntity == sourceEntity ||
+                    !m_PlayerGhostLookup.HasComponent(targetEntity) ||
+                    !ghostOwnerLookup.HasComponent(targetEntity))
+                {
+                    continue;
+                }
+
+                var target = m_PlayerGhostLookup.GetRefRW(targetEntity);
+                if (target.ValueRO.CurrentHealth <= 0f)
+                {
+                    continue;
+                }
+                float3 offset = target.ValueRO.ControllerState.CurrentPosition - origin;
+                float distance = math.length(offset);
+                if (distance > radius)
+                {
+                    continue;
+                }
+
+                float3 direction = math.normalizesafe(offset,
+                    new float3(0f, 1f, 0f));
+                direction.y = Mathf.Max(0.35f, direction.y);
+                direction = math.normalize(direction);
+                target.ValueRW.RecoilVelocity += direction * force;
+                if (target.ValueRO.ControllerState.MovementType ==
+                    FirstPersonController.MovementType.Standing)
+                {
+                    target.ValueRW.ControllerState.PreviousMovementType =
+                        FirstPersonController.MovementType.Standing;
+                    target.ValueRW.ControllerState.MovementType =
+                        FirstPersonController.MovementType.Jumping;
+                    target.ValueRW.ControllerState.JumpFallSpeed =
+                        Mathf.Max(2f, direction.y * force);
+                }
+
+                // Apply a small immediate pop so a grounded capsule clears the
+                // ground probe before the remaining recoil is integrated.
+                target.ValueRW.AccumulatedMovement += direction *
+                    Mathf.Min(0.35f, force * 0.04f);
+
+                if (damage > 0f && distance <= damageRadius)
+                {
+                    ApplyIncomingWeaponDamage(targetEntity, sourceNetworkId,
+                        -damage, PlayerResizeEffect.None, 0f,
+                        0f, 0f, 0f, 0f, 0f, hitTick,
+                        m_PlayerGhostLookup, ghostOwnerLookup);
+                }
+            }
+        }
+
+        private bool TryActivateSecondChance(Entity playerEntity, int playerNetworkId,
+            ref PredictedPlayerGhost player)
+        {
+            Cards.PlayerModifierStacks modifiers =
+                EntityManager.HasComponent<Cards.PlayerModifierStacks>(playerEntity)
+                    ? EntityManager.GetComponentData<Cards.PlayerModifierStacks>(playerEntity)
+                    : default;
+            var playerEffects = Cards.PlayerEffectResolver.Resolve(in modifiers,
+                WeaponManager.Instance?.CardModifierCatalog);
+            int maximumUses = playerEffects.LethalHitUses;
+            int consumedUses = m_SecondChanceUsesConsumed.TryGetValue(
+                playerNetworkId, out int existingUses)
+                ? existingUses
+                : 0;
+            if (maximumUses <= consumedUses)
+            {
+                return false;
+            }
+
+            m_SecondChanceUsesConsumed[playerNetworkId] = consumedUses + 1;
+            float protectionDuration = playerEffects.LethalHitProtectionSeconds;
+            if (protectionDuration > 0f)
+            {
+                m_SecondChanceInvulnerabilityTimers[playerNetworkId] =
+                    protectionDuration;
+            }
+
+            float smallMaximumHealth = 30f;
+            if (EntityManager.HasComponent<PlayerControllerLink>(playerEntity))
+            {
+                var controllerLink =
+                    EntityManager.GetComponentObject<PlayerControllerLink>(playerEntity);
+                if (controllerLink?.Controller != null)
+                {
+                    smallMaximumHealth = controllerLink.Controller
+                        .GetMaximumHealthForSizeState(
+                            FirstPersonController.SmallSizeState, in modifiers);
+                }
+            }
+
+            player.SizeState = FirstPersonController.SmallSizeState;
+            player.MaxHealth = Mathf.Max(1f, smallMaximumHealth);
+            player.CurrentHealth = 1f;
+            player.ControllerState.IsManualShrinkActive = true;
+            player.ControllerState.IsForcedFullSize = false;
+            Debug.Log($"[Server] Second Chance saved player {playerNetworkId}; " +
+                      $"{maximumUses - consumedUses - 1} use(s) remain this round.");
+            return true;
+        }
+
+        private void RemoveBleedEffects(Entity target)
+        {
+            for (int i = m_BleedEffects.Count - 1; i >= 0; i--)
+            {
+                if (m_BleedEffects[i].Target == target)
+                {
+                    m_BleedEffects.RemoveAt(i);
+                }
+            }
+        }
+
+        private static void TryActivateUtility(ref PredictedPlayerGhost player,
+            PlayerGhost playerGhost,
+            in Cards.PlayerModifierStacks modifiers,
+            in FirstPersonController.ControllerConsts controllerConsts,
+            uint tick)
+        {
+            UtilityAbility ability = playerGhost.ResolveUtilityAbility(
+                player.SizeState, in modifiers);
+            player.ActiveUtilityAbility = (int)ability;
+            if (player.CurrentHealth <= 0f ||
+                player.UtilityCooldownTimeRemaining > 0f ||
+                ability == UtilityAbility.None ||
+                !playerGhost.CanActivateUtility(ability, in player))
+            {
+                return;
+            }
+
+            float utilityCooldown = playerGhost.ResolveUtilityCooldown(ability);
+            player.UtilityCooldownDuration = utilityCooldown;
+            player.UtilityCooldownTimeRemaining = utilityCooldown;
+            player.UtilityEffectTimeRemaining = playerGhost
+                .ResolveUtilityEffectDuration(ability);
+            playerGhost.ApplyUtilityActivation(ref player, ability,
+                in modifiers, in controllerConsts);
+            player.LastUtilityAbilityTick = tick;
+        }
+
+        private void TryActivateReflect(Entity playerEntity,
+            ref PredictedPlayerGhost predictedPlayer)
+        {
+            if (predictedPlayer.CurrentHealth <= 0f ||
+                !ghostOwnerLookup.HasComponent(playerEntity))
+            {
+                return;
+            }
+
+            int playerNetworkId = ghostOwnerLookup[playerEntity].NetworkId;
+            if (m_ReflectActiveTimers.ContainsKey(playerNetworkId) ||
+                predictedPlayer.ReflectCharges <= 0)
+            {
+                return;
+            }
+
+            float reflectDuration = 0.25f;
+            float reflectCooldown = 15f;
+            if (EntityManager.HasComponent<PlayerControllerLink>(playerEntity))
+            {
+                var controllerLink = EntityManager.GetComponentObject<PlayerControllerLink>(playerEntity);
+                if (controllerLink?.Controller != null)
+                {
+                    reflectDuration = controllerLink.Controller.ReflectDuration;
+                    reflectCooldown = controllerLink.Controller.ReflectCooldown;
+                }
+            }
+
+            m_ReflectActiveTimers[playerNetworkId] = reflectDuration;
+            m_ReflectSizeMultipliers[playerNetworkId] =
+                GetSizeOutputMultiplier(playerEntity);
+            predictedPlayer.ReflectCharges = Mathf.Max(0,
+                predictedPlayer.ReflectCharges - 1);
+            if (predictedPlayer.ReflectCharges < predictedPlayer.MaxReflectCharges &&
+                predictedPlayer.ReflectCooldownTimeRemaining <= 0f)
+            {
+                predictedPlayer.ReflectCooldownTimeRemaining = reflectCooldown;
+            }
+            predictedPlayer.ReflectShieldTimeRemaining = reflectDuration;
+            predictedPlayer.ReflectCooldownDuration = reflectCooldown;
+        }
+
+        private void UpdateReflectChargeTimers(float deltaTime)
+        {
+            foreach (var (player, modifiers) in
+                     SystemAPI.Query<RefRW<PredictedPlayerGhost>,
+                         RefRO<Cards.PlayerModifierStacks>>().WithAll<Simulate>())
+            {
+                int desiredMaximum = 1 + Cards.PlayerEffectResolver.Resolve(in modifiers.ValueRO,
+                    WeaponManager.Instance?.CardModifierCatalog).ExtraReflectCharges;
+                if (player.ValueRO.MaxReflectCharges <= 0)
+                {
+                    player.ValueRW.MaxReflectCharges = desiredMaximum;
+                    player.ValueRW.ReflectCharges = desiredMaximum;
+                }
+
+                int maximum = Mathf.Max(1, desiredMaximum);
+                int charges = Mathf.Clamp(player.ValueRO.ReflectCharges, 0, maximum);
+                player.ValueRW.MaxReflectCharges = maximum;
+                if (charges >= maximum)
+                {
+                    player.ValueRW.ReflectCharges = maximum;
+                    player.ValueRW.ReflectCooldownTimeRemaining = 0f;
+                    continue;
+                }
+
+                float duration = Mathf.Max(0.01f,
+                    player.ValueRO.ReflectCooldownDuration > 0f
+                        ? player.ValueRO.ReflectCooldownDuration
+                        : 15f);
+                float remaining = player.ValueRO.ReflectCooldownTimeRemaining - deltaTime;
+                while (remaining <= 0f && charges < maximum)
+                {
+                    charges++;
+                    remaining += duration;
+                }
+
+                player.ValueRW.ReflectCharges = charges;
+                player.ValueRW.ReflectCooldownTimeRemaining =
+                    charges >= maximum
+                        ? 0f
+                        : remaining;
+            }
+        }
+
+        private void UpdateReflectTimerDictionary(Dictionary<int, float> timers,
+            float deltaTime)
+        {
+            m_ReflectPlayersScratch.Clear();
+            foreach (var pair in timers)
+            {
+                m_ReflectPlayersScratch.Add(pair.Key);
+            }
+
+            foreach (int playerNetworkId in m_ReflectPlayersScratch)
+            {
+                float remaining = timers[playerNetworkId] - deltaTime;
+                if (remaining <= 0f)
+                {
+                    timers.Remove(playerNetworkId);
+                }
+                else
+                {
+                    timers[playerNetworkId] = remaining;
+                }
+            }
+        }
+
+        private void RemoveInactiveReflectSizeSnapshots()
+        {
+            m_ReflectPlayersScratch.Clear();
+            foreach (var pair in m_ReflectSizeMultipliers)
+            {
+                if (!m_ReflectActiveTimers.ContainsKey(pair.Key))
+                {
+                    m_ReflectPlayersScratch.Add(pair.Key);
+                }
+            }
+
+            foreach (int playerNetworkId in m_ReflectPlayersScratch)
+            {
+                m_ReflectSizeMultipliers.Remove(playerNetworkId);
+            }
+        }
+
+        public bool TryAbsorbProjectile(Vector3 segmentStart, Vector3 segmentEnd,
+            int projectileOwnerNetworkId, out Vector3 absorptionPosition)
+        {
+            absorptionPosition = segmentEnd;
+            if (m_ReflectActiveTimers.Count == 0)
+            {
+                return false;
+            }
+
+            int selectedNetworkId = -1;
+            float selectedDurationBonus = 0f;
+            float closestDistanceSq = float.MaxValue;
+            Vector3 selectedPoint = segmentEnd;
+            foreach (var activeShield in m_ReflectActiveTimers)
+            {
+                int playerNetworkId = activeShield.Key;
+                if (playerNetworkId == projectileOwnerNetworkId ||
+                    !m_PlayerEntitiesByNetworkId.TryGetValue(
+                        playerNetworkId, out Entity playerEntity) ||
+                    !EntityManager.Exists(playerEntity) ||
+                    !EntityManager.HasComponent<PredictedPlayerGhost>(playerEntity) ||
+                    !EntityManager.HasComponent<Cards.PlayerModifierStacks>(playerEntity))
+                {
+                    continue;
+                }
+
+                var player = EntityManager.GetComponentData<PredictedPlayerGhost>(
+                    playerEntity);
+                var modifiers = EntityManager.GetComponentData<Cards.PlayerModifierStacks>(
+                    playerEntity);
+                var effects = Cards.PlayerEffectResolver.Resolve(in modifiers,
+                    WeaponManager.Instance?.CardModifierCatalog);
+                if (player.CurrentHealth <= 0f || effects.AbsorptionRadius <= 0f)
+                {
+                    continue;
+                }
+
+                float sizeOutputMultiplier = m_ReflectSizeMultipliers.TryGetValue(
+                    playerNetworkId, out float snapshotMultiplier)
+                    ? snapshotMultiplier
+                    : GetSizeOutputMultiplier(playerEntity);
+                float fieldRadius = effects.AbsorptionRadius * sizeOutputMultiplier;
+                Vector3 fieldCentre = (Vector3)player.ControllerState.CurrentPosition +
+                                      Vector3.up * sizeOutputMultiplier;
+                Vector3 closestPoint = ClosestPointOnSegment(segmentStart,
+                    segmentEnd, fieldCentre);
+                float distanceSq = (closestPoint - fieldCentre).sqrMagnitude;
+                if (distanceSq > fieldRadius * fieldRadius ||
+                    distanceSq >= closestDistanceSq)
+                {
+                    continue;
+                }
+
+                selectedNetworkId = playerNetworkId;
+                selectedDurationBonus = effects.AbsorptionDurationBonus;
+                closestDistanceSq = distanceSq;
+                selectedPoint = closestPoint;
+            }
+
+            if (selectedNetworkId < 0)
+            {
+                return false;
+            }
+
+            absorptionPosition = selectedPoint;
+            ExtendNullFieldShield(selectedNetworkId, selectedDurationBonus);
+            Debug.Log($"[Server] Null Field absorbed player " +
+                      $"{projectileOwnerNetworkId}'s projectile for player " +
+                      $"{selectedNetworkId}.");
+            return true;
+        }
+
+        private void ExtendNullFieldShield(int playerNetworkId, float addedDuration)
+        {
+            if (addedDuration <= 0f ||
+                !m_ReflectActiveTimers.TryGetValue(playerNetworkId,
+                    out float remaining))
+            {
+                return;
+            }
+
+            float extendedDuration = remaining + addedDuration;
+            m_ReflectActiveTimers[playerNetworkId] = extendedDuration;
+            if (m_PlayerEntitiesByNetworkId.TryGetValue(playerNetworkId,
+                    out Entity playerEntity) &&
+                EntityManager.Exists(playerEntity) &&
+                EntityManager.HasComponent<PredictedPlayerGhost>(playerEntity))
+            {
+                var player = EntityManager.GetComponentData<PredictedPlayerGhost>(
+                    playerEntity);
+                player.ReflectShieldTimeRemaining = extendedDuration;
+                EntityManager.SetComponentData(playerEntity, player);
+            }
+        }
+
+        private static Vector3 ClosestPointOnSegment(Vector3 start, Vector3 end,
+            Vector3 point)
+        {
+            Vector3 segment = end - start;
+            float lengthSq = segment.sqrMagnitude;
+            if (lengthSq <= 0.000001f)
+            {
+                return start;
+            }
+
+            float t = Mathf.Clamp01(Vector3.Dot(point - start, segment) / lengthSq);
+            return start + segment * t;
+        }
+
+        /// <summary>
+        /// Applies ordinary weapon damage to the intended target, or redirects it to
+        /// the attacker when the intended target's reflect shield is active.
+        /// </summary>
+        public bool ApplyIncomingWeaponDamage(Entity intendedTargetEntity,
+            int attackerNetworkId, WeaponData weaponData, uint hitTick,
+            ComponentLookup<PredictedPlayerGhost> playerGhostLookup,
+            ComponentLookup<GhostOwner> ownerLookup)
+        {
+            return weaponData != null && ApplyIncomingWeaponDamage(
+                intendedTargetEntity,
+                attackerNetworkId,
+                weaponData.PlayerSizeDelta,
+                weaponData.ResizeEffect,
+                weaponData.ResizeEffectDuration,
+                0f,
+                0f,
+                0f,
+                0f,
+                0f,
+                hitTick,
+                playerGhostLookup,
+                ownerLookup);
+        }
+
+        public bool ApplyIncomingWeaponDamage(Entity intendedTargetEntity,
+            int attackerNetworkId, float signedSizeDelta,
+            PlayerResizeEffect resizeEffect, float resizeEffectDuration,
+            float slowPercent, float slowDuration,
+            float bleedDamagePerSecond, float bleedDuration,
+            float lifeStealPercent, uint hitTick,
+            ComponentLookup<PredictedPlayerGhost> playerGhostLookup,
+            ComponentLookup<GhostOwner> ownerLookup)
+        {
+            if (LeaderboardManager.ServerInstance != null &&
+                LeaderboardManager.ServerInstance.Phase !=
+                Cards.RoundPhase.Combat)
+            {
+                return false;
+            }
+
+            if (!ownerLookup.HasComponent(intendedTargetEntity) ||
+                !playerGhostLookup.HasComponent(intendedTargetEntity))
+            {
+                return false;
+            }
+
+            if (playerGhostLookup[intendedTargetEntity].CurrentHealth <= 0f)
+            {
+                return false;
+            }
+
+            int intendedTargetNetworkId = ownerLookup[intendedTargetEntity].NetworkId;
+            Entity damageTargetEntity = intendedTargetEntity;
+            int damageSourceNetworkId = attackerNetworkId;
+            bool reflected = m_ReflectActiveTimers.ContainsKey(intendedTargetNetworkId);
+            Cards.PlayerModifierStacks defenderModifiers =
+                EntityManager.HasComponent<Cards.PlayerModifierStacks>(intendedTargetEntity)
+                    ? EntityManager.GetComponentData<Cards.PlayerModifierStacks>(intendedTargetEntity)
+                    : default;
+
+            var defenderEffects = reflected ? Cards.PlayerEffectResolver.Resolve(in defenderModifiers,
+                WeaponManager.Instance?.CardModifierCatalog) : default;
+            if (reflected && defenderEffects.AbsorbsProjectiles)
+            {
+                ExtendNullFieldShield(intendedTargetNetworkId,
+                    defenderEffects.AbsorptionDurationBonus);
+                return true;
+            }
+
+            if (reflected)
+            {
+                // The shield still blocks the hit if its original attacker has already
+                // disappeared and there is no valid player to receive the reflection.
+                if (!m_PlayerEntitiesByNetworkId.TryGetValue(
+                        attackerNetworkId, out damageTargetEntity) ||
+                    !playerGhostLookup.HasComponent(damageTargetEntity) ||
+                    !ownerLookup.HasComponent(damageTargetEntity))
+                {
+                    return false;
+                }
+
+                damageSourceNetworkId = intendedTargetNetworkId;
+            }
+
+            var damagedPlayer = playerGhostLookup.GetRefRW(damageTargetEntity);
+            if (damagedPlayer.ValueRO.CurrentHealth <= 0f)
+            {
+                return false;
+            }
+
+            int damagedPlayerNetworkId = ownerLookup[damageTargetEntity].NetworkId;
+            if (m_SecondChanceInvulnerabilityTimers.ContainsKey(
+                    damagedPlayerNetworkId))
+            {
+                return true;
+            }
+
+            if (m_PlayerEntitiesByNetworkId.TryGetValue(damageSourceNetworkId,
+                    out Entity damageSourceEntity) &&
+                playerGhostLookup.HasComponent(damageSourceEntity) &&
+                damageSourceEntity != damageTargetEntity)
+            {
+                var sourcePlayer = playerGhostLookup[damageSourceEntity];
+                Cards.PlayerModifierStacks sourceModifiers =
+                    EntityManager.HasComponent<Cards.PlayerModifierStacks>(
+                        damageSourceEntity)
+                        ? EntityManager.GetComponentData<Cards.PlayerModifierStacks>(
+                            damageSourceEntity)
+                        : default;
+                Cards.PlayerModifierStacks targetModifiers =
+                    EntityManager.HasComponent<Cards.PlayerModifierStacks>(
+                        damageTargetEntity)
+                        ? EntityManager.GetComponentData<Cards.PlayerModifierStacks>(
+                            damageTargetEntity)
+                        : default;
+                var sizeEffectCatalog = WeaponManager.Instance?.CardModifierCatalog;
+                if (sourcePlayer.SizeState == FirstPersonController.SmallSizeState &&
+                    sourcePlayer.SizeState < damagedPlayer.ValueRO.SizeState)
+                {
+                    signedSizeDelta *= 1f + Cards.PlayerEffectResolver.Resolve(in sourceModifiers,
+                        sizeEffectCatalog).SmallOutgoingBonus;
+                }
+                if (damagedPlayer.ValueRO.SizeState ==
+                        FirstPersonController.SmallSizeState &&
+                    damagedPlayer.ValueRO.SizeState < sourcePlayer.SizeState)
+                {
+                    signedSizeDelta *= 1f + Cards.PlayerEffectResolver.Resolve(in targetModifiers,
+                        sizeEffectCatalog).SmallIncomingBonus;
+                }
+            }
+
+            float healthBeforeDamage = damagedPlayer.ValueRO.CurrentHealth;
+            float incomingDamage = Mathf.Abs(signedSizeDelta);
+            float healthDamage = ApplyGraceShieldDamage(damageTargetEntity,
+                incomingDamage);
+            bool damageFullyAbsorbed = incomingDamage > 0f &&
+                                       healthDamage <= 0f;
+            if (healthDamage > 0f)
+            {
+                float incomingDamageMultiplier = GetIncomingDamageMultiplier(
+                    damageTargetEntity, in damagedPlayer.ValueRO);
+                healthDamage *= incomingDamageMultiplier;
+            }
+            float appliedDelta = -healthDamage;
+            damagedPlayer.ValueRW.CurrentHealth = Mathf.Clamp(
+                damagedPlayer.ValueRO.CurrentHealth + appliedDelta,
+                0f,
+                damagedPlayer.ValueRO.MaxHealth);
+            if (slowPercent > 0f && slowDuration > 0f &&
+                damagedPlayer.ValueRO.CurrentHealth > 0f)
+            {
+                damagedPlayer.ValueRW.MoveSlowPercent = Mathf.Max(
+                    damagedPlayer.ValueRO.MoveSlowPercent,
+                    Mathf.Clamp01(slowPercent));
+                damagedPlayer.ValueRW.MoveSlowTimeRemaining = Mathf.Max(
+                    damagedPlayer.ValueRO.MoveSlowTimeRemaining,
+                    slowDuration);
+            }
+            damagedPlayer.ValueRW.ControllerState.IsHit = true;
+            damagedPlayer.ValueRW.LastDamageAmount = EncodeDamageDirection(
+                in damagedPlayer.ValueRO, damageSourceNetworkId,
+                damageFullyAbsorbed);
+            damagedPlayer.ValueRW.LastHitTick = hitTick;
+
+            if (damageSourceNetworkId != damagedPlayerNetworkId &&
+                VisualEffectManager.ServerInstance != null)
+            {
+                VisualEffectManager.ServerInstance.Server_RequestHitConfirmation(
+                    damageSourceNetworkId, hitTick);
+            }
+
+            if (Mathf.Abs(bleedDamagePerSecond) > 0f && bleedDuration > 0f &&
+                damagedPlayer.ValueRO.CurrentHealth > 0f)
+            {
+                m_BleedEffects.Add(new BleedEffect
+                {
+                    Target = damageTargetEntity,
+                    SourceNetworkId = damageSourceNetworkId,
+                    DamagePerSecond = -Mathf.Abs(bleedDamagePerSecond),
+                    Remaining = bleedDuration
+                });
+            }
+
+            bool lethalDamage = IsHealthLethal(healthBeforeDamage,
+                damagedPlayer.ValueRO.CurrentHealth);
+            bool secondChanceActivated = false;
+            if (lethalDamage)
+            {
+                var rescuedPlayer = damagedPlayer.ValueRO;
+                secondChanceActivated = TryActivateSecondChance(
+                    damageTargetEntity, damagedPlayerNetworkId,
+                    ref rescuedPlayer);
+                if (secondChanceActivated)
+                {
+                    rescuedPlayer.LastDamageAmount = EncodeDamageDirection(
+                        in rescuedPlayer, damageSourceNetworkId, false);
+                    damagedPlayer.ValueRW = rescuedPlayer;
+                    RemoveBleedEffects(damageTargetEntity);
+                }
+            }
+
+            if (lifeStealPercent > 0f &&
+                m_PlayerEntitiesByNetworkId.TryGetValue(damageSourceNetworkId,
+                    out Entity sourceEntity) &&
+                playerGhostLookup.HasComponent(sourceEntity))
+            {
+                var sourcePlayer = playerGhostLookup.GetRefRW(sourceEntity);
+                float restored = Mathf.Abs(damagedPlayer.ValueRO.CurrentHealth -
+                                            healthBeforeDamage) *
+                                 Mathf.Clamp01(lifeStealPercent);
+                sourcePlayer.ValueRW.CurrentHealth = Mathf.MoveTowards(
+                    sourcePlayer.ValueRO.CurrentHealth,
+                    sourcePlayer.ValueRO.MaxHealth,
+                    restored);
+            }
+
+            if (lethalDamage && !secondChanceActivated)
+            {
+                damagedPlayer.ValueRW.KillerNetworkId = damageSourceNetworkId;
+                if (LeaderboardManager.ServerInstance != null)
+                {
+                    LeaderboardManager.ServerInstance.AddKill(
+                        damageSourceNetworkId, damagedPlayerNetworkId);
+                }
+                else
+                {
+                    Debug.LogWarning(
+                        "[Server] LeaderboardManager instance not found. Cannot add kill.");
+                }
+            }
+
+            if (reflected)
+            {
+                VisualEffectManager.ServerInstance?.Server_RequestDeflectConfirmation(
+                    intendedTargetNetworkId, hitTick);
+                if (defenderEffects.ReflectSlow > 0f || defenderEffects.ReflectSlowDuration > 0f)
+                {
+                    damagedPlayer.ValueRW.MoveSlowPercent = Mathf.Max(
+                        damagedPlayer.ValueRO.MoveSlowPercent,
+                        defenderEffects.ReflectSlow);
+                    damagedPlayer.ValueRW.MoveSlowTimeRemaining = Mathf.Max(
+                        damagedPlayer.ValueRO.MoveSlowTimeRemaining,
+                        defenderEffects.ReflectSlowDuration);
+                }
+                if (defenderEffects.ReflectHealing > 0f)
+                {
+                    var defender = playerGhostLookup.GetRefRW(intendedTargetEntity);
+                    float reflectedDamage = Mathf.Abs(signedSizeDelta) +
+                        Mathf.Abs(bleedDamagePerSecond) * Mathf.Max(0f, bleedDuration);
+                    defender.ValueRW.CurrentHealth = Mathf.Min(defender.ValueRO.MaxHealth,
+                        defender.ValueRO.CurrentHealth + reflectedDamage * defenderEffects.ReflectHealing);
+                }
+                if (defenderEffects.SwapOnReflect &&
+                    playerGhostLookup.HasComponent(intendedTargetEntity) &&
+                    EntityManager.HasComponent<LocalTransform>(intendedTargetEntity) &&
+                    EntityManager.HasComponent<LocalTransform>(damageTargetEntity))
+                {
+                    var defenderPlayer = playerGhostLookup.GetRefRW(intendedTargetEntity);
+                    var defenderState = defenderPlayer.ValueRO.ControllerState;
+                    var attackerState = damagedPlayer.ValueRO.ControllerState;
+                    float3 defenderPosition = defenderState.CurrentPosition;
+                    quaternion defenderRotation = defenderState.CurrentRotation;
+                    float defenderYaw = defenderState.YawDegrees;
+                    quaternion attackerRotation = attackerState.CurrentRotation;
+                    float attackerYaw = attackerState.YawDegrees;
+
+                    defenderState.CurrentPosition = attackerState.CurrentPosition;
+                    attackerState.CurrentPosition = defenderPosition;
+                    defenderState.CurrentRotation = attackerRotation;
+                    attackerState.CurrentRotation = defenderRotation;
+                    defenderState.YawDegrees = attackerYaw;
+                    attackerState.YawDegrees = defenderYaw;
+                    defenderState.TeleportFreeze = defenderEffects.DefenderFreeze;
+                    attackerState.TeleportFreeze = defenderEffects.AttackerFreeze;
+
+                    // Look input contains an absolute yaw, so exchanging only the
+                    // transforms would be undone on the next prediction tick. Shift
+                    // each player's replicated look offset by the same yaw delta.
+                    float defenderYawDelta = Mathf.DeltaAngle(defenderYaw, attackerYaw);
+                    float attackerYawDelta = Mathf.DeltaAngle(attackerYaw, defenderYaw);
+                    defenderPlayer.ValueRW.LookYawOffsetDegrees = Mathf.DeltaAngle(
+                        0f,
+                        defenderPlayer.ValueRO.LookYawOffsetDegrees + defenderYawDelta);
+                    damagedPlayer.ValueRW.LookYawOffsetDegrees = Mathf.DeltaAngle(
+                        0f,
+                        damagedPlayer.ValueRO.LookYawOffsetDegrees + attackerYawDelta);
+                    defenderPlayer.ValueRW.ControllerState = defenderState;
+                    damagedPlayer.ValueRW.ControllerState = attackerState;
+                    defenderPlayer.ValueRW.AccumulatedMovement = float3.zero;
+                    damagedPlayer.ValueRW.AccumulatedMovement = float3.zero;
+
+                    var defenderTransform = EntityManager.GetComponentData<LocalTransform>(
+                        intendedTargetEntity);
+                    var attackerTransform = EntityManager.GetComponentData<LocalTransform>(
+                        damageTargetEntity);
+                    defenderTransform.Position = defenderState.CurrentPosition;
+                    defenderTransform.Rotation = defenderState.CurrentRotation;
+                    attackerTransform.Position = attackerState.CurrentPosition;
+                    attackerTransform.Rotation = attackerState.CurrentRotation;
+                    EntityManager.SetComponentData(intendedTargetEntity, defenderTransform);
+                    EntityManager.SetComponentData(damageTargetEntity, attackerTransform);
+
+                    if (EntityManager.HasComponent<PlayerControllerLink>(intendedTargetEntity))
+                    {
+                        var link = EntityManager.GetComponentObject<PlayerControllerLink>(
+                            intendedTargetEntity);
+                        link?.Controller?.ApplyPosRotImmediate(defenderState);
+                    }
+                    if (EntityManager.HasComponent<PlayerControllerLink>(damageTargetEntity))
+                    {
+                        var link = EntityManager.GetComponentObject<PlayerControllerLink>(
+                            damageTargetEntity);
+                        link?.Controller?.ApplyPosRotImmediate(attackerState);
+                    }
+                }
+                Debug.Log($"[Server] Player {intendedTargetNetworkId} reflected " +
+                          $"player {attackerNetworkId}'s hit.");
+            }
+
+            return true;
+        }
+
+        private float EncodeDamageDirection(in PredictedPlayerGhost damagedPlayer,
+            int sourceNetworkId, bool blocked)
+        {
+            if (!m_PlayerEntitiesByNetworkId.TryGetValue(sourceNetworkId,
+                    out Entity sourceEntity) ||
+                !EntityManager.Exists(sourceEntity) ||
+                !EntityManager.HasComponent<PredictedPlayerGhost>(sourceEntity))
+            {
+                return blocked ? -5f : 5f;
+            }
+
+            PredictedPlayerGhost sourcePlayer = EntityManager
+                .GetComponentData<PredictedPlayerGhost>(sourceEntity);
+            float3 direction = sourcePlayer.ControllerState.CurrentPosition -
+                               damagedPlayer.ControllerState.CurrentPosition;
+            direction.y = 0f;
+            direction = math.normalizesafe(direction);
+            if (math.lengthsq(direction) <= 0.001f)
+            {
+                return blocked ? -5f : 5f;
+            }
+
+            quaternion rotation = damagedPlayer.ControllerState.CurrentRotation;
+            float3 right = math.mul(rotation, new float3(1f, 0f, 0f));
+            float3 forward = math.mul(rotation, new float3(0f, 0f, 1f));
+            right.y = 0f;
+            forward.y = 0f;
+            right = math.normalizesafe(right, new float3(1f, 0f, 0f));
+            forward = math.normalizesafe(forward, new float3(0f, 0f, 1f));
+            float sideAmount = math.dot(direction, right);
+            float forwardAmount = math.dot(direction, forward);
+            int marker = math.abs(sideAmount) > math.abs(forwardAmount)
+                ? sideAmount < 0f ? 1 : 2
+                : forwardAmount >= 0f ? 3 : 4;
+            return blocked ? -marker : marker;
+        }
+
+        public void ApplyRuntimeAreaDamage(Vector3 impactPosition, float radius,
+            int attackerNetworkId, float signedSizeDelta,
+            PlayerResizeEffect resizeEffect, float resizeEffectDuration,
+            float slowPercent, float slowDuration,
+            float bleedDamagePerSecond, float bleedDuration,
+            float lifeStealPercent, float gravityWellPullStrength, uint hitTick,
+            ComponentLookup<PredictedPlayerGhost> playerGhostLookup,
+            ComponentLookup<GhostOwner> ownerLookup)
+        {
+            if (radius <= 0f) return;
+            var colliders = UnityEngine.Physics.OverlapSphere(
+                impactPosition,
+                radius,
+                LayerMask.GetMask("ServerPlayer"),
+                QueryTriggerInteraction.Ignore);
+            m_RuntimeAreaHitEntities.Clear();
+            foreach (var collider in colliders)
+            {
+                if (!GhostGameObject.TryFindGhostGameObject(collider.gameObject,
+                        out var hitGhost) ||
+                    !m_RuntimeAreaHitEntities.Add(hitGhost.LinkedEntity) ||
+                    !ownerLookup.HasComponent(hitGhost.LinkedEntity) ||
+                    ownerLookup[hitGhost.LinkedEntity].NetworkId == attackerNetworkId)
+                {
+                    continue;
+                }
+
+                if (gravityWellPullStrength > 0f &&
+                    playerGhostLookup.HasComponent(hitGhost.LinkedEntity))
+                {
+                    var pulledPlayer = playerGhostLookup.GetRefRW(
+                        hitGhost.LinkedEntity);
+                    float3 pullDirection = (float3)impactPosition -
+                                           pulledPlayer.ValueRO.ControllerState.CurrentPosition;
+                    pullDirection.y = Mathf.Max(0.75f, pullDirection.y);
+                    pullDirection = math.normalizesafe(pullDirection,
+                        new float3(0f, 1f, 0f));
+                    pulledPlayer.ValueRW.RecoilVelocity += pullDirection *
+                        gravityWellPullStrength;
+                    if (pulledPlayer.ValueRO.ControllerState.MovementType ==
+                        FirstPersonController.MovementType.Standing)
+                    {
+                        pulledPlayer.ValueRW.ControllerState.PreviousMovementType =
+                            FirstPersonController.MovementType.Standing;
+                        pulledPlayer.ValueRW.ControllerState.MovementType =
+                            FirstPersonController.MovementType.Falling;
+                        pulledPlayer.ValueRW.ControllerState.JumpFallSpeed =
+                            Mathf.Max(2f,
+                                pulledPlayer.ValueRO.ControllerState.JumpFallSpeed);
+                    }
+                }
+
+                ApplyIncomingWeaponDamage(hitGhost.LinkedEntity,
+                    attackerNetworkId,
+                    signedSizeDelta,
+                    resizeEffect,
+                    resizeEffectDuration,
+                    slowPercent,
+                    slowDuration,
+                    bleedDamagePerSecond,
+                    bleedDuration,
+                    lifeStealPercent,
+                    hitTick,
+                    playerGhostLookup,
+                    ownerLookup);
+            }
+        }
+
+        private float ApplyGraceShieldDamage(Entity targetEntity,
+            float incomingDamage)
+        {
+            incomingDamage = Mathf.Max(0f, incomingDamage);
+            if (incomingDamage <= 0f ||
+                !EntityManager.HasComponent<GraceShieldState>(targetEntity))
+            {
+                return incomingDamage;
+            }
+
+            GraceShieldState graceShield = EntityManager
+                .GetComponentData<GraceShieldState>(targetEntity);
+            GetOvershieldTuning(targetEntity, out _,
+                out float rechargeDelay, out _);
+            // Taking any damage keeps the shield out of recharge, including hits
+            // received while the shield is already empty.
+            graceShield.RechargeDelayRemaining = rechargeDelay;
+            float absorbedDamage = Mathf.Min(
+                Mathf.Max(0f, graceShield.Amount), incomingDamage);
+            if (absorbedDamage <= 0f)
+            {
+                EntityManager.SetComponentData(targetEntity, graceShield);
+                return incomingDamage;
+            }
+
+            graceShield.Amount = Mathf.Max(0f,
+                graceShield.Amount - absorbedDamage);
+            EntityManager.SetComponentData(targetEntity, graceShield);
+            return incomingDamage - absorbedDamage;
+        }
+
+        private void GetOvershieldTuning(Entity playerEntity,
+            out float maximum, out float rechargeDelay,
+            out float rechargePerSecond)
+        {
+            maximum = GraceShieldState.DefaultMaximum;
+            rechargeDelay = GraceShieldState.DefaultRechargeDelay;
+            rechargePerSecond = GraceShieldState.DefaultRechargePerSecond;
+
+            if (!EntityManager.HasComponent<PlayerControllerLink>(playerEntity))
+            {
+                return;
+            }
+
+            var controllerLink = EntityManager
+                .GetComponentObject<PlayerControllerLink>(playerEntity);
+            if (controllerLink?.Controller == null)
+            {
+                return;
+            }
+
+            maximum = controllerLink.Controller.OvershieldMaximum;
+            rechargeDelay = controllerLink.Controller.OvershieldRechargeDelay;
+            rechargePerSecond = controllerLink.Controller.OvershieldRechargePerSecond;
+        }
+
+        private void UpdateBleedEffects(float deltaTime, uint hitTick)
+        {
+            for (int i = m_BleedEffects.Count - 1; i >= 0; i--)
+            {
+                BleedEffect effect = m_BleedEffects[i];
+                if (!EntityManager.Exists(effect.Target) ||
+                    !EntityManager.HasComponent<PredictedPlayerGhost>(effect.Target))
+                {
+                    m_BleedEffects.RemoveAt(i);
+                    continue;
+                }
+
+                var player = EntityManager.GetComponentData<PredictedPlayerGhost>(effect.Target);
+                if (player.CurrentHealth <= 0f || effect.Remaining <= 0f)
+                {
+                    m_BleedEffects.RemoveAt(i);
+                    continue;
+                }
+
+                float previous = player.CurrentHealth;
+                float incomingDamage = Mathf.Abs(effect.DamagePerSecond) *
+                                       deltaTime;
+                float healthDamage = ApplyGraceShieldDamage(effect.Target,
+                    incomingDamage);
+                bool damageFullyAbsorbed = incomingDamage > 0f &&
+                                           healthDamage <= 0f;
+                if (healthDamage > 0f)
+                {
+                    healthDamage *= GetIncomingDamageMultiplier(
+                        effect.Target, in player);
+                }
+                player.CurrentHealth = Mathf.Clamp(
+                    player.CurrentHealth - healthDamage,
+                    0f, player.MaxHealth);
+                player.LastDamageAmount = EncodeDamageDirection(in player,
+                    effect.SourceNetworkId, damageFullyAbsorbed);
+                player.LastHitTick = hitTick;
+                effect.Remaining -= deltaTime;
+
+                if (IsHealthLethal(previous, player.CurrentHealth))
+                {
+                    int victimId = EntityManager.HasComponent<GhostOwner>(effect.Target)
+                        ? EntityManager.GetComponentData<GhostOwner>(effect.Target).NetworkId
+                        : -1;
+                    if (victimId >= 0 && TryActivateSecondChance(effect.Target,
+                            victimId, ref player))
+                    {
+                        player.LastDamageAmount = EncodeDamageDirection(in player,
+                            effect.SourceNetworkId, false);
+                        EntityManager.SetComponentData(effect.Target, player);
+                        RemoveBleedEffects(effect.Target);
+                        i = Mathf.Min(i, m_BleedEffects.Count);
+                        continue;
+                    }
+
+                    player.KillerNetworkId = effect.SourceNetworkId;
+                    EntityManager.SetComponentData(effect.Target, player);
+                    if (victimId >= 0)
+                        LeaderboardManager.ServerInstance?.AddKill(
+                            effect.SourceNetworkId, victimId);
+                    for (int j = m_BleedEffects.Count - 1; j >= 0; j--)
+                        if (m_BleedEffects[j].Target == effect.Target)
+                            m_BleedEffects.RemoveAt(j);
+                    i = Mathf.Min(i, m_BleedEffects.Count);
+                    continue;
+                }
+
+                EntityManager.SetComponentData(effect.Target, player);
+
+                if (effect.Remaining <= 0f) m_BleedEffects.RemoveAt(i);
+                else m_BleedEffects[i] = effect;
+            }
+        }
+
+        private float GetIncomingDamageMultiplier(Entity targetEntity,
+            in PredictedPlayerGhost player)
+        {
+            Cards.PlayerModifierStacks modifiers =
+                EntityManager.HasComponent<Cards.PlayerModifierStacks>(targetEntity)
+                    ? EntityManager.GetComponentData<Cards.PlayerModifierStacks>(targetEntity)
+                    : default;
+            var catalog = WeaponManager.Instance?.CardModifierCatalog;
+
+            float reduction = 0f;
+            float increase = 0f;
+            var sizeEffects = Cards.PlayerEffectResolver.Resolve(in modifiers, catalog);
+            if (player.SizeState == FirstPersonController.LargeSizeState)
+            {
+                reduction = 0.25f;
+                if (EntityManager.HasComponent<PlayerControllerLink>(targetEntity))
+                {
+                    var controllerLink =
+                        EntityManager.GetComponentObject<PlayerControllerLink>(targetEntity);
+                    if (controllerLink?.Controller != null)
+                    {
+                        reduction = controllerLink.Controller.LargeIncomingDamageReduction;
+                    }
+                }
+
+                reduction += sizeEffects.LargeDamageReduction;
+            }
+            else if (player.SizeState == FirstPersonController.SmallSizeState)
+            {
+                if (EntityManager.HasComponent<PlayerControllerLink>(targetEntity))
+                {
+                    var controllerLink =
+                        EntityManager.GetComponentObject<PlayerControllerLink>(targetEntity);
+                    if (controllerLink?.Controller != null)
+                    {
+                        increase = controllerLink.Controller.SmallIncomingDamageIncrease;
+                    }
+                }
+
+                reduction = sizeEffects.SmallDamageReduction;
+            }
+
+            return (1f + Mathf.Clamp01(increase)) *
+                   (1f - Mathf.Clamp01(reduction));
+        }
+
+        public bool TryGetGuidedAimPoint(int ownerNetworkId, float range, out Vector3 targetPoint)
+        {
+            if (!m_GuidedAimRays.TryGetValue(ownerNetworkId, out var aimRay))
+            {
+                targetPoint = default;
+                return false;
+            }
+
+            if (UnityEngine.Physics.Raycast(aimRay.Origin, aimRay.Direction,
+                    out RaycastHit aimHit, range, s_ShootableLayerMask,
+                    QueryTriggerInteraction.Ignore))
+            {
+                targetPoint = aimHit.point;
+            }
+            else
+            {
+                targetPoint = aimRay.Origin + aimRay.Direction * range;
+            }
+
+            return true;
+        }
+
+        public bool TryGetNearestOpponentAimPoint(int ownerNetworkId,
+            Vector3 projectilePosition, float range, out Vector3 targetPoint)
+        {
+            float bestDistanceSq = Mathf.Max(1f, range) * Mathf.Max(1f, range);
+            bool found = false;
+            targetPoint = default;
+            foreach (var pair in m_PlayerEntitiesByNetworkId)
+            {
+                if (pair.Key == ownerNetworkId ||
+                    !EntityManager.Exists(pair.Value) ||
+                    !EntityManager.HasComponent<LocalTransform>(pair.Value) ||
+                    !EntityManager.HasComponent<PredictedPlayerGhost>(pair.Value) ||
+                    EntityManager.GetComponentData<PredictedPlayerGhost>(pair.Value)
+                        .CurrentHealth <= 0f)
+                {
+                    continue;
+                }
+
+                Vector3 candidate;
+                if (EntityManager.HasComponent<GhostGameObjectLink>(pair.Value))
+                {
+                    var link = EntityManager.GetComponentObject<GhostGameObjectLink>(pair.Value);
+                    var targetGhost = link?.LinkedInstance != null
+                        ? link.LinkedInstance.GetComponent<PlayerGhost>()
+                        : null;
+                    if (targetGhost?.Controller?.CharacterController != null)
+                    {
+                        // Aim at the live collider centre. Its bounds update with the
+                        // player's size, unlike the old fixed one-metre height offset.
+                        candidate = targetGhost.Controller.CharacterController.bounds.center;
+                    }
+                    else if (targetGhost?.CameraTarget != null)
+                    {
+                        candidate = targetGhost.CameraTarget.position;
+                    }
+                    else
+                    {
+                        candidate = EntityManager.GetComponentData<LocalTransform>(pair.Value)
+                            .Position + new float3(0f, 0.5f, 0f);
+                    }
+                }
+                else
+                {
+                    candidate = EntityManager.GetComponentData<LocalTransform>(pair.Value)
+                        .Position + new float3(0f, 0.5f, 0f);
+                }
+                float distanceSq = (candidate - projectilePosition).sqrMagnitude;
+                if (distanceSq >= bestDistanceSq) continue;
+                float distance = Mathf.Sqrt(distanceSq);
+                float obstructionDistance = Mathf.Max(0f, distance - 0.025f);
+                if (obstructionDistance > 0f &&
+                    UnityEngine.Physics.Raycast(
+                        projectilePosition,
+                        (candidate - projectilePosition) / distance,
+                        obstructionDistance,
+                        s_ShootableLayerMask,
+                        QueryTriggerInteraction.Ignore))
+                {
+                    continue;
+                }
+                bestDistanceSq = distanceSq;
+                targetPoint = candidate;
+                found = true;
+            }
+
+            return found;
+        }
+
         public void ApplyWeaponResizeEffect(Entity targetEntity, WeaponData weaponData,
             ref PredictedPlayerGhost player)
         {
-            if (weaponData.ResizeEffect != PlayerResizeEffect.RestoreFullSize ||
+            if (weaponData == null) return;
+            ApplyWeaponResizeEffect(targetEntity, weaponData.ResizeEffect,
+                weaponData.ResizeEffectDuration, ref player);
+        }
+
+        private void ApplyWeaponResizeEffect(Entity targetEntity,
+            PlayerResizeEffect resizeEffect, float resizeEffectDuration,
+            ref PredictedPlayerGhost player)
+        {
+            if (resizeEffect != PlayerResizeEffect.RestoreFullSize ||
                 player.CurrentHealth <= 0f)
             {
                 return;
@@ -950,7 +3082,8 @@ namespace Unity.MP_FPS
 
             player.ControllerState.IsManualShrinkActive = false;
             player.ControllerState.IsForcedFullSize = true;
-            m_ForcedFullSizeTimers[targetEntity] = Mathf.Max(0.1f, weaponData.ResizeEffectDuration);
+            m_ForcedFullSizeTimers[targetEntity] = Mathf.Max(0.1f,
+                resizeEffectDuration);
         }
 
         private bool TryHandleSelfGrowthInObstruction(Entity playerEntity,
@@ -978,13 +3111,13 @@ namespace Unity.MP_FPS
 
         private void RecordSelfCrushDeath(Entity playerEntity)
         {
-            if (LeaderboardManager.Instance == null || !ghostOwnerLookup.HasComponent(playerEntity))
+            if (LeaderboardManager.ServerInstance == null || !ghostOwnerLookup.HasComponent(playerEntity))
             {
                 return;
             }
 
             int playerNetworkId = ghostOwnerLookup[playerEntity].NetworkId;
-            LeaderboardManager.Instance.AddDeath(playerNetworkId);
+            LeaderboardManager.ServerInstance.AddDeath(playerNetworkId);
             Debug.Log($"[Server] Player {playerNetworkId} was crushed while returning to full size.");
         }
 

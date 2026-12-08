@@ -5,8 +5,18 @@ using UnityEngine;
 
 public class InputSystemManager : Singleton<InputSystemManager>
 {
-    private const string k_ShrinkBindingOverridesKey = "ShrinkBindingOverrides";
-    private const string k_GrenadeBindingOverridesKey = "GrenadeBindingOverrides";
+    private const string k_SelfShrinkBindingOverridesKey = "SelfShrinkBindingOverrides";
+    private const string k_SelfGrowBindingOverridesKey = "SelfGrowBindingOverrides";
+    private const string k_ReflectBindingOverridesKey = "ReflectBindingOverrides";
+    private const string k_UtilityBindingOverridesKey = "UtilityBindingOverrides";
+    private const string k_CardTestingBindingOverridesKey =
+        "CardTestingBindingOverrides";
+
+    public const string SelfShrinkActionName = "SelfShrink";
+    public const string SelfGrowActionName = "SelfGrow";
+    public const string ReflectActionName = "Reflect";
+    public const string UtilityActionName = "Utility";
+    public const string CardTestingActionName = "CardTesting";
 
     protected override bool Persistent => true;
 
@@ -137,8 +147,7 @@ public class InputSystemManager : Singleton<InputSystemManager>
         Debug.Log($"[InputSystemManager]: Pairing device {device.name} user index {user.index} id {user.id}");
 
         var gameControls = new InputSystem_Actions();
-        ApplySavedShrinkBinding(gameControls);
-        ApplySavedGrenadeBinding(gameControls);
+        ConfigureGameplayBindings(gameControls);
         gameControls.Enable();
         user.AssociateActionsWithUser(gameControls);
 
@@ -155,35 +164,153 @@ public class InputSystemManager : Singleton<InputSystemManager>
         return user;
     }
 
-    public static void ApplySavedShrinkBinding(InputSystem_Actions controls)
+    public static void ConfigureGameplayBindings(InputSystem_Actions controls)
     {
-        string bindingOverrides = PlayerPrefs.GetString(k_ShrinkBindingOverridesKey, string.Empty);
-        if (!string.IsNullOrEmpty(bindingOverrides))
+        var fpsMap = controls.asset.FindActionMap("FPS", true);
+        EnsureAction(fpsMap, SelfShrinkActionName, "<Keyboard>/leftCtrl");
+        EnsureAction(fpsMap, SelfGrowActionName, "<Keyboard>/leftShift");
+        EnsureAction(fpsMap, ReflectActionName, "<Keyboard>/f");
+        EnsureAction(fpsMap, UtilityActionName, "<Mouse>/rightButton");
+        EnsureAction(fpsMap, CardTestingActionName, "<Keyboard>/f1");
+
+        ApplySavedBinding(GetGameplayAction(controls, ReflectActionName),
+            k_ReflectBindingOverridesKey);
+        ApplySavedBinding(GetGameplayAction(controls, UtilityActionName),
+            k_UtilityBindingOverridesKey);
+        ApplySavedBinding(GetGameplayAction(controls, CardTestingActionName),
+            k_CardTestingBindingOverridesKey);
+        LoadMenuBindings(controls);
+    }
+
+    public static System.Collections.Generic.IEnumerable<(InputAction Action, int Index, string Label)>
+        MenuBindings(InputSystem_Actions controls)
+    {
+        foreach (var (action, label) in new[]
         {
-            controls.UI.RightClick.LoadBindingOverridesFromJson(bindingOverrides);
+            (GetGameplayAction(controls, SelfGrowActionName), "Grow"),
+            (GetGameplayAction(controls, SelfShrinkActionName), "Shrink"),
+            (controls.Player.Move, "Move"),
+            (controls.Player.Jump, "Jump"),
+            (controls.FPS.ShootSingle, "Fire"),
+            (controls.FPS.Reload, "Reload"),
+            (controls.UI.ShowLeaderboard, "Scoreboard")
+        })
+        {
+            var labels = new System.Collections.Generic.HashSet<string>();
+            for (int index = 0; index < action.bindings.Count; index++)
+            {
+                var binding = action.bindings[index];
+                if (string.IsNullOrEmpty(binding.path) ||
+                    (!binding.path.StartsWith("<Keyboard>/", System.StringComparison.OrdinalIgnoreCase) &&
+                     !binding.path.StartsWith("<Mouse>/", System.StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                string name = binding.isPartOfComposite ? $"{label} {binding.name}" : label;
+                if (!labels.Add(name))
+                    name += " (alternate)";
+                yield return (action, index, name);
+            }
         }
     }
 
-    public static void SaveShrinkBinding(InputSystem_Actions controls)
+    public static void SaveMenuBindings(InputSystem_Actions draft)
     {
-        PlayerPrefs.SetString(k_ShrinkBindingOverridesKey,
-            controls.UI.RightClick.SaveBindingOverridesAsJson());
-    }
-
-    public static void ApplySavedGrenadeBinding(InputSystem_Actions controls)
-    {
-        string bindingOverrides = PlayerPrefs.GetString(
-            k_GrenadeBindingOverridesKey, string.Empty);
-        if (!string.IsNullOrEmpty(bindingOverrides))
+        foreach (var (action, index, _) in MenuBindings(draft))
         {
-            controls.FPS.ShootGrenade.LoadBindingOverridesFromJson(bindingOverrides);
+            var binding = action.bindings[index];
+            string key = MenuBindingKey(action, binding);
+            if (binding.overridePath == null)
+                PlayerPrefs.DeleteKey(key);
+            else
+                PlayerPrefs.SetString(key, binding.overridePath);
+        }
+
+        LoadMenuBindings(GameInput.Actions);
+        foreach (var user in InputUser.all)
+        {
+            if (user.actions is InputSystem_Actions controls)
+                LoadMenuBindings(controls);
         }
     }
 
-    public static void SaveGrenadeBinding(InputSystem_Actions controls)
+    static void LoadMenuBindings(InputSystem_Actions controls)
     {
-        PlayerPrefs.SetString(k_GrenadeBindingOverridesKey,
-            controls.FPS.ShootGrenade.SaveBindingOverridesAsJson());
+        foreach (var (action, index, _) in MenuBindings(controls))
+        {
+            string key = MenuBindingKey(action, action.bindings[index]);
+            if (PlayerPrefs.HasKey(key))
+                action.ApplyBindingOverride(index, PlayerPrefs.GetString(key));
+            else if (action.bindings[index].overridePath != null)
+                action.RemoveBindingOverride(index);
+        }
+    }
+
+    static string MenuBindingKey(InputAction action, InputBinding binding) => action.name switch
+    {
+        SelfGrowActionName => k_SelfGrowBindingOverridesKey,
+        SelfShrinkActionName => k_SelfShrinkBindingOverridesKey,
+        _ => $"Controls.Binding.{binding.id:N}"
+    };
+
+    public static InputAction GetGameplayAction(InputSystem_Actions controls,
+        string actionName)
+    {
+        return controls.asset.FindAction($"FPS/{actionName}", true);
+    }
+
+    public static void SaveGameplayBinding(InputAction action)
+    {
+        string preferencesKey = GetPreferencesKey(action.name);
+        PlayerPrefs.SetString(preferencesKey,
+            action.bindings[0].effectivePath);
+        PlayerPrefs.Save();
+    }
+
+    public static string GetBindingDisplayName(InputAction action)
+    {
+        if (action == null || action.bindings.Count == 0)
+        {
+            return "Unavailable";
+        }
+
+        return InputControlPath.ToHumanReadableString(
+            action.bindings[0].effectivePath,
+            InputControlPath.HumanReadableStringOptions.OmitDevice);
+    }
+
+    private static void EnsureAction(InputActionMap map, string actionName,
+        string defaultBinding)
+    {
+        if (map.FindAction(actionName, false) != null)
+        {
+            return;
+        }
+
+        map.AddAction(actionName, InputActionType.Button)
+            .AddBinding(defaultBinding, groups: "Keyboard&Mouse");
+    }
+
+    private static void ApplySavedBinding(InputAction action, string preferencesKey)
+    {
+        string bindingPath = PlayerPrefs.GetString(preferencesKey, string.Empty);
+        if (!string.IsNullOrEmpty(bindingPath))
+        {
+            action.ApplyBindingOverride(0, bindingPath);
+        }
+    }
+
+    private static string GetPreferencesKey(string actionName)
+    {
+        return actionName switch
+        {
+            SelfShrinkActionName => k_SelfShrinkBindingOverridesKey,
+            SelfGrowActionName => k_SelfGrowBindingOverridesKey,
+            ReflectActionName => k_ReflectBindingOverridesKey,
+            UtilityActionName => k_UtilityBindingOverridesKey,
+            CardTestingActionName => k_CardTestingBindingOverridesKey,
+            _ => throw new System.ArgumentOutOfRangeException(nameof(actionName), actionName,
+                "No saved binding key is registered for this action.")
+        };
     }
 
     private bool TryFindUserWithLostDevice(InputDevice desiredDevice, out InputUser existingUser)

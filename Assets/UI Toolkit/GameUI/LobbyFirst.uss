@@ -1,0 +1,253 @@
+.lf-screen {
+    flex-grow: 1;
+    align-items: center;
+    justify-content: center;
+    color: rgb(234, 244, 255);
+    font-size: 16px;
+    background-image: url("LobbyFirstBackdrop.png");
+    background-size: cover;
+    background-position: center;
+}
+.lf-scrim, .lf-overlay {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    background-color: rgba(5, 10, 24, 0.80);
+}
+.lf-shell, .lf-settings, .lf-live-lobby {
+    background-color: rgba(12, 23, 43, 0.98);
+    border-width: 1px;
+    border-color: rgb(90, 138, 189);
+    border-radius: 12px;
+    overflow: hidden;
+}
+.lf-shell {
+    width: 980px;
+    max-width: 94%;
+    height: 610px;
+    max-height: 92%;
+    flex-direction: row;
+    background-color: rgba(12, 23, 43, 0.94);
+}
+.lf-settings {
+    width: 860px;
+    max-width: 94%;
+    height: 570px;
+    max-height: 92%;
+    padding: 18px;
+    border-color: rgb(59, 216, 239);
+}
+.lf-overlay {
+    align-items: center;
+    justify-content: center;
+}
+.lf-rail {
+    width: 205px;
+    flex-shrink: 0;
+    padding: 16px;
+    background-color: rgb(15, 30, 53);
+    border-right-width: 1px;
+    border-right-color: rgb(50, 75, 113);
+}
+.lf-content {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+    padding: 20px;
+}
+.lf-settings-body, .lf-page, .lf-spacer {
+    flex-grow: 1;
+}
+.lf-settings-body {
+    flex-direction: row;
+    min-height: 0;
+}
+.lf-settings-footer {
+    margin-top: 12px;
+}
+.lf-toolbar, .lf-match-row {
+    flex-direction: row;
+    align-items: center;
+}
+.lf-match-row {
+    min-height: 44px;
+    margin-bottom: 4px;
+    padding: 4px 8px;
+    background-color: rgb(20, 38, 64);
+    border-radius: 5px;
+}
+.lf-table-heading {
+    color: rgb(172, 200, 225);
+    background-color: rgb(14, 26, 48);
+    -unity-font-style: bold;
+}
+.lf-match-name, .lf-arena {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.lf-player-count {
+    width: 85px;
+}
+.lf-join {
+    width: 95px;
+}
+.lf-logo {
+    font-size: 26px;
+    -unity-font-style: bold-and-italic;
+    color: rgb(147, 233, 255);
+    margin-bottom: 22px;
+}
+.lf-title {
+    font-size: 28px;
+    -unity-font-style: bold;
+    margin-bottom: 10px;
+}
+.lf-subheading {
+    font-size: 20px;
+    -unity-font-style: bold;
+    margin-top: 12px;
+}
+.lf-notice, .lf-error, .lf-wip, .lf-keybinds {
+    white-space: normal;
+}
+.lf-notice {
+    color: rgb(177, 202, 226);
+}
+.lf-error, .lf-wip {
+    color: rgb(255, 206, 129);
+}
+.lf-wip {
+    font-size: 13px;
+    margin-left: 6px;
+}
+.lf-screen Button, .lf-live-lobby Button {
+    min-height: 34px;
+    padding: 5px 12px;
+    margin: 3px;
+    background-color: rgb(25, 39, 68);
+    color: rgb(238, 245, 255);
+    border-width: 1px;
+    border-color: rgb(103, 93, 163);
+    border-radius: 5px;
+    -unity-font-style: bold;
+}
+.lf-screen .lf-rail Button {
+    -unity-text-align: middle-left;
+}
+.lf-screen Button:hover, .lf-live-lobby Button:hover {
+    border-color: rgb(99, 225, 250);
+    background-color: rgb(36, 62, 96);
+}
+.lf-screen Button:focus, .lf-live-lobby Button:focus {
+    border-color: rgb(255, 216, 136);
+}
+.lf-screen Button.lf-selected {
+    background-color: rgb(18, 77, 106);
+    border-color: rgb(70, 225, 245);
+    color: white;
+}
+.lf-screen Button.lf-primary, .lf-live-lobby Button.lf-primary {
+    background-color: rgb(73, 223, 245);
+    border-color: rgb(112, 238, 255);
+    color: rgb(8, 24, 42);
+}
+.lf-screen Button.lf-primary:hover, .lf-live-lobby Button.lf-primary:hover {
+    background-color: rgb(139, 243, 255);
+}
+.lf-screen .unity-base-field {
+    min-height: 34px;
+    margin-bottom: 8px;
+}
+.lf-screen .unity-base-field__label {
+    min-width: 170px;
+    color: rgb(224, 239, 255);
+}
+.lf-screen .unity-base-text-field__input, .lf-screen .unity-base-popup-field__input {
+    background-color: rgb(18, 33, 56);
+    color: white;
+}
+.lf-live-lobby {
+    color: rgb(234, 244, 255);
+    padding: 20px;
+}
+.lf-hidden {
+    display: none;
+}
+
+
+
+.pause-screen {
+    background-image: none;
+    background-color: rgba(5, 10, 20, 0.56);
+}
+
+.pause-panel {
+    width: 810px;
+    height: auto;
+    padding: 21px;
+    background-color: rgba(11, 20, 34, 0.97);
+    border-color: rgb(65, 96, 128);
+    border-radius: 8px;
+}
+
+.pause-title {
+    padding-bottom: 9px;
+    border-bottom-width: 1px;
+    border-bottom-color: rgb(52, 77, 103);
+    -unity-text-align: middle-center;
+}
+
+.pause-actions {
+    width: 250px;
+}
+
+.pause-tabs {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+}
+
+.pause-tabs Button {
+    flex-grow: 1;
+}
+
+.pause-scroll {
+    min-height: 0;
+    flex-shrink: 1;
+}
+
+.pause-columns {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.pause-section {
+    flex-grow: 1;
+    flex-basis: 330px;
+    padding: 3px 12px 8px;
+}
+
+.pause-section-heading {
+    color: rgb(175, 203, 229);
+    font-size: 16px;
+    -unity-font-style: bold;
+    margin: 3px 3px 9px;
+}
+
+.pause-bindings Button {
+    -unity-text-align: middle-left;
+}
+
+.pause-footer {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top-width: 1px;
+    border-top-color: rgb(52, 77, 103);
+}
+

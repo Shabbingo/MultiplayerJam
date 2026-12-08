@@ -1,5 +1,7 @@
+using Gameplay.Leaderboard;
 using Unity.Entities;
 using Unity.MP_FPS;
+using Unity.MP_FPS.Cards;
 using Unity.Mathematics;
 using Unity.NetCode;
 using Unity.Transforms;
@@ -9,6 +11,8 @@ using UnityEngine;
 public partial class ClientInputReaderSystem : SystemBase
 {
     private float2 _accumulatedLook;
+    private bool _shrinkInputHeld;
+    private bool _growInputHeld;
 
     private Entity _lastKnownPlayerEntity = Entity.Null;
 
@@ -16,16 +20,27 @@ public partial class ClientInputReaderSystem : SystemBase
     {
         Entity currentLocalPlayer = Entity.Null;
         float3 playerPosition = float3.zero;
+        PredictedPlayerGhost currentLocalPlayerData = default;
+        PlayerModifierStacks currentLocalModifiers = default;
+        FirstPersonController currentLocalPlayerController = null;
 
         // 1. Find the local player entity and its position
-        foreach (var (transform, ghost, owner, entity) in SystemAPI.Query<
+        foreach (var (transform, ghost, modifiers, owner, entity) in SystemAPI.Query<
                          RefRO<LocalTransform>,
                          RefRO<PredictedPlayerGhost>,
+                         RefRO<PlayerModifierStacks>,
                          RefRO<GhostOwnerIsLocal>>()
                      .WithEntityAccess())
         {
             currentLocalPlayer = entity;
             playerPosition = transform.ValueRO.Position;
+            currentLocalPlayerData = ghost.ValueRO;
+            currentLocalModifiers = modifiers.ValueRO;
+            if (EntityManager.HasComponent<PlayerControllerLink>(entity))
+            {
+                currentLocalPlayerController = EntityManager
+                    .GetComponentObject<PlayerControllerLink>(entity).Controller;
+            }
             break; // Found local player, stop searching
         }
 
@@ -54,6 +69,7 @@ public partial class ClientInputReaderSystem : SystemBase
             _lastKnownPlayerEntity = Entity.Null;
         }
 
+        bool resizePulseHandled = false;
         foreach (var (input, movementInput) in SystemAPI.Query<RefRW<ClientInput>, RefRW<ClientMovementInput>>())
         {
             input.ValueRW = new ClientInput();
@@ -67,7 +83,71 @@ public partial class ClientInputReaderSystem : SystemBase
 
                 var playerInput = new PlayerInput();
 
+                if (LeaderboardManager.ClientInstance?.BlocksGameplayInput == true ||
+                    Unity.MP_FPS.UI.LeaderboardUi.IsInspectingCards)
+                {
+                    // Keep mouse input available to UI Toolkit without forwarding it
+                    // to gameplay while a full-screen menu owns the pointer.
+                    _shrinkInputHeld = false;
+                    _growInputHeld = false;
+                    playerInput.LookYawPitchDegrees = _accumulatedLook;
+                    input.ValueRW.SetInput(0, playerInput);
+                    movementInput.ValueRW.SetInput(0, playerInput);
+                    continue;
+                }
+
                 ProcessGameplayInput(controls, ref playerInput);
+
+                bool gameplayKeysEnabled = !GameSettings.Instance.IsPauseMenuOpen &&
+                                           !CardTestingPanelController.IsOpen;
+                bool shrinkHeld = gameplayKeysEnabled &&
+                    InputSystemManager.GetGameplayAction(controls,
+                        InputSystemManager.SelfShrinkActionName).IsPressed();
+                bool growHeld = gameplayKeysEnabled &&
+                    InputSystemManager.GetGameplayAction(controls,
+                        InputSystemManager.SelfGrowActionName).IsPressed();
+                bool shrinkPressedThisHold = shrinkHeld && !_shrinkInputHeld;
+                bool growPressedThisHold = growHeld && !_growInputHeld;
+                bool shrinkReleasedThisHold = !shrinkHeld && _shrinkInputHeld;
+                bool growReleasedThisHold = !growHeld && _growInputHeld;
+                _shrinkInputHeld = shrinkHeld;
+                _growInputHeld = growHeld;
+
+                // Resize is driven by transitions rather than a continuously sampled
+                // held value. Prediction can replay these commands safely without
+                // toggling the stance on every network tick.
+                playerInput.SetFlag(PlayerInput.InputFlag.SelfShrinkPressed,
+                    shrinkPressedThisHold);
+                playerInput.SetFlag(PlayerInput.InputFlag.SelfGrowPressed,
+                    growPressedThisHold);
+                playerInput.SetFlag(PlayerInput.InputFlag.SelfShrinkReleased,
+                    shrinkReleasedThisHold);
+                playerInput.SetFlag(PlayerInput.InputFlag.SelfGrowReleased,
+                    growReleasedThisHold);
+                playerInput.SetFlag(PlayerInput.InputFlag.ToggleSelfResizeMode,
+                    GameSettings.Instance.ToggleSelfResize);
+
+                // Visual feedback uses the same persistent press edge. This ECS
+                // group may update more than once during one rendered frame.
+                if (!resizePulseHandled && currentLocalPlayerController != null)
+                {
+                    int resizeDirection = currentLocalPlayerController
+                        .GetSelfResizeDirection(in currentLocalPlayerData,
+                            growPressedThisHold, shrinkPressedThisHold,
+                            GameSettings.Instance.ToggleSelfResize);
+
+                    // Do not pulse when both stance keys are physically held.
+                    if (shrinkHeld && growHeld)
+                    {
+                        resizeDirection = 0;
+                    }
+
+                    if (resizeDirection != 0)
+                    {
+                        CameraResizePulseEffect.TriggerConfigured(resizeDirection);
+                        resizePulseHandled = true;
+                    }
+                }
 
                 // movement
                 float2 moveVector = controls.Player.Move.ReadValue<Vector2>();
@@ -76,6 +156,8 @@ public partial class ClientInputReaderSystem : SystemBase
                 var addedDelta = (float2)controls.Player.LookDelta.ReadValue<Vector2>();
 
                 var lookDelta = addedDelta * GameSettings.Instance.MouseSensitivity;
+                if (GameSettings.Instance.InvertLookY)
+                    lookDelta.y = -lookDelta.y;
 
                 // Accumulate the delta to our persistent rotation value
                 _accumulatedLook.x += lookDelta.x;
@@ -87,11 +169,58 @@ public partial class ClientInputReaderSystem : SystemBase
                 // Assign the full, accumulated angle to the input struct
                 playerInput.LookYawPitchDegrees = _accumulatedLook;
 
+                // Capture the launch pose on the client at input-sampling time.
+                // Prediction and the server will consume these exact values from
+                // the tick command instead of independently rebuilding the shot.
+                if (playerInput.Shoot && currentLocalPlayerController != null)
+                {
+                    PlayerGhost playerGhost = currentLocalPlayerController
+                        .GetComponent<PlayerGhost>();
+                    if (playerGhost != null && playerGhost.CameraTarget != null)
+                    {
+                        quaternion launchRotation = playerGhost.CameraTarget.rotation;
+                        float3 launchDirection = playerGhost.CameraTarget.forward;
+                        float3 launchPosition = (float3)playerGhost.CameraTarget.position +
+                            math.mul(launchRotation,
+                                playerGhost.GetScaledHandShotOffset(
+                                    WeaponManager.PrimaryWeaponId));
+                        launchPosition = playerGhost.ApplyShotOriginClearance(
+                            launchPosition, WeaponManager.PrimaryWeaponId);
+
+                        playerInput.HasProjectileLaunchRequest = 1;
+                        playerInput.ProjectileLaunchPosition = launchPosition;
+                        playerInput.ProjectileAimDirection = launchDirection;
+                        if (WeaponManager.Instance != null)
+                        {
+                            RuntimeWeaponProfile launchProfile = WeaponManager.Instance
+                                .ResolveRuntimeProfile(
+                                    WeaponManager.PrimaryWeaponId,
+                                    in currentLocalModifiers);
+                            playerInput.ProjectileLaunchSpeed =
+                                launchProfile.ProjectileSpeed;
+                            playerInput.ProjectileDownwardAcceleration =
+                                launchProfile.ProjectileDownwardAcceleration;
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                            if (launchProfile.FireMode == WeaponFireMode.Scatter ||
+                                WeaponManager.Instance.GetWeaponId(launchProfile.SourceProfile,
+                                    WeaponManager.PrimaryWeaponId) == WeaponManager.ScatterWeaponId)
+                            {
+                                Debug.Log($"[ScatterPellet] inputCapture frame={UnityEngine.Time.frameCount} " +
+                                    $"camera={(float3)playerGhost.CameraTarget.position} " +
+                                    $"requestOrigin={launchPosition} requestAim={launchDirection}");
+                            }
+#endif
+                        }
+                    }
+                }
+
                 input.ValueRW.SetInput(0, playerInput);
                 movementInput.ValueRW.SetInput(0, playerInput);
             }
             else
             {
+                _shrinkInputHeld = false;
+                _growInputHeld = false;
                 Debug.LogWarning($"[ClientInputReaderSystem] Input user is invalid");
             }
         }
@@ -99,19 +228,28 @@ public partial class ClientInputReaderSystem : SystemBase
 
     private void ProcessGameplayInput(in InputSystem_Actions controls, ref PlayerInput playerInput)
     {
+        bool gameplayKeysEnabled = !GameSettings.Instance.IsPauseMenuOpen &&
+                                   !CardTestingPanelController.IsOpen;
+        bool reflectPressed = gameplayKeysEnabled &&
+            InputSystemManager.GetGameplayAction(controls,
+                InputSystemManager.ReflectActionName).WasPressedThisFrame();
+        bool utilityPressed = gameplayKeysEnabled &&
+            InputSystemManager.GetGameplayAction(controls,
+                InputSystemManager.UtilityActionName).WasPressedThisFrame();
+
         playerInput.SetFlag(PlayerInput.InputFlag.Jump, controls.Player.Jump.triggered);
-        playerInput.SetFlag(PlayerInput.InputFlag.Shoot, controls.FPS.ShootSingle.IsPressed());
-        playerInput.SetFlag(PlayerInput.InputFlag.Sprint, controls.Player.Sprint.IsPressed());
+        bool primaryFireHeld = gameplayKeysEnabled &&
+                               controls.FPS.ShootSingle.IsPressed();
+        playerInput.SetFlag(PlayerInput.InputFlag.Shoot, primaryFireHeld);
         playerInput.SetFlag(PlayerInput.InputFlag.Reload, controls.FPS.Reload.triggered);
-        playerInput.SetFlag(PlayerInput.InputFlag.TossGrenade,
-            controls.FPS.ShootGrenade.triggered);
-        bool holdToShrink = GameSettings.Instance.HoldToShrink;
-        playerInput.SetFlag(PlayerInput.InputFlag.HoldShrinkMode, holdToShrink);
-        playerInput.SetFlag(PlayerInput.InputFlag.ShrinkHeld,
-            holdToShrink && controls.UI.RightClick.IsPressed());
-        playerInput.SetFlag(PlayerInput.InputFlag.ToggleShrink,
-            !holdToShrink && controls.UI.RightClick.WasPressedThisFrame());
-        playerInput.SetFlag(PlayerInput.InputFlag.SelectPrimaryWeapon, controls.Player.Previous.triggered);
-        playerInput.SetFlag(PlayerInput.InputFlag.SelectSecondaryWeapon, controls.Player.Next.triggered);
+        // Legacy secondary-fire flags remain in the network layout so old command
+        // buffers deserialize, but the right hand is now utility-only.
+        playerInput.SetFlag(PlayerInput.InputFlag.TossGrenade, false);
+        playerInput.SetFlag(PlayerInput.InputFlag.GrowShot, false);
+
+        playerInput.SetFlag(PlayerInput.InputFlag.ReflectPressed,
+            reflectPressed);
+        playerInput.SetFlag(PlayerInput.InputFlag.UtilityPressed,
+            utilityPressed);
     }
 }

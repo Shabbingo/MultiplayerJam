@@ -21,7 +21,9 @@ namespace Unity.MP_FPS
     public enum PlayerResizeEffect
     {
         None,
-        RestoreFullSize
+        RestoreFullSize,
+        Shrink,
+        Grow
     }
 
     [CreateAssetMenu(fileName = "NewWeaponData", menuName = "FPS Sample/Weapon Data")]
@@ -34,10 +36,30 @@ namespace Unity.MP_FPS
         [Header("Firing Mechanics")] [Tooltip("Shots per second")]
         public float CooldownInMs = 10f;
 
+        [Min(0f)]
+        [Tooltip("Delay from starting the firing animation until the shot is released. Used to synchronize projectiles with a hand-cast pose.")]
+        public float ProjectileReleaseDelay;
+
         public float Damage = 15f;
 
         [Header("Hitscan Properties")] [Tooltip("Max range for raycast-based weapons.")]
         public float HitscanRange = 100f;
+
+        [Min(0f)]
+        [Tooltip("Minimum random cone angle, in degrees, applied to every hitscan shot.")]
+        public float HitscanBaseSpreadDegrees = 0.15f;
+
+        [Min(0f)]
+        [Tooltip("Additional spread added after every consecutive hitscan shot.")]
+        public float HitscanSpreadPerShotDegrees = 0.2f;
+
+        [Min(0f)]
+        [Tooltip("Maximum total hitscan spread angle while continuously firing.")]
+        public float HitscanMaxSpreadDegrees = 2.5f;
+
+        [Min(0f)]
+        [Tooltip("How many degrees of accumulated spread recover per second.")]
+        public float HitscanSpreadRecoveryDegreesPerSecond = 2f;
 
         [Header("Ammo & Reloading")] public int MagazineSize = 30;
         public float ReloadTime = 2.0f; // Time in seconds
@@ -58,27 +80,37 @@ namespace Unity.MP_FPS
         [Tooltip("How many seconds the resize effect lasts before the player returns to the size permitted by their unchanged health.")]
         public float ResizeEffectDuration = 5f;
 
-        public float PlayerDamage => ResizeEffect == PlayerResizeEffect.RestoreFullSize ? 0f : Damage;
+        // Legacy name retained for compatibility with existing hit paths. Weapons
+        // now always remove health and never alter the victim's size.
+        public float PlayerSizeDelta => -Mathf.Abs(Damage);
 
         public ProjectileBehavior Behavior = ProjectileBehavior.DirectDamage;
         public float AoeRadius = 5f;
         public float ProjectileSpeed = 30f;
 
-        [Header("Grenade Projectile")]
-        [Tooltip("Launches this projectile in an arc and allows it to bounce before impact detonation.")]
-        public bool IsLobbedProjectile;
+        [Header("Guided Projectile")]
+        [Tooltip("Steers the projectile toward the point selected by the firing raycast.")]
+        public bool IsGuidedProjectile;
 
         [Min(0f)]
-        [Tooltip("Extra upward launch velocity added to the projectile.")]
-        public float LobUpwardSpeed = 8f;
+        [Tooltip("Maximum homing turn rate in degrees per second. Lower values produce wider arcs.")]
+        public float GuidedTurnSpeed = 120f;
 
         [Min(0f)]
-        [Tooltip("Downward acceleration applied to a lobbed projectile.")]
-        public float ProjectileGravity = 20f;
+        [Tooltip("How quickly the missile approaches Projectile Speed. Use 0 for constant launch speed.")]
+        public float GuidedAcceleration = 40f;
+
+        [Min(0f)]
+        [Tooltip("Upward velocity applied at launch before guidance curves toward the raycast target.")]
+        public float GuidedLaunchUpwardSpeed = 6f;
+
+        [Min(1f)]
+        [Tooltip("Maximum distance used by the targeting raycast.")]
+        public float GuidedTargetRange = 250f;
 
         [Min(0)]
         [Tooltip("Number of map-geometry impacts that bounce before the next impact detonates.")]
-        public int ProjectileBounces = 1;
+        public int ProjectileBounces;
 
         [FormerlySerializedAs("BounceVelocityRetention")]
         [Range(0f, 1f)]

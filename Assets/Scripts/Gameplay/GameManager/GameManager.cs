@@ -70,9 +70,19 @@ namespace Unity.MP_FPS
             else
             {
                 m_SoundSystem = new SoundSystem();
-                AudioListener audioListener = MainCameraSingleton.Instance.GetComponent<AudioListener>();
+                Camera mainCamera = MainCameraSingleton.Instance;
+                AudioListener audioListener = mainCamera != null
+                    ? mainCamera.GetComponent<AudioListener>()
+                    : null;
                 SoundGameObjects = new SoundGameObjectPool("SoundSystemSources", MaxSoundGameObjects);
-                m_SoundSystem.Init(audioListener.transform, MaxSoundEmitters, SoundGameObjects, AudioMixer);
+                // The camera singleton can be unavailable during a domain reload or
+                // scene transition. Use this persistent object temporarily; the
+                // listener is rebound as soon as a camera/player becomes available.
+                Transform listenerTransform = audioListener != null
+                    ? audioListener.transform
+                    : transform;
+                m_SoundSystem.Init(listenerTransform, MaxSoundEmitters,
+                    SoundGameObjects, AudioMixer);
             }
         }
         
@@ -80,11 +90,25 @@ namespace Unity.MP_FPS
         {
             Application.runInBackground = true; //Prevents dropped connections during multiplayer gameplay
 
-            MainCameraSingleton.Instance.GetComponent<Camera>().enabled = true;
-            var audioListener = MainCameraSingleton.Instance.GetComponent<AudioListener>();
-            if (audioListener != null)
+            if (!m_IsHeadless)
             {
-                m_SoundSystem.SetListenerTransform(audioListener.transform);
+                Camera mainCamera = MainCameraSingleton.Instance;
+                if (mainCamera != null)
+                {
+                    mainCamera.fieldOfView = GameSettings.Instance.CameraFov;
+                    mainCamera.enabled = true;
+                    var audioListener = mainCamera.GetComponent<AudioListener>();
+                    if (audioListener != null)
+                    {
+                        m_SoundSystem.SetListenerTransform(audioListener.transform);
+                    }
+                }
+                else
+                {
+                    Debug.LogWarning(
+                        "Main menu camera was not available during GameManager startup; " +
+                        "audio will bind to the next active player or spectator camera.");
+                }
             }
 
             GameSettings.Instance.MainMenuSceneLoaded = false;
@@ -137,7 +161,7 @@ namespace Unity.MP_FPS
         /// <remarks>
         /// It is an asynchronous method because it is waiting on several API like <see cref="GameConnection"/> and <see cref="ScenesLoader"/>.
         /// </remarks>
-        public async void StartGameAsync(CreationType creationType)
+        public async void StartGameAsync(CreationType creationType, string sessionId = null, bool privateSession = false)
         {
             if (GameSettings.Instance.GameState != GlobalGameState.MainMenu)
             {
@@ -187,7 +211,7 @@ namespace Unity.MP_FPS
             m_LoadingGameCancel = new CancellationTokenSource();
             try
             {
-                m_LoadingGame = StartGameAsync(creationType, m_LoadingGameCancel.Token);
+                m_LoadingGame = StartGameAsync(creationType, m_LoadingGameCancel.Token, sessionId, privateSession);
                 await m_LoadingGame;
             }
             catch (OperationCanceledException)
@@ -202,6 +226,8 @@ namespace Unity.MP_FPS
                 // Disposing the token here because the error has been handled and ReturnToMainMenu should not check it.
                 m_LoadingGameCancel.Dispose();
                 m_LoadingGameCancel = null;
+                ConnectionSettings.Instance.ShowDisconnectMessage(
+                    "Could not enter the session. Check your connection or try another match.");
                 ReturnToMainMenuAsync();
                 return;
             }
@@ -220,7 +246,8 @@ namespace Unity.MP_FPS
             LoadingData.Instance.UpdateLoading(LoadingData.LoadingSteps.StartLoading);
         }
 
-        async Task StartGameAsync(CreationType creationType, CancellationToken cancellationToken)
+        async Task StartGameAsync(CreationType creationType, CancellationToken cancellationToken,
+            string sessionId, bool privateSession)
         {
             ActiveServerMapSceneName = GetValidatedMapScene(
                 GameSettings.Instance.SelectedMapScene);
@@ -263,6 +290,12 @@ namespace Unity.MP_FPS
                         GameConnection = await GameConnection.HostGameAsync();
                         break;
                     }
+                case CreationType.CreateRelay:
+                    GameConnection = await GameConnection.CreateorJoinGameAsync(true, privateSession);
+                    break;
+                case CreationType.JoinRelay:
+                    GameConnection = await GameConnection.JoinGameAsync(sessionId);
+                    break;
                 case (CreationType.ConnectAndJoin): //Direct connection - client
                     {
                         GameConnection = await GameConnection.ConnectGameAsync();

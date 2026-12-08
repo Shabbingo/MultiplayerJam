@@ -9,38 +9,174 @@ using Unity.Mathematics;
 using Unity.NetCode;
 using Unity.Transforms;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 [RequireComponent(typeof(CharacterController))]
 public class FirstPersonController : MonoBehaviour
 {
+    public const int SmallSizeState = -1;
+    public const int NormalSizeState = 0;
+    public const int LargeSizeState = 1;
+    public const float DefaultNormalMaxHealth = 100f;
+
     public SoundDef PlayerHitSFX;
-    [SerializeField, Range(0.05f, 1f)] private float m_ManualShrinkHealthMultiplier = 0.2f;
 
-    [Header("Shrink Resource")]
-    [SerializeField, Min(0.1f), Tooltip("Maximum shrink resource. At a drain rate of 1, this is the number of seconds the player can remain small.")]
-    private float m_MaxShrinkResource = 5f;
-    [SerializeField, Min(0f), Tooltip("One-time shrink resource cost paid when shrinking is activated. The player must have at least this much resource to shrink.")]
-    private float m_ShrinkActivationCost = 1f;
-    [SerializeField, Min(0f), Tooltip("Shrink resource consumed per second while the player is small.")]
-    private float m_ShrinkDrainRate = 1f;
-    [SerializeField, Min(0f), Tooltip("Shrink resource restored per second while the player is normal-sized.")]
-    private float m_ShrinkRefillRate = 1f;
+    [Header("Reflect")]
+    [SerializeField, Min(0.01f), Tooltip("Seconds that incoming weapon hits are reflected after activating the ability.")]
+    private float m_ReflectDuration = 2f;
+    [SerializeField, Min(0.1f), Tooltip("Seconds before the reflect ability can be activated again.")]
+    private float m_ReflectCooldown = 15f;
 
-    [Header("Size-Based Movement")]
-    [SerializeField, Range(0f, 1f), Tooltip("How strongly player size affects movement speed. At 1, a 50% sized player moves at 50% speed; at 0, size has no effect.")]
-    private float m_SizeMovementSpeedInfluence = 1f;
-    [SerializeField, Range(0f, 1f), Tooltip("How strongly player size affects jump height. At 1, a 50% sized player jumps 50% as high; at 0, size has no effect.")]
-    private float m_SizeJumpHeightInfluence = 1f;
+    public float ReflectDuration => Mathf.Max(0.01f, m_ReflectDuration);
+    public float ReflectCooldown => Mathf.Max(0.1f, m_ReflectCooldown);
 
-    [Header("Full-Size Bhop")]
-    [SerializeField, Min(0f), Tooltip("How long after returning from manually-shrunk to full size that a fresh jump press can trigger the resize bounce.")]
+    [Header("Overshield")]
+    [SerializeField, Min(0f), Tooltip("Maximum rechargeable overshield capacity.")]
+    private float m_OvershieldMaximum = 80f;
+    [SerializeField, Min(0f), Tooltip("Seconds after taking damage before the overshield begins recharging.")]
+    private float m_OvershieldRechargeDelay = 3f;
+    [SerializeField, Min(0.01f), Tooltip("Seconds required to recharge the overshield from empty to full.")]
+    private float m_OvershieldRechargeDuration = 3f;
+
+    public float OvershieldMaximum => Mathf.Max(0f, m_OvershieldMaximum);
+    public float OvershieldRechargeDelay => Mathf.Max(0f, m_OvershieldRechargeDelay);
+    public float OvershieldRechargeDuration => Mathf.Max(0.01f,
+        m_OvershieldRechargeDuration);
+    public float OvershieldRechargePerSecond => OvershieldMaximum /
+        OvershieldRechargeDuration;
+
+    [Header("Size Stances")]
+    [SerializeField, Min(1f)] private float m_SmallMaxHealth = 30f;
+    [SerializeField, Min(1f)] private float m_NormalMaxHealth = DefaultNormalMaxHealth;
+    [SerializeField, Min(1f)] private float m_LargeMaxHealth = 150f;
+    [SerializeField, Range(0f, 1f), Tooltip("Fraction of additional incoming damage taken while in the small stance. 1 doubles incoming damage.")]
+    private float m_SmallIncomingDamageIncrease;
+    [SerializeField, Range(0f, 1f), Tooltip("Fraction of all incoming damage prevented while in the large stance.")]
+    private float m_LargeIncomingDamageReduction = 0.25f;
+    [SerializeField, Range(0f, 3f), Tooltip("Outgoing weapon-damage multiplier while in the small stance. Set to 1 for normal-size damage.")]
+    private float m_SmallWeaponDamageMultiplier = 0.2f;
+    [SerializeField, Range(0f, 3f), Tooltip("Outgoing weapon-damage multiplier while in the large stance. Set to 1 for normal-size damage.")]
+    private float m_LargeWeaponDamageMultiplier = 2f;
+    [SerializeField, Min(0f), Tooltip("Movement multiplier while using the small stance.")]
+    private float m_SmallMovementSpeedMultiplier = 1.5f;
+    [SerializeField, Min(0f), Tooltip("Movement multiplier while using the large stance.")]
+    private float m_LargeMovementSpeedMultiplier = 0.5f;
+    [SerializeField, Range(0f, 3f), Tooltip("Jump-height multiplier while using the small stance. Set to 1 for normal jump height.")]
+    private float m_SmallJumpHeightMultiplier = 1f;
+    [SerializeField, Range(0f, 3f), Tooltip("Jump-height multiplier while using the large stance. Set to 1 for normal jump height.")]
+    private float m_LargeJumpHeightMultiplier = 1f;
+    [Header("Weapon Input")]
+    [SerializeField, Min(0f),
+     Tooltip("Seconds after firing one hand before the opposite hand may fire. Continued fire from the same hand is unaffected.")]
+    private float m_SharedWeaponCooldown = 0.5f;
+    [SerializeField, Min(0f), Tooltip("Downward speed applied when shrinking while already airborne.")]
+    private float m_AirShrinkPushSpeed = 7f;
+
+    [Header("Small-to-Normal Air Pop")]
+    [SerializeField, Min(0f), Tooltip("Time after returning from small to normal size in which Space can trigger an upward pop.")]
     private float m_ResizeBounceInputWindow = 0.2f;
-    [SerializeField, Min(0f), Tooltip("Upward launch speed of the full-size resize bounce. Horizontal movement and airborne recoil are preserved.")]
+    [SerializeField, Min(0f), Tooltip("Upward speed applied by the small-to-normal air pop.")]
     private float m_ResizeBounceSpeed = 7.5f;
-    [SerializeField, Min(0f), Tooltip("Temporary field-of-view increase when the local player successfully performs a resize bounce.")]
-    private float m_ResizeBounceFovKick = 6f;
-    [SerializeField, Min(0.01f), Tooltip("Seconds taken for the resize-bounce field-of-view kick to settle back to normal.")]
-    private float m_ResizeBounceFovDuration = 0.25f;
+    [SerializeField, Min(0), Tooltip("Maximum small-to-normal air pops before the player must touch the ground. Set to 0 to disable air pops.")]
+    private int m_MaxConsecutiveResizePops = 1;
+
+    public float LargeIncomingDamageReduction =>
+        Mathf.Clamp01(m_LargeIncomingDamageReduction);
+    public float SmallIncomingDamageIncrease =>
+        Mathf.Clamp01(m_SmallIncomingDamageIncrease);
+
+    public float GetWeaponDamageMultiplier(
+        in PredictedPlayerGhost predictedPlayer)
+    {
+        return predictedPlayer.SizeState switch
+        {
+            SmallSizeState => Mathf.Max(0f, m_SmallWeaponDamageMultiplier),
+            LargeSizeState => Mathf.Max(0f, m_LargeWeaponDamageMultiplier),
+            _ => 1f
+        };
+    }
+
+    public bool CanUseWeapon(in PredictedPlayerGhost predictedPlayer,
+        uint weaponId)
+    {
+        return predictedPlayer.CrossWeaponCooldownRemaining <= 0f ||
+               predictedPlayer.CrossWeaponCooldownOwner == weaponId;
+    }
+
+    public void StartCrossWeaponCooldown(ref PredictedPlayerGhost predictedPlayer,
+        uint weaponId)
+    {
+        predictedPlayer.CrossWeaponCooldownOwner = weaponId;
+        predictedPlayer.CrossWeaponCooldownRemaining = Mathf.Max(0f,
+            m_SharedWeaponCooldown);
+    }
+
+    /// <summary>
+    /// Returns the player's actual world-scale multiplier for projectile dimensions
+    /// and other physical outputs created at this moment.
+    /// </summary>
+    public float GetSizeOutputMultiplier(in PredictedPlayerGhost predictedPlayer)
+    {
+        if (m_PlayerGhost == null)
+        {
+            TryGetComponent(out m_PlayerGhost);
+        }
+
+        if (m_PlayerGhost != null)
+        {
+            return Mathf.Max(0.01f,
+                m_PlayerGhost.GetTargetScaleMultiplier(in predictedPlayer));
+        }
+
+        return predictedPlayer.SizeState switch
+        {
+            SmallSizeState => 0.2f,
+            LargeSizeState => 2f,
+            _ => 1f
+        };
+    }
+
+    public float GetExplosionOutputMultiplier(
+        in PredictedPlayerGhost predictedPlayer)
+    {
+        float sizeMultiplier = GetSizeOutputMultiplier(in predictedPlayer);
+        if (predictedPlayer.SizeState == NormalSizeState)
+        {
+            return sizeMultiplier;
+        }
+
+        if (m_PlayerGhost == null)
+        {
+            TryGetComponent(out m_PlayerGhost);
+        }
+
+        if (m_PlayerGhost == null)
+        {
+            return sizeMultiplier;
+        }
+
+        float formAoeScale = predictedPlayer.SizeState == SmallSizeState
+            ? m_PlayerGhost.SmallAoeScale
+            : m_PlayerGhost.EnlargedAoeScale;
+        return sizeMultiplier * formAoeScale;
+    }
+
+    [Header("Self Resize Camera Pulse")]
+    [SerializeField, Range(0f, 1f), Tooltip("Peak lens distortion used by a self-resize pulse. Grow and shrink use opposite distortion directions.")]
+    private float m_SelfResizeLensDistortion = 0.35f;
+    [SerializeField, Tooltip("Swaps the lens directions so shrinking pushes outward and growing pulls inward.")]
+    private bool m_InvertSelfResizeLensDirection;
+    [SerializeField, Min(0.01f), Tooltip("Duration in seconds of the self-resize lens distortion pulse.")]
+    private float m_SelfResizeLensPulseDuration = 0.35f;
+    [SerializeField, Range(0f, 1f), Tooltip("Vertical center of the shrink pinch. Lower values move the distortion toward the bottom of the screen.")]
+    private float m_SelfShrinkLensCenterY = 0.15f;
+    [SerializeField, Range(0f, 1f), Tooltip("Vertical center of the grow distortion. Higher values move it toward the top of the screen.")]
+    private float m_SelfGrowLensCenterY = 0.85f;
+    [SerializeField, Tooltip("Lens pulse strength over its duration. Time 0 is the key press and time 1 is the end of the pulse.")]
+    private AnimationCurve m_SelfResizeLensPulseCurve = new(
+        new Keyframe(0f, 0f),
+        new Keyframe(0.12f, 1f),
+        new Keyframe(1f, 0f));
 
     [Header("Airborne Weapon Thruster")]
     [SerializeField, Min(0f), Tooltip("Thrust velocity added opposite the firing direction for every shot while airborne. This does not depend on the shot hitting anything.")]
@@ -88,6 +224,8 @@ public class FirstPersonController : MonoBehaviour
         public static readonly int MovementPlaybackSpeed = Animator.StringToHash("MovementPlaybackSpeed"); //3P
         public static readonly int TurnSpeed = Animator.StringToHash("Turn"); //3P
         public static readonly int Shoot = Animator.StringToHash("Shoot");
+        public static readonly int ShootGrenade = Animator.StringToHash("ShootGrenade");
+        public static readonly int ShrinkCastHeld = Animator.StringToHash("ShrinkCastHeld");
         public static readonly int IsShooting = Animator.StringToHash("IsShooting");
         public static readonly int Reload = Animator.StringToHash("Reload");
         public static readonly int Jump = Animator.StringToHash("Jump");
@@ -328,9 +466,18 @@ public class FirstPersonController : MonoBehaviour
     private DamageVisualsController m_DamageVisualsController;
     private uint _lastProcessedHitTick = 0;
     private uint _lastAnimatedShotTick = 0;
+    private static readonly int WizardAttackVariant = Animator.StringToHash("AttackVariant");
+    private int _lastWizardAttackVariant = -1;
+    private int _lastWizardHitVariant = -1;
+    private static readonly int WizardHitVariant = Animator.StringToHash("HitVariant");
+    private uint _lastAnimatedGrenadeShotTick = 0;
     private uint _lastAnimatedJumpTick = 0;
     private uint _lastAnimatedLandTick = 0;
     private uint _lastAnimatedReloadTick = 0;
+    private uint _wizardReloadTick;
+    private float _wizardReloadDuration;
+    private static readonly int WizardReloadActive = Animator.StringToHash("WizardReloadActive");
+    private static readonly int WizardReloadProgress = Animator.StringToHash("WizardReloadProgress");
 
     private CharacterController m_Controller;
     public CharacterController CharacterController => m_Controller;
@@ -366,6 +513,14 @@ public class FirstPersonController : MonoBehaviour
 
     private void Awake()
     {
+        CameraResizePulseEffect.Configure(
+            m_SelfResizeLensDistortion,
+            m_SelfResizeLensPulseDuration,
+            m_SelfResizeLensPulseCurve,
+            m_SelfShrinkLensCenterY,
+            m_SelfGrowLensCenterY,
+            m_InvertSelfResizeLensDirection);
+
         TryGetComponent(out m_Controller);
         Debug.Assert(m_Controller, "[THIRDPERSONCONTROLLER] Player has no CharacterController component");
         m_InitialLossyScale = transform.lossyScale;
@@ -579,31 +734,230 @@ public class FirstPersonController : MonoBehaviour
                (candidate.transform == transform || candidate.transform.IsChildOf(transform));
     }
 
-    public void ApplyManualShrinkHealth(ref PredictedPlayerGhost predictedPlayer, bool shrinking)
-    {
-        if (predictedPlayer.MaxHealth <= 0f || predictedPlayer.CurrentHealth <= 0f)
-        {
-            return;
-        }
-
-        predictedPlayer.CurrentHealth = shrinking
-            ? predictedPlayer.CurrentHealth * m_ManualShrinkHealthMultiplier
-            : Mathf.Min(predictedPlayer.MaxHealth,
-                predictedPlayer.CurrentHealth / m_ManualShrinkHealthMultiplier);
-    }
-
     public bool CanRestoreHealth(in PredictedPlayerGhost predictedPlayer)
     {
-        if (predictedPlayer.MaxHealth <= 0f || predictedPlayer.CurrentHealth <= 0f)
+        if (predictedPlayer.MaxHealth <= 0f || predictedPlayer.CurrentHealth <= 0f ||
+            predictedPlayer.CurrentHealth >= predictedPlayer.MaxHealth)
         {
             return false;
         }
 
-        float healthScale = predictedPlayer.ControllerState.IsManualShrinkActive &&
-                            !predictedPlayer.ControllerState.IsForcedFullSize
-            ? m_ManualShrinkHealthMultiplier
-            : 1f;
-        return predictedPlayer.CurrentHealth < predictedPlayer.MaxHealth * healthScale;
+        return true;
+    }
+
+    public void ProcessSelfResize(ref PredictedPlayerGhost predictedPlayer,
+        in PlayerInput input, float deltaTime,
+        in Unity.MP_FPS.Cards.PlayerModifierStacks modifiers)
+    {
+        if (predictedPlayer.CurrentHealth <= 0f || deltaTime <= 0f)
+        {
+            return;
+        }
+
+        int previousSizeState = predictedPlayer.SizeState;
+        int requestedSizeState = previousSizeState;
+
+        // Toggle mode is carried in the network command so client prediction and
+        // the authoritative server always interpret the press the same way.
+        if (input.SelfGrowPressed != input.SelfShrinkPressed)
+        {
+            requestedSizeState = ResolveSelfResizeTarget(previousSizeState,
+                input.SelfGrowPressed, input.SelfShrinkPressed,
+                input.ToggleSelfResizeMode);
+        }
+
+        // Hold mode retains the original release-to-middle behaviour. Toggle mode
+        // deliberately ignores key-up events.
+        if (!input.ToggleSelfResizeMode &&
+            ((requestedSizeState == LargeSizeState && input.SelfGrowReleased) ||
+             (requestedSizeState == SmallSizeState && input.SelfShrinkReleased)))
+        {
+            requestedSizeState = NormalSizeState;
+        }
+
+        if (predictedPlayer.SizeState == requestedSizeState)
+        {
+            return;
+        }
+
+        float previousMaximum = Mathf.Max(1f, predictedPlayer.MaxHealth);
+        float healthFraction = Mathf.Clamp01(
+            predictedPlayer.CurrentHealth / previousMaximum);
+        float newMaximum = GetMaximumHealthForSizeState(
+            requestedSizeState, in modifiers);
+
+        predictedPlayer.SizeState = requestedSizeState;
+        predictedPlayer.NormalSizeHealth = Mathf.Max(1f, m_NormalMaxHealth);
+        predictedPlayer.MaxHealth = newMaximum;
+        // Preserve health percentage across stances. A damaged player can safely
+        // enter the 30-health small stance, while repeated resizing cannot improve
+        // their relative health or erase damage.
+        predictedPlayer.CurrentHealth = newMaximum * healthFraction;
+        predictedPlayer.ControllerState.IsManualShrinkActive =
+            requestedSizeState == SmallSizeState;
+        predictedPlayer.ControllerState.IsForcedFullSize = false;
+
+        if (previousSizeState == SmallSizeState &&
+            requestedSizeState == NormalSizeState)
+        {
+            ArmResizeBounce(ref predictedPlayer);
+        }
+        else if (requestedSizeState != NormalSizeState)
+        {
+            predictedPlayer.ResizeBounceWindowRemaining = 0f;
+        }
+
+        if (requestedSizeState == SmallSizeState)
+        {
+            ApplyAirShrinkPull(ref predictedPlayer);
+        }
+    }
+
+    public bool CanSelfResize(in PredictedPlayerGhost predictedPlayer, int resizeDirection)
+    {
+        if (predictedPlayer.CurrentHealth <= 0f)
+        {
+            return false;
+        }
+
+        int requestedSizeState = resizeDirection > 0
+            ? LargeSizeState
+            : resizeDirection < 0
+                ? SmallSizeState
+                : NormalSizeState;
+        return predictedPlayer.SizeState != requestedSizeState;
+    }
+
+    public int GetSelfResizeDirection(in PredictedPlayerGhost predictedPlayer,
+        bool growPressed, bool shrinkPressed, bool toggleMode)
+    {
+        if (predictedPlayer.CurrentHealth <= 0f || growPressed == shrinkPressed)
+        {
+            return 0;
+        }
+
+        int targetState = ResolveSelfResizeTarget(predictedPlayer.SizeState,
+            growPressed, shrinkPressed, toggleMode);
+        return Math.Sign(targetState - predictedPlayer.SizeState);
+    }
+
+    private static int ResolveSelfResizeTarget(int currentSizeState,
+        bool growPressed, bool shrinkPressed, bool toggleMode)
+    {
+        if (growPressed == shrinkPressed)
+        {
+            return currentSizeState;
+        }
+
+        if (!toggleMode)
+        {
+            return growPressed ? LargeSizeState : SmallSizeState;
+        }
+
+        if (growPressed)
+        {
+            return currentSizeState == LargeSizeState
+                ? NormalSizeState
+                : LargeSizeState;
+        }
+
+        return currentSizeState == SmallSizeState
+            ? NormalSizeState
+            : SmallSizeState;
+    }
+
+    public float GetMaximumHealthForSizeState(int sizeState,
+        in Unity.MP_FPS.Cards.PlayerModifierStacks modifiers)
+    {
+        float baseMaximum = sizeState switch
+        {
+            SmallSizeState => Mathf.Max(1f, m_SmallMaxHealth),
+            LargeSizeState => Mathf.Max(1f, m_LargeMaxHealth),
+            _ => Mathf.Max(1f, m_NormalMaxHealth)
+        };
+        var catalog = WeaponManager.Instance?.CardModifierCatalog;
+        var effects = Unity.MP_FPS.Cards.PlayerEffectResolver.Resolve(in modifiers, catalog);
+        float capacityBonus = sizeState switch
+        {
+            SmallSizeState => effects.SmallHealthBonus,
+            LargeSizeState => effects.LargeHealthBonus,
+            _ => 0f
+        };
+        return baseMaximum * (1f + capacityBonus) * (1f + effects.HealthBonus);
+    }
+
+    private void ApplyAirShrinkPull(ref PredictedPlayerGhost predictedPlayer)
+    {
+        ref var state = ref predictedPlayer.ControllerState;
+        if (state.MovementType == MovementType.Standing)
+        {
+            return;
+        }
+
+        state.JumpFallSpeed = Mathf.Min(
+            state.JumpFallSpeed, -Mathf.Max(0f, m_AirShrinkPushSpeed));
+        SetMovementType(ref state, MovementType.Falling);
+        state.Jump = true;
+        state.Fall = true;
+    }
+
+    private void ArmResizeBounce(ref PredictedPlayerGhost predictedPlayer)
+    {
+        predictedPlayer.ResizeBounceWindowRemaining =
+            Mathf.Max(0f, m_ResizeBounceInputWindow);
+    }
+
+    public void ProcessResizeBounce(ref PredictedPlayerGhost predictedPlayer,
+        in PlayerInput input, float deltaTime)
+    {
+        ref var state = ref predictedPlayer.ControllerState;
+        if (state.MovementType == MovementType.Standing)
+        {
+            predictedPlayer.ResizeAirPopsSinceGrounded = 0;
+        }
+
+        if (predictedPlayer.ResizeBounceWindowRemaining <= 0f)
+        {
+            return;
+        }
+
+        if (input.Jump)
+        {
+            // Consume the window even when the chain limit rejects the pop, so a
+            // held/replayed jump cannot keep retrying until it succeeds.
+            predictedPlayer.ResizeBounceWindowRemaining = 0f;
+            int maximumPops = Mathf.Max(0, m_MaxConsecutiveResizePops);
+            if (predictedPlayer.ResizeAirPopsSinceGrounded >= maximumPops)
+            {
+                return;
+            }
+
+            state.JumpFallSpeed = Mathf.Max(0f, m_ResizeBounceSpeed);
+            SetMovementType(ref state, MovementType.Jumping);
+            state.Jump = true;
+            state.Fall = false;
+            state.JumpTriggered = true;
+            predictedPlayer.ResizeAirPopsSinceGrounded++;
+
+            // Each small-to-normal transition can produce only one pop.
+            return;
+        }
+
+        predictedPlayer.ResizeBounceWindowRemaining = Mathf.Max(0f,
+            predictedPlayer.ResizeBounceWindowRemaining - deltaTime);
+    }
+
+    public void TriggerSelfResizeCameraPulse(int resizeDirection)
+    {
+        if (resizeDirection == 0)
+        {
+            return;
+        }
+
+        CameraResizePulseEffect.Trigger(
+            Mathf.Sign(resizeDirection) * m_SelfResizeLensDistortion,
+            m_SelfResizeLensPulseDuration,
+            m_SelfResizeLensPulseCurve);
     }
 
     public bool TryRestoreHealth(ref PredictedPlayerGhost predictedPlayer, float fullSizeHealAmount)
@@ -613,171 +967,136 @@ public class FirstPersonController : MonoBehaviour
             return false;
         }
 
-        float healthScale = predictedPlayer.ControllerState.IsManualShrinkActive &&
-                            !predictedPlayer.ControllerState.IsForcedFullSize
-            ? m_ManualShrinkHealthMultiplier
-            : 1f;
-        float scaledMaxHealth = predictedPlayer.MaxHealth * healthScale;
-        predictedPlayer.CurrentHealth = Mathf.Min(
-            scaledMaxHealth,
-            predictedPlayer.CurrentHealth + fullSizeHealAmount * healthScale);
+        predictedPlayer.CurrentHealth = Mathf.MoveTowards(
+            predictedPlayer.CurrentHealth, predictedPlayer.MaxHealth,
+            fullSizeHealAmount);
         return true;
-    }
-
-    public void InitializeShrinkResource(ref PredictedPlayerGhost predictedPlayer)
-    {
-        if (predictedPlayer.MaxShrinkResource > 0f)
-        {
-            return;
-        }
-
-        predictedPlayer.MaxShrinkResource = m_MaxShrinkResource;
-        predictedPlayer.CurrentShrinkResource = m_MaxShrinkResource;
-    }
-
-    public bool TryToggleManualShrink(ref PredictedPlayerGhost predictedPlayer)
-    {
-        bool shrinking = !predictedPlayer.ControllerState.IsManualShrinkActive;
-        return TrySetManualShrink(ref predictedPlayer, shrinking);
-    }
-
-    public bool TrySetManualShrink(ref PredictedPlayerGhost predictedPlayer, bool shrinking)
-    {
-        InitializeShrinkResource(ref predictedPlayer);
-
-        if (predictedPlayer.ControllerState.IsManualShrinkActive == shrinking)
-        {
-            return false;
-        }
-
-        if (shrinking &&
-            (predictedPlayer.CurrentShrinkResource <= 0f ||
-             predictedPlayer.CurrentShrinkResource < m_ShrinkActivationCost))
-        {
-            return false;
-        }
-
-        predictedPlayer.ControllerState.IsManualShrinkActive = shrinking;
-        if (shrinking)
-        {
-            predictedPlayer.ResizeBounceWindowRemaining = 0f;
-            predictedPlayer.CurrentShrinkResource = Mathf.Max(0f,
-                predictedPlayer.CurrentShrinkResource - m_ShrinkActivationCost);
-        }
-        else
-        {
-            ArmResizeBounce(ref predictedPlayer);
-        }
-
-        ApplyManualShrinkHealth(ref predictedPlayer, shrinking);
-        return true;
-    }
-
-    public void ProcessShrinkInput(ref PredictedPlayerGhost predictedPlayer, in PlayerInput input)
-    {
-        bool shrinkPressed = input.HoldShrinkMode ? input.ShrinkHeld : input.ToggleShrink;
-
-        if (input.HoldShrinkMode)
-        {
-            if (!predictedPlayer.ControllerState.IsForcedFullSize)
-            {
-                if (shrinkPressed && !predictedPlayer.ControllerState.ShrinkTogglePressed)
-                {
-                    TrySetManualShrink(ref predictedPlayer, true);
-                }
-                else if (!shrinkPressed && predictedPlayer.ControllerState.IsManualShrinkActive)
-                {
-                    TrySetManualShrink(ref predictedPlayer, false);
-                }
-            }
-        }
-        else if (shrinkPressed &&
-                 !predictedPlayer.ControllerState.ShrinkTogglePressed &&
-                 !predictedPlayer.ControllerState.IsForcedFullSize)
-        {
-            TryToggleManualShrink(ref predictedPlayer);
-        }
-
-        // Latching held input during a forced resize means it must be released
-        // before a subsequent press can shrink the player again.
-        predictedPlayer.ControllerState.ShrinkTogglePressed = shrinkPressed;
-    }
-
-    public void UpdateShrinkResource(ref PredictedPlayerGhost predictedPlayer, float deltaTime)
-    {
-        InitializeShrinkResource(ref predictedPlayer);
-
-        if (predictedPlayer.ControllerState.IsManualShrinkActive &&
-            !predictedPlayer.ControllerState.IsForcedFullSize)
-        {
-            predictedPlayer.CurrentShrinkResource = Mathf.Max(0f,
-                predictedPlayer.CurrentShrinkResource - m_ShrinkDrainRate * deltaTime);
-
-            if (predictedPlayer.CurrentShrinkResource <= 0f)
-            {
-                predictedPlayer.ControllerState.IsManualShrinkActive = false;
-                ArmResizeBounce(ref predictedPlayer);
-                ApplyManualShrinkHealth(ref predictedPlayer, false);
-            }
-        }
-        else
-        {
-            predictedPlayer.CurrentShrinkResource = Mathf.Min(predictedPlayer.MaxShrinkResource,
-                predictedPlayer.CurrentShrinkResource + m_ShrinkRefillRate * deltaTime);
-        }
-    }
-
-    private void ArmResizeBounce(ref PredictedPlayerGhost predictedPlayer)
-    {
-        predictedPlayer.ResizeBounceWindowRemaining = Mathf.Max(0f, m_ResizeBounceInputWindow);
-    }
-
-    public void ProcessResizeBounce(ref PredictedPlayerGhost predictedPlayer,
-        in PlayerInput input, float deltaTime)
-    {
-        if (predictedPlayer.ResizeBounceWindowRemaining <= 0f)
-        {
-            return;
-        }
-
-        if (input.Jump)
-        {
-            ref var state = ref predictedPlayer.ControllerState;
-            float bounceSpeed = Mathf.Max(0f, m_ResizeBounceSpeed);
-            if (bounceSpeed > 0f)
-            {
-                state.JumpFallSpeed = bounceSpeed;
-                SetMovementType(ref state, MovementType.Jumping);
-                state.Jump = true;
-                state.JumpTriggered = true;
-
-                if (m_PlayerGhost != null &&
-                    m_PlayerGhost.Role == MultiplayerRole.ClientOwned)
-                {
-                    CameraFovEffect.Trigger(
-                        m_ResizeBounceFovKick,
-                        m_ResizeBounceFovDuration);
-                }
-            }
-
-            // A resize can produce only one bounce, even if its height is set to zero.
-            predictedPlayer.ResizeBounceWindowRemaining = 0f;
-            return;
-        }
-
-        predictedPlayer.ResizeBounceWindowRemaining = Mathf.Max(0f,
-            predictedPlayer.ResizeBounceWindowRemaining - deltaTime);
     }
 
     public void GetSizeMovementMultipliers(in PredictedPlayerGhost predictedPlayer,
+        in Unity.MP_FPS.Cards.PlayerModifierStacks modifiers,
         out float speedMultiplier, out float jumpHeightMultiplier)
     {
-        float sizeMultiplier = m_PlayerGhost != null
-            ? m_PlayerGhost.GetTargetScaleMultiplier(in predictedPlayer)
-            : 1f;
+        speedMultiplier = predictedPlayer.SizeState switch
+        {
+            SmallSizeState => Mathf.Max(0f, m_SmallMovementSpeedMultiplier),
+            LargeSizeState => Mathf.Max(0f, m_LargeMovementSpeedMultiplier),
+            _ => 1f
+        };
+        var effects = Unity.MP_FPS.Cards.PlayerEffectResolver.Resolve(in modifiers,
+            WeaponManager.Instance?.CardModifierCatalog);
+        if (predictedPlayer.SizeState == SmallSizeState)
+            speedMultiplier *= 1f + effects.SmallMobilityBonus;
+        if (predictedPlayer.SizeState == LargeSizeState)
+            speedMultiplier *= 1f - effects.LargeStompSpeedPenalty;
+        if (predictedPlayer.MoveSlowTimeRemaining > 0f)
+        {
+            speedMultiplier *= 1f - Mathf.Clamp01(predictedPlayer.MoveSlowPercent);
+        }
+        jumpHeightMultiplier = predictedPlayer.SizeState switch
+        {
+            SmallSizeState => Mathf.Max(0f, m_SmallJumpHeightMultiplier),
+            LargeSizeState => Mathf.Max(0f, m_LargeJumpHeightMultiplier),
+            _ => 1f
+        };
+    }
 
-        speedMultiplier = Mathf.Lerp(1f, sizeMultiplier, m_SizeMovementSpeedInfluence);
-        jumpHeightMultiplier = Mathf.Lerp(1f, sizeMultiplier, m_SizeJumpHeightInfluence);
+    public static float GetModifiedReloadTime(float baseReloadTime,
+        in PredictedPlayerGhost predictedPlayer,
+        in Unity.MP_FPS.Cards.PlayerModifierStacks modifiers)
+    {
+        if (predictedPlayer.SizeState != SmallSizeState)
+            return Mathf.Max(0f, baseReloadTime);
+
+        var effects = Unity.MP_FPS.Cards.PlayerEffectResolver.Resolve(in modifiers,
+            WeaponManager.Instance?.CardModifierCatalog);
+        return Mathf.Max(0f, baseReloadTime) / (1f + effects.SmallMobilityBonus);
+    }
+
+    public bool TryApplyBloodReload(ref PredictedPlayerGhost predictedPlayer,
+        uint weaponId, in Unity.MP_FPS.Cards.RuntimeWeaponProfile profile)
+    {
+        if (profile.SourceProfile == null || profile.HealthCostReloadFraction < 0f)
+        {
+            return false;
+        }
+
+        int magazineSize = profile.MagazineSize;
+        float healthCost = predictedPlayer.MaxHealth * profile.HealthCostReloadFraction;
+        predictedPlayer.CurrentHealth = Mathf.Max(1f,
+            predictedPlayer.CurrentHealth - healthCost);
+        if (predictedPlayer.EquippedWeaponID == weaponId)
+        {
+            predictedPlayer.CurrentAmmo = Mathf.Max(1, magazineSize);
+        }
+        if (weaponId == WeaponManager.SecondaryWeaponId)
+        {
+            predictedPlayer.ControllerState.SecondaryWeaponAmmo =
+                Mathf.Max(1, magazineSize);
+            predictedPlayer.SecondaryIsReloading = false;
+            predictedPlayer.SecondaryReloadTimer = 0f;
+        }
+        else
+        {
+            predictedPlayer.ControllerState.PrimaryWeaponAmmo =
+                Mathf.Max(1, magazineSize);
+            predictedPlayer.ControllerState.IsReloadingState = false;
+            predictedPlayer.ReloadTimer = 0f;
+        }
+        return true;
+    }
+
+    public bool TryReloadBothWeapons(ref PredictedPlayerGhost predictedPlayer,
+        in Unity.MP_FPS.Cards.PlayerModifierStacks modifiers)
+    {
+        if (WeaponManager.Instance == null)
+        {
+            return false;
+        }
+
+        bool reloadStarted = false;
+        var primaryProfile = WeaponManager.Instance.ResolveRuntimeProfile(
+            WeaponManager.PrimaryWeaponId, in modifiers);
+        int primaryAmmo = predictedPlayer.EquippedWeaponID ==
+                          WeaponManager.PrimaryWeaponId
+            ? predictedPlayer.CurrentAmmo
+            : predictedPlayer.ControllerState.PrimaryWeaponAmmo;
+        if (primaryProfile.SourceProfile != null &&
+            primaryAmmo < primaryProfile.MagazineSize &&
+            !predictedPlayer.ControllerState.IsReloadingState)
+        {
+            if (!TryApplyBloodReload(ref predictedPlayer,
+                    WeaponManager.PrimaryWeaponId, in primaryProfile))
+            {
+                predictedPlayer.ControllerState.IsReloadingState = true;
+                predictedPlayer.ReloadTimer = GetModifiedReloadTime(
+                    primaryProfile.ReloadTime, in predictedPlayer, in modifiers);
+            }
+            reloadStarted = true;
+        }
+
+        var secondaryProfile = WeaponManager.Instance.ResolveRuntimeProfile(
+            WeaponManager.SecondaryWeaponId, in modifiers);
+        int secondaryAmmo = predictedPlayer.EquippedWeaponID ==
+                            WeaponManager.SecondaryWeaponId
+            ? predictedPlayer.CurrentAmmo
+            : predictedPlayer.ControllerState.SecondaryWeaponAmmo;
+        if (secondaryProfile.SourceProfile != null &&
+            secondaryAmmo < secondaryProfile.MagazineSize &&
+            !predictedPlayer.SecondaryIsReloading)
+        {
+            if (!TryApplyBloodReload(ref predictedPlayer,
+                    WeaponManager.SecondaryWeaponId,
+                    in secondaryProfile))
+            {
+                predictedPlayer.SecondaryIsReloading = true;
+                predictedPlayer.SecondaryReloadTimer = GetModifiedReloadTime(
+                    secondaryProfile.ReloadTime, in predictedPlayer, in modifiers);
+            }
+            reloadStarted = true;
+        }
+
+        return reloadStarted;
     }
 
     public void ApplyAirborneShotThrust(ref PredictedPlayerGhost predictedPlayer,
@@ -1051,6 +1370,8 @@ public class FirstPersonController : MonoBehaviour
         }
 
         var predictedPlayerGhost = m_PlayerGhost.GhostGameObject.ReadGhostComponentData<PredictedPlayerGhost>();
+        if (predictedPlayerGhost.CurrentHealth <= 0f)
+            return;
         bool isClientOwned = (m_PlayerGhost.Role == MultiplayerRole.ClientOwned);
         var animator = isClientOwned ? m_Animator_1P : m_Animator_3P;
 
@@ -1061,32 +1382,84 @@ public class FirstPersonController : MonoBehaviour
         HandleAnimationEvents(animator, predictedPlayerGhost);
 
         // Then handle continuous state parameters
-        if (isClientOwned)
+        if (isClientOwned && animator.GetLayerIndex("Upper Body Cast") < 0)
         {
+            // ShrinkCastHeld only exists on the first-person wizard-hands
+            // controller. Sending it to remote players' third-person
+            // controllers causes an Animator warning every prediction frame.
+            animator.SetBool(AnimationParameters.ShrinkCastHeld,
+                predictedPlayerGhost.ShrinkCastHeld);
+
             ApplyFirstPersonMovementAnimation(animator, state);
         }
         else
         {
-            ApplyThirdPersonMovementAnimation(animator, state, consts, predictedPlayerGhost.CurrentHealth);
+            ApplyThirdPersonMovementAnimation(animator, state, consts, predictedPlayerGhost.CurrentHealth, deltaTime);
+            UpdateWizardReloadAnimation(animator, in predictedPlayerGhost);
+            if (isClientOwned)
+                animator.SetBool("IsBlocking", predictedPlayerGhost.ShrinkCastHeld);
         }
+    }
+
+    private void UpdateWizardReloadAnimation(Animator animator, in PredictedPlayerGhost ghostState)
+    {
+        if (animator.GetLayerIndex("Upper Body Cast") < 0)
+            return;
+
+        float primaryRemaining = ghostState.ControllerState.IsReloadingState
+            ? ghostState.ReloadTimer : 0f;
+        float secondaryRemaining = ghostState.SecondaryIsReloading
+            ? ghostState.SecondaryReloadTimer : 0f;
+        float remaining = Mathf.Max(primaryRemaining, secondaryRemaining);
+        bool reloading = remaining > 0f && ghostState.CurrentHealth > 0f;
+        if (!reloading || _wizardReloadTick != ghostState.LastReloadTick)
+        {
+            _wizardReloadTick = ghostState.LastReloadTick;
+            _wizardReloadDuration = 0f;
+        }
+
+        _wizardReloadDuration = Mathf.Max(_wizardReloadDuration, remaining);
+        animator.SetFloat(WizardReloadProgress, reloading
+            ? Mathf.Clamp01(1f - remaining / _wizardReloadDuration) : 1f);
+        animator.SetBool(WizardReloadActive, reloading);
     }
 
     private void HandleAnimationEvents(Animator animator, in PredictedPlayerGhost ghostState)
     {
-        // Shooting
+        // The last accepted shot can start auto-reload on the same tick.
         if (ghostState.LastShotTick > _lastAnimatedShotTick)
         {
-            if (!ghostState.ControllerState.IsReloadingState && !animator.GetBool(AnimationParameters.IsShooting))
+            if (m_EnableAnimationLogging)
             {
-                if (m_EnableAnimationLogging)
-                {
-                    Debug.Log($"[ANIMATION] Firing SHOOT trigger at Tick: {ghostState.LastShotTick.ToString()}");
-                }
-
-                animator.SetTrigger(AnimationParameters.Shoot);
+                Debug.Log($"[ANIMATION] Firing SHOOT trigger at Tick: {ghostState.LastShotTick.ToString()}");
             }
 
+            if (animator.GetLayerIndex("Upper Body Cast") >= 0)
+            {
+                int variant = _lastWizardAttackVariant < 0
+                    ? UnityEngine.Random.Range(0, 2)
+                    : 1 - _lastWizardAttackVariant;
+
+                animator.SetInteger(WizardAttackVariant, variant);
+                _lastWizardAttackVariant = variant;
+            }
+
+            animator.ResetTrigger(AnimationParameters.Shoot);
+            animator.SetTrigger(AnimationParameters.Shoot);
             _lastAnimatedShotTick = ghostState.LastShotTick;
+        }
+
+        // The grow-cast animation begins at windup start. Its projectile is released
+        // later by the predicted/server timer at the weapon's configured hand pose.
+        if (ghostState.LastGrenadeShotTick > _lastAnimatedGrenadeShotTick)
+        {
+            if (!ghostState.SecondaryIsReloading)
+            {
+                animator.SetTrigger(AnimationParameters.ShootGrenade);
+
+            }
+
+            _lastAnimatedGrenadeShotTick = ghostState.LastGrenadeShotTick;
         }
 
         // Reloading
@@ -1162,7 +1535,13 @@ public class FirstPersonController : MonoBehaviour
                     Debug.Log($"[ANIMATION] Firing 3P HIT trigger at Tick: {ghostState.LastHitTick.ToString()}");
                 }
 
-                // Handle the 3P hit animation
+                if (animator.GetLayerIndex("Upper Body Cast") >= 0)
+                {
+                    _lastWizardHitVariant = _lastWizardHitVariant < 0
+                        ? UnityEngine.Random.Range(0, 2) : 1 - _lastWizardHitVariant;
+                    animator.SetInteger(WizardHitVariant, _lastWizardHitVariant);
+                }
+                animator.ResetTrigger(AnimationParameters.IsHit);
                 animator.SetTrigger(AnimationParameters.IsHit);
             }
 
@@ -1182,14 +1561,23 @@ public class FirstPersonController : MonoBehaviour
     }
 
     private void ApplyThirdPersonMovementAnimation(Animator animator, in ControllerState state,
-        in ControllerConsts consts, float currentHealth)
+        in ControllerConsts consts, float currentHealth, float deltaTime)
     {
         float3 relativeSpeed = math.mul(math.inverse(state.CurrentRotation), state.MovementRequest);
 
         float speedZ = (math.abs(relativeSpeed.z) < 0.01f) ? 0.0f : math.sign(relativeSpeed.z);
         float speedX = (math.abs(relativeSpeed.x) < 0.01f) ? 0.0f : math.sign(relativeSpeed.x);
-        animator.SetFloat(AnimationParameters.Speed, speedZ);
-        animator.SetFloat(AnimationParameters.StrafeSpeed, speedX);
+        if (animator.GetLayerIndex("Upper Body Cast") >= 0)
+        {
+            const float directionBlendTime = 0.10f;
+            animator.SetFloat(AnimationParameters.Speed, speedZ, directionBlendTime, deltaTime);
+            animator.SetFloat(AnimationParameters.StrafeSpeed, speedX, directionBlendTime, deltaTime);
+        }
+        else
+        {
+            animator.SetFloat(AnimationParameters.Speed, speedZ);
+            animator.SetFloat(AnimationParameters.StrafeSpeed, speedX);
+        }
 
         // The blend tree parameters select a movement direction, while this parameter controls
         // the cadence of only the locomotion state. This keeps footsteps matched to the actual
@@ -1251,7 +1639,7 @@ public class FirstPersonController : MonoBehaviour
                 case MovementType.Standing:
                 case MovementType.Jumping:
                 case MovementType.Falling:
-                    stateConsts = input.Sprint ? consts.Sprint : consts.Walk;
+                    stateConsts = consts.Walk;
                     break;
                 default:
                     Debug.LogError(
@@ -1262,11 +1650,12 @@ public class FirstPersonController : MonoBehaviour
     }
 
     private static float3 CalculateMovementFromInput(ref ControllerState state, in ControllerConsts consts,
-        in ControllerConsts.StateConsts stateConsts, in PlayerInput input, bool updateRotation, float deltaTime)
+        in ControllerConsts.StateConsts stateConsts, in PlayerInput input,
+        float lookYawOffsetDegrees, bool updateRotation, float deltaTime)
     {
         if (updateRotation)
         {
-            state.YawDegrees = input.LookYawPitchDegrees.x;
+            state.YawDegrees = input.LookYawPitchDegrees.x + lookYawOffsetDegrees;
             state.PitchDegrees = input.LookYawPitchDegrees.y;
             state.CurrentRotation = quaternion.RotateY(math.radians(state.YawDegrees));
         }
@@ -1296,7 +1685,8 @@ public class FirstPersonController : MonoBehaviour
 
     public static void AccumulateMovement(ref ControllerState state,
         ref float3 accumulatedMovement, in PlayerInput input, in ControllerConsts consts,
-        float speedMultiplier, float jumpHeightMultiplier, float deltaTime)
+        float lookYawOffsetDegrees, float speedMultiplier,
+        float jumpHeightMultiplier, float deltaTime)
     {
         state.TimeInState += deltaTime;
 
@@ -1331,7 +1721,8 @@ public class FirstPersonController : MonoBehaviour
         {
             case MovementType.Standing:
                 {
-                    moveDelta = CalculateMovementFromInput(ref state, consts, stateConsts, input, true, deltaTime);
+                    moveDelta = CalculateMovementFromInput(ref state, consts,
+                        stateConsts, input, lookYawOffsetDegrees, true, deltaTime);
                     AddMovementFromJumpFall(ref moveDelta, state);
                 }
                 break;
@@ -1339,7 +1730,8 @@ public class FirstPersonController : MonoBehaviour
             case MovementType.Jumping:
             case MovementType.Falling:
                 {
-                    moveDelta = CalculateMovementFromInput(ref state, consts, stateConsts, input, true, deltaTime);
+                    moveDelta = CalculateMovementFromInput(ref state, consts,
+                        stateConsts, input, lookYawOffsetDegrees, true, deltaTime);
                     AddMovementFromJumpFall(ref moveDelta, state);
                 }
                 break;
@@ -1540,7 +1932,17 @@ public class FirstPersonController : MonoBehaviour
     }
 
     public async void SpawnPredictedProjectile(uint spawnTick, uint weaponId, Vector3 spawnPosition,
-        Quaternion spawnRotation)
+        Quaternion spawnRotation, Vector3 targetPosition,
+        float3 trajectoryInitialVelocity, float3 trajectoryAcceleration,
+        int pelletIndex = 0,
+        bool isHoming = false, float homingTurnSpeed = 0f,
+        float projectileSpeed = 0f, float projectileScale = 1f,
+        bool growsOverDistance = false, int maxBounces = 0,
+        float growthPerMetre = 0f, float bounceVelocityRetention = 1f,
+        int wallPenetrations = 0, float wallDamageRetention = 0.4f,
+        bool hasHomingTarget = true,
+        float gravityWellPullStrength = 0f, Unity.MP_FPS.Cards.CardParticleStacks cardParticleStacks = default,
+        System.Threading.Tasks.Task<PlayerGhost.FirstPersonLaunchPose> firstPersonLaunch = null)
     {
         try
         {
@@ -1548,7 +1950,8 @@ public class FirstPersonController : MonoBehaviour
             for (var i = 0; i < Projectile.PredictedProjectiles.Count; i++)
             {
                 var proj = Projectile.PredictedProjectiles[i];
-                if (proj.SpawnTick == spawnTick)
+                if (proj.SpawnTick == spawnTick && proj.WeaponId == weaponId &&
+                    proj.PelletIndex == pelletIndex)
                 {
                     alreadyExists = true;
                     break;
@@ -1586,23 +1989,57 @@ public class FirstPersonController : MonoBehaviour
             // connection the authoritative ghost can already have its GameObject by
             // the time this predicted visual finishes loading. Keeping both produces
             // a double image/jitter immediately after firing.
-            if (AuthoritativeProjectileAlreadyLinked(spawnTick, weaponId))
+            if (AuthoritativeProjectileAlreadyLinked(spawnTick, weaponId, pelletIndex))
             {
                 predictedProjectile.SetActive(false);
                 Destroy(predictedProjectile);
                 return;
             }
 
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+            Vector3 positionAfterInstantiate = predictedProjectile.transform.position;
+#endif
             predictedProjectile.transform.parent =
                 GhostBridgeBootstrap.Instance.ClientGameObjectHierarchy.transform;
+            // The instance can have moved before the Addressables continuation resumes.
+            // Start prediction from the launch pose captured for this shot.
+            predictedProjectile.transform.SetPositionAndRotation(spawnPosition, spawnRotation);
 
             var projectile = predictedProjectile.GetComponent<Projectile>();
+            if (firstPersonLaunch != null)
+                projectile.SetFirstPersonLaunch(firstPersonLaunch);
+            else
+                projectile.SetLaunchVisualOrigin(playerGhost.GetVisualShotOrigin(weaponId, true), playerGhost);
             projectile.SetWeaponId(weaponId);
+            projectile.SetCardParticleTrails(cardParticleStacks);
+            projectile.EnableDefaultTracer(projectileSpeed);
+            projectile.SetDebugPelletIndex(pelletIndex);
+            projectile.SetGuidedTarget(targetPosition, hasHomingTarget);
+            projectile.SetRuntimeMotion(isHoming, homingTurnSpeed);
+            projectile.SetRuntimeProjectileProperties(projectileSpeed, projectileScale,
+                growsOverDistance, maxBounces, growthPerMetre,
+                bounceVelocityRetention, wallPenetrations,
+                wallDamageRetention, trajectoryAcceleration);
+            projectile.SetPredictedTrajectory(spawnTick, spawnPosition,
+                trajectoryInitialVelocity, trajectoryAcceleration,
+                gravityWellPullStrength);
 
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+            if (pelletIndex == 0 && weaponId == WeaponManager.ScatterWeaponId)
+            {
+                Debug.Log($"[ScatterPellet] clientSpawn tick={spawnTick} frame={Time.frameCount} " +
+                    $"spawnArgument={spawnPosition:F4} afterInstantiate={positionAfterInstantiate:F4} " +
+                    $"afterSetup={predictedProjectile.transform.position:F4}");
+                projectile.BeginScatterTrace(spawnTick, gravityWellPullStrength,
+                    trajectoryInitialVelocity, trajectoryAcceleration);
+            }
+#endif
             var projectileInfo = new Projectile.PredictedProjectileInfo
             {
                 Instance = predictedProjectile,
-                SpawnTick = spawnTick
+                SpawnTick = spawnTick,
+                WeaponId = weaponId,
+                PelletIndex = pelletIndex
             };
 
             Projectile.PredictedProjectiles.Add(projectileInfo);
@@ -1613,7 +2050,8 @@ public class FirstPersonController : MonoBehaviour
         }
     }
 
-    private static bool AuthoritativeProjectileAlreadyLinked(uint spawnTick, uint weaponId)
+    private static bool AuthoritativeProjectileAlreadyLinked(uint spawnTick, uint weaponId,
+        int pelletIndex)
     {
         var clientWorld = GhostBridgeBootstrap.Instance?.ClientWorld;
         if (clientWorld == null || !clientWorld.IsCreated)
@@ -1639,6 +2077,7 @@ public class FirstPersonController : MonoBehaviour
         foreach (var data in projectileData)
         {
             if (data.SpawnTick == spawnTick && data.WeaponID == weaponId &&
+                data.PelletIndex == pelletIndex &&
                 data.OwnerNetworkId == localNetworkId)
             {
                 return true;

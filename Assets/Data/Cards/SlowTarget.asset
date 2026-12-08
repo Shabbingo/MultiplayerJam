@@ -1,0 +1,35 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8ea0d67bb85b448c8ea2f83f32a65fb1, type: 3}
+  m_Name: Slow Target
+  m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
+  m_ParticleLayers:
+  - Trigger: 1
+    Prefab: {fileID: 2019784690544053151, guid: ede8af5d254c8ba4595eb60c7890cc26, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 0.85
+    CleanupSeconds: 3
+  m_CardId: 6
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 19
+    Enabled: 1
+    EffectStrength: 0.35
+    DurationSeconds: 2
+  - Kind: 3
+    Enabled: 1
+    ReloadMultiplier: 1.15
+  m_DisplayName: Slow Target
+  m_Description: Hits slow the target by 35% for two seconds, but increase that hand's reload time by 15%.
+  m_Icon: {fileID: 0}
+  m_Rarity: 2
+  m_BaseOfferWeight: 1
+  m_Category: 2
+  m_Kind: 5
+  m_AllowedTargets: 3
+  m_ValuePerStack: 0.35
+  m_EffectDurationSeconds: 2
+  m_ReloadTimeMultiplierPerStack: 1.15

@@ -1,5 +1,6 @@
 ﻿using UnityEngine;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using System;
 using Unity.Mathematics;
 using Unity.NetCode;
@@ -12,24 +13,88 @@ namespace Unity.MP_FPS
         public uint WeaponId;
     }
 
+    public struct ClientHitConfirmedRpc : IRpcCommand
+    {
+        public int AttackerNetworkId;
+    }
+
     public struct ClientSpawnPlayerExplosionRpc : IRpcCommand
     {
         public float3 Position;
+    }
+
+    public struct ClientProjectileImpactSoundRpc : IRpcCommand
+    {
+        public float3 Position;
+        public byte SizeTier;
+    }
+
+    public struct ClientCardParticlesRpc : IRpcCommand
+    {
+        public ulong StackLow;
+        public ulong StackHigh;
+        public byte EmissionPercent;
+        public byte Trigger;
+        public float3 Position;
+        public float3 Direction;
+        public float AreaRadius;
     }
 
     public class VisualEffectManager : GhostSingleton<VisualEffectManager>, IUpdateServer, IUpdateClient, IGhostManager
     {
         private Queue<ClientSpawnVfxRpc> _vfxQueue = new();
         private Queue<ClientSpawnPlayerExplosionRpc> m_PlayerExplosionQueue = new();
+        private Queue<ClientProjectileImpactSoundRpc> m_ProjectileImpactSoundQueue = new();
+        private Queue<ClientHitConfirmedRpc> m_HitConfirmationQueue = new();
+        private readonly Queue<ClientCardParticlesRpc> m_CardParticlesQueue = new();
+        private HashSet<ulong> m_PendingHitConfirmationKeys = new();
+        public float LastLocalDeflectTime { get; private set; } = float.NegativeInfinity;
 
         [SerializeField] private GameObject m_PlayerExplosionPrefab;
+        [SerializeField, Tooltip("Non-spatial confirmation played only for the player whose attack hit an opponent.")]
+        private SoundDef m_HitMarkerSound;
+        [SerializeField, Tooltip("Spatial impact sound for projectiles below the normal size range.")]
+        private SoundDef m_SmallProjectileImpactSound;
+        [SerializeField, Tooltip("Spatial impact sound for normal-sized projectiles.")]
+        private SoundDef m_MediumProjectileImpactSound;
+        [SerializeField, Tooltip("Spatial impact sound for projectiles above the normal size range.")]
+        private SoundDef m_LargeProjectileImpactSound;
         [SerializeField, Range(0.1f, 1f),
          Tooltip("Base muzzle flash size before it is scaled by the firing player's size.")]
         private float m_MuzzleFlashScale = 0.5f;
 
         public void Server_RequestVfx(int ownerNetworkId, uint weaponId)
         {
-            _vfxQueue.Enqueue(new ClientSpawnVfxRpc { OwnerNetworkId = ownerNetworkId, WeaponId = weaponId });
+            _vfxQueue.Enqueue(new ClientSpawnVfxRpc
+            {
+                OwnerNetworkId = ownerNetworkId,
+                WeaponId = weaponId
+            });
+        }
+
+        public void Server_RequestHitConfirmation(int attackerNetworkId,
+            uint hitTick)
+        {
+            // Scatter shots and area effects can damage several players during the
+            // same simulation tick. Present one clean confirmation for the attack.
+            ulong key = ((ulong)(uint)attackerNetworkId << 32) | hitTick;
+            if (!m_PendingHitConfirmationKeys.Add(key))
+            {
+                return;
+            }
+
+            m_HitConfirmationQueue.Enqueue(new ClientHitConfirmedRpc
+            {
+                AttackerNetworkId = attackerNetworkId
+            });
+        }
+
+        public void Server_RequestDeflectConfirmation(int defenderNetworkId, uint hitTick)
+        {
+            // Positive IDs carry hit confirmations. Complementing a valid owner ID
+            // reserves a separate cue which older clients safely ignore.
+            if (defenderNetworkId > 0)
+                Server_RequestHitConfirmation(~defenderNetworkId, hitTick);
         }
 
         public void Server_RequestPlayerExplosion(Vector3 position)
@@ -37,6 +102,31 @@ namespace Unity.MP_FPS
             m_PlayerExplosionQueue.Enqueue(new ClientSpawnPlayerExplosionRpc
             {
                 Position = position
+            });
+        }
+
+        public void Server_RequestProjectileImpactSound(Vector3 position,
+            byte sizeTier)
+        {
+            m_ProjectileImpactSoundQueue.Enqueue(new ClientProjectileImpactSoundRpc
+            {
+                Position = position,
+                SizeTier = sizeTier
+            });
+        }
+
+        public void Server_RequestCardParticles(Cards.CardParticleStacks stacks, Cards.CardParticleTrigger trigger,
+            Vector3 position, Vector3 direction, float areaRadius = 0f)
+        {
+            m_CardParticlesQueue.Enqueue(new ClientCardParticlesRpc
+            {
+                StackLow = stacks.Low,
+                StackHigh = stacks.High,
+                EmissionPercent = stacks.EmissionPercent,
+                Trigger = (byte)trigger,
+                Position = position,
+                Direction = direction,
+                AreaRadius = areaRadius
             });
         }
 
@@ -52,10 +142,54 @@ namespace Unity.MP_FPS
             {
                 GhostGameObject.BroadcastRPC(m_PlayerExplosionQueue.Dequeue());
             }
+
+            while (m_ProjectileImpactSoundQueue.Count > 0)
+            {
+                GhostGameObject.BroadcastRPC(m_ProjectileImpactSoundQueue.Dequeue());
+            }
+
+            while (m_HitConfirmationQueue.Count > 0)
+            {
+                GhostGameObject.BroadcastRPC(m_HitConfirmationQueue.Dequeue());
+            }
+            m_PendingHitConfirmationKeys.Clear();
+            while (m_CardParticlesQueue.Count > 0)
+                GhostGameObject.BroadcastRPC(m_CardParticlesQueue.Dequeue());
         }
 
         public void UpdateClient(float deltaTime)
         {
+            while (GhostGameObject.ConsumeRPC(out ClientCardParticlesRpc particles))
+            {
+                Vector3 direction = particles.Direction;
+                Quaternion rotation = direction.sqrMagnitude > 0.0001f
+                    ? Quaternion.LookRotation(direction) : Quaternion.identity;
+                var stacks = new Cards.CardParticleStacks { Low = particles.StackLow, High = particles.StackHigh,
+                    EmissionPercent = particles.EmissionPercent };
+                Cards.CardParticleEffects.Play(stacks, (Cards.CardParticleTrigger)particles.Trigger,
+                    particles.Position, rotation, areaRadius: particles.AreaRadius);
+            }
+            int localPlayerNetworkId = GetLocalPlayerNetworkId();
+
+            while (GhostGameObject.ConsumeRPC(out ClientHitConfirmedRpc hitRpc))
+            {
+                if (localPlayerNetworkId > 0 && hitRpc.AttackerNetworkId == ~localPlayerNetworkId)
+                {
+                    LastLocalDeflectTime = Time.unscaledTime;
+                    continue;
+                }
+
+                if (hitRpc.AttackerNetworkId == localPlayerNetworkId &&
+                    m_HitMarkerSound != null &&
+                    GameManager.Instance?.SoundSystem != null)
+                {
+                    // The confirmation belongs to the listener, not the impact
+                    // location, so its SoundDef is configured as a 2D sound.
+                    GameManager.Instance.SoundSystem.CreateEmitter(
+                        m_HitMarkerSound, Vector3.zero);
+                }
+            }
+
             while (GhostGameObject.ConsumeRPC(out ClientSpawnPlayerExplosionRpc explosionRpc))
             {
                 if (m_PlayerExplosionPrefab != null)
@@ -65,21 +199,27 @@ namespace Unity.MP_FPS
                 }
             }
 
-            while (GhostGameObject.ConsumeRPC(out ClientSpawnVfxRpc rpc))
+            while (GhostGameObject.ConsumeRPC(out ClientProjectileImpactSoundRpc impactSoundRpc))
             {
-                int localPlayerNetworkId = -1;
-
-                // Find the local player's network ID
-                if (PlayerGhostManager.TryGetInstanceByRole(MultiplayerRole.ClientOwned, out var playerManager) &&
-                    playerManager.TryGetPlayersByRole(MultiplayerRole.ClientOwned, out var players) && players.Count > 0)
+                SoundDef impactSound = m_MediumProjectileImpactSound;
+                if (impactSoundRpc.SizeTier == 0)
                 {
-                    var localPlayer = players[0];
-                    if (localPlayer != null && localPlayer.GhostGameObject != null)
-                    {
-                        localPlayerNetworkId = localPlayer.GhostGameObject.Owner;
-                    }
+                    impactSound = m_SmallProjectileImpactSound;
+                }
+                else if (impactSoundRpc.SizeTier >= 2)
+                {
+                    impactSound = m_LargeProjectileImpactSound;
                 }
 
+                if (impactSound != null && GameManager.Instance?.SoundSystem != null)
+                {
+                    GameManager.Instance.SoundSystem.CreateEmitter(
+                        impactSound, (Vector3)impactSoundRpc.Position);
+                }
+            }
+
+            while (GhostGameObject.ConsumeRPC(out ClientSpawnVfxRpc rpc))
+            {
                 // If the RPC is for the local player, skip it.
                 // The local player already spawned their own VFX in the prediction system.
                 if (localPlayerNetworkId != -1 && localPlayerNetworkId == rpc.OwnerNetworkId)
@@ -95,8 +235,20 @@ namespace Unity.MP_FPS
                     {
                         if (player.GhostGameObject.Owner == rpc.OwnerNetworkId)
                         {
-                            // Found the remote player. Spawn the effect.
-                            SpawnMuzzleFlash(player, rpc.WeaponId, false);
+                            // This reliable RPC represents one accepted server shot.
+                            // Play at a world position instead of parenting a pooled
+                            // AudioSource beneath the animated remote hierarchy.
+                            Transform shotOrigin = player.GetVisualShotOrigin(
+                                rpc.WeaponId, false);
+                            Vector3 soundPosition = shotOrigin != null
+                                ? shotOrigin.position
+                                : player.transform.position;
+                            PlayWeaponFireSound(
+                                rpc.WeaponId, soundPosition, 1.25f);
+
+                            // Audio was handled synchronously above; the muzzle
+                            // visual can continue loading asynchronously.
+                            SpawnMuzzleFlash(player, rpc.WeaponId, false, false);
                             break;
                         }
                     }
@@ -104,7 +256,40 @@ namespace Unity.MP_FPS
             }
         }
 
-        public async void SpawnMuzzleFlash(PlayerGhost player, uint weaponId, bool isFirstPerson)
+        private static int GetLocalPlayerNetworkId()
+        {
+            if (PlayerGhostManager.TryGetInstanceByRole(
+                    MultiplayerRole.ClientOwned, out var playerManager) &&
+                playerManager.TryGetPlayersByRole(
+                    MultiplayerRole.ClientOwned, out var players) &&
+                players.Count > 0)
+            {
+                var localPlayer = players[0];
+                if (localPlayer != null && localPlayer.GhostGameObject != null)
+                {
+                    return localPlayer.GhostGameObject.Owner;
+                }
+            }
+
+            return -1;
+        }
+
+        public static void PlayWeaponFireSound(uint weaponId, Vector3 position,
+            float volume)
+        {
+            var weaponData = WeaponManager.Instance?.WeaponRegistry?
+                .GetWeaponData(weaponId);
+            if (weaponData?.WeaponFireSfx != null &&
+                GameManager.Instance?.SoundSystem != null)
+            {
+                GameManager.Instance.SoundSystem.CreateEmitter(
+                    weaponData.WeaponFireSfx, position, volume);
+            }
+        }
+
+        public async void SpawnMuzzleFlash(PlayerGhost player, uint weaponId,
+            bool isFirstPerson, bool playAudio = true,
+            Task<PlayerGhost.FirstPersonLaunchPose> firstPersonLaunch = null)
         {
             try
             {
@@ -121,28 +306,57 @@ namespace Unity.MP_FPS
                     return;
                 }
 
-                var spawnPoint = isFirstPerson ? player.VisualShotOrigin1P : player.VisualShotOrigin3P;
+                var spawnPoint = player.GetVisualShotOrigin(weaponId, isFirstPerson);
                 if (spawnPoint == null)
                 {
                     spawnPoint = player.transform; // Fallback
                 }
 
+                // Audio is gameplay feedback, so do not make it wait for the
+                // asynchronous muzzle-flash load. Remote shots also receive a
+                // small boost so they remain readable over the local weapon mix.
+                if (playAudio)
+                {
+                    float shotVolume = isFirstPerson ? 1f : 1.25f;
+                    PlayWeaponFireSound(weaponId, spawnPoint.position, shotVolume);
+                }
+
                 try
                 {
+                    var position = spawnPoint.position;
+                    var rotation = spawnPoint.rotation;
+                    var parent = spawnPoint;
+                    bool useViewmodelLayer = isFirstPerson && player.UsesViewmodelCamera;
+                    if (firstPersonLaunch != null)
+                    {
+                        var launch = await firstPersonLaunch;
+                        position = launch.HandPosition;
+                        rotation = launch.HandRotation;
+                        parent = null;
+                        useViewmodelLayer = launch.UseViewmodelLayer;
+                    }
+
                     var vfxInstance = await weaponData.MuzzleFlashVfxPrefab.GhostPrefab.InstantiateAsync(
-                        spawnPoint.position, spawnPoint.rotation, spawnPoint).Task;
+                        position, rotation, parent).Task;
                     if (vfxInstance == null)
                     {
                         Debug.LogWarning("Cannot spawn muzzle flash: vfx instance is null");
                         return;
                     }
 
+                    if (useViewmodelLayer)
+                    {
+                        foreach (var child in vfxInstance.GetComponentsInChildren<Transform>(true))
+                            child.gameObject.layer = (int)LayerIndex.FirstPersonOverlay;
+                    }
                     vfxInstance.transform.localScale *= m_MuzzleFlashScale;
                     vfxInstance.AddComponent<DestroyAfterDelay>().Lifetime = 0.5f;
 
                     vfxInstance.SetActive(true);
-
-                    GameManager.Instance.SoundSystem.CreateEmitter(weaponData.WeaponFireSfx, spawnPoint);
+                }
+                catch (OperationCanceledException) when (firstPersonLaunch?.IsCanceled == true)
+                {
+                    // The local player despawned before the release pose was available.
                 }
                 catch (Exception e)
                 {

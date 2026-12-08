@@ -49,28 +49,92 @@ public struct PredictedPlayerGhost : IComponentData
 
     [GhostField] public int InputIndex;
 
+    // Persistent authoritative offset applied to absolute look input. Swap Position
+    // changes this so the exchanged facing direction survives the next input tick.
+    [GhostField] public float LookYawOffsetDegrees;
+
     [GhostField] public ControllerState ControllerState;
     [GhostField] public float CurrentHealth;
     [GhostField] public float MaxHealth;
+    [GhostField] public float NormalSizeHealth;
+    [GhostField] public int SizeState;
 
     // Replicated and predicted so each player owns an authoritative shrink resource
     // while the local HUD can respond immediately.
     [GhostField] public float CurrentShrinkResource;
     [GhostField] public float MaxShrinkResource;
     [GhostField] public float ResizeBounceWindowRemaining;
+    [GhostField] public int ResizeAirPopsSinceGrounded;
+    [GhostField] public float SelfResizeChargeAmount;
+    [GhostField] public float SelfResizeMaxCharge;
+    [GhostField] public int SelfResizeChargeDirection;
+    [GhostField] public int SelfShrinkCharges;
+    [GhostField] public int SelfGrowCharges;
+    [GhostField] public int MaxSelfShrinkCharges;
+    [GhostField] public int MaxSelfGrowCharges;
+    [GhostField] public bool SelfResizeAmmoInitialized;
+    [GhostField] public float SelfShrinkRechargeTimer;
+    [GhostField] public float SelfGrowRechargeTimer;
+    [GhostField] public float ReflectShieldTimeRemaining;
+    [GhostField] public float ReflectCooldownTimeRemaining;
+    [GhostField] public float ReflectCooldownDuration;
+    [GhostField] public int ReflectCharges;
+    [GhostField] public int MaxReflectCharges;
+    [GhostField] public int ActiveUtilityAbility;
+    [GhostField] public float UtilityCooldownTimeRemaining;
+    [GhostField] public float UtilityCooldownDuration;
+    [GhostField] public float UtilityEffectTimeRemaining;
+    [GhostField] public uint LastUtilityAbilityTick;
+    [GhostField] public int SecondChanceUsesRemaining;
+    [GhostField] public float SecondChanceInvulnerabilityTimeRemaining;
+    [GhostField] public float GraceShieldAmount;
+    [GhostField] public float GraceShieldMaximum;
+    [GhostField] public float GraceShieldRechargeDelayRemaining;
+    [GhostField] public float MoveSlowPercent;
+    [GhostField] public float MoveSlowTimeRemaining;
     [GhostField] public float3 RecoilVelocity;
     
     [GhostField] public uint EquippedWeaponID;
     [GhostField] public float WeaponCooldown;   // Timer to control rate of fire
     [GhostField] public float SecondaryWeaponCooldown;
+    [GhostField] public float CrossWeaponCooldownRemaining;
+    [GhostField] public uint CrossWeaponCooldownOwner;
+    [GhostField] public float SecondaryReloadTimer;
+    [GhostField] public bool SecondaryIsReloading;
     
     [GhostField] public int CurrentAmmo;
+    // Directional hit marker: +/-1 left, +/-2 right, +/-3 front,
+    // +/-4 rear, +/-5 unknown. Negative values mean the hit was blocked.
     [GhostField] public float LastDamageAmount;
     [GhostField] public uint LastHitTick;
+    [GhostField] public int KillerNetworkId;
+    [GhostField] public byte DeathVariant;
     [GhostField] public uint LastShotTick;
+    [GhostField] public bool ShrinkCastHeld;
+    [GhostField] public bool GrowShotPending;
+    [GhostField] public float GrowShotReleaseTimer;
     [GhostField] public uint LastJumpTick;
     [GhostField] public uint LastLandTick;
     [GhostField] public uint LastReloadTick;
     [GhostField] public uint LastGrenadeShotTick;
     [GhostField] public float ReloadTimer;
+
+    public bool WasKilledByOpponent(int victimNetworkId) =>
+        CurrentHealth <= 0f && KillerNetworkId > 0 && KillerNetworkId != victimNetworkId;
+}
+
+// Server-authoritative rechargeable overshield. Only the current and maximum
+// amounts above are replicated for presentation; recharge timing stays private.
+public struct GraceShieldState : IComponentData
+{
+    // Two baseline 40-damage hits exhaust a full shield.
+    public const float DefaultMaximum = 80f;
+    public const float DefaultRechargeDelay = 3f;
+    public const float DefaultRechargeDuration = 3f;
+    public const float DefaultRechargePerSecond =
+        DefaultMaximum / DefaultRechargeDuration;
+
+    public float Amount;
+    public float Maximum;
+    public float RechargeDelayRemaining;
 }

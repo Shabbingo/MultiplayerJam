@@ -719,7 +719,12 @@ public class GhostGameObject : MonoBehaviour
 
     public bool ConsumeDirectedRPC<T>(out T rpc)
         where T : unmanaged, IRpcCommand, IGhostGameObjectDirectedRPC
+        => ConsumeDirectedRPC(out rpc, out _);
+
+    public bool ConsumeDirectedRPC<T>(out T rpc, out Entity sourceConnection)
+        where T : unmanaged, IRpcCommand, IGhostGameObjectDirectedRPC
     {
+        sourceConnection = Entity.Null;
         Debug.Assert(UpdateEntityCommandBuffer.IsCreated, "ConsumeDirectedRPC is only valid during an update");
 
         if (GhostGameObjectRPCReceiveSystem.TryGetInstance(World, out var rpcSystem))
@@ -741,6 +746,7 @@ public class GhostGameObject : MonoBehaviour
                         if (targetGUID == Guid)
                         {
                             rpc = receivedRPC;
+                            sourceConnection = EntityManager.GetComponentData<ReceiveRpcCommandRequest>(rpcEntity).SourceConnection;
                             UpdateEntityCommandBuffer.DestroyEntity(rpcEntity);
                             rpcEntities.RemoveAtSwapBack(i);
                             return true;
@@ -940,6 +946,22 @@ public class GhostGameObject : MonoBehaviour
                 return 0;
             }
         }
+    }
+
+    public float GetCurrentSimulationFixedTimeStep()
+    {
+        if (UpdateEntityCommandBuffer.IsCreated && UpdateInterface != null)
+        {
+            return UpdateInterface.GetSimulationFixedTimeStep();
+        }
+
+        if (TryReadSingleton<ClientServerTickRate>(out var tickRate))
+        {
+            tickRate.ResolveDefaults();
+            return tickRate.SimulationFixedTimeStep;
+        }
+
+        return 0f;
     }
 
     public static bool TryFindGhostGameObject(GameObject currentObject, out GhostGameObject ghost)

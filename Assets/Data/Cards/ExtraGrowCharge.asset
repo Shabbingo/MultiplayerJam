@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8ea0d67bb85b448c8ea2f83f32a65fb1, type: 3}
+  m_Name: Slow Shield
+  m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
+  m_CardId: 3
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 34
+    Enabled: 1
+    EffectStrength: 0.35
+    DurationSeconds: 2.5
+  m_DisplayName: Slow Shield
+  m_Description: A successful reflect slows the opponent by 35% for 2.5 seconds.
+  m_Icon: {fileID: 0}
+  m_Rarity: 1
+  m_BaseOfferWeight: 1
+  m_Category: 6
+  m_Kind: 18
+  m_AllowedTargets: 4
+  m_ValuePerStack: 0.35
+  m_EffectDurationSeconds: 2.5

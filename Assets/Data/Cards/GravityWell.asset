@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8ea0d67bb85b448c8ea2f83f32a65fb1, type: 3}
+  m_Name: Gravity Well
+  m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 1
+    Enabled: 1
+    PullStrength: 6
+  m_ParticleLayers:
+  - Trigger: 0
+    Prefab: {fileID: 7604546518615135368, guid: 8f15e055f6c838f45adb4b154055cb66, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 0.75
+    CleanupSeconds: 3
+  - Trigger: 2
+    Prefab: {fileID: 3744275282894187618, guid: ab700d17469917b45b65b3e226d7e989, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 1
+    CleanupSeconds: 3
+    MatchAreaRadius: 1
+    AuthoredRadius: 0.62
+  m_CardId: 32
+  m_DisplayName: Gravity Well
+  m_Description: Explosions pull affected players toward their centre before dealing damage. Pull force increases per stack.
+  m_Icon: {fileID: 0}
+  m_Rarity: 2
+  m_BaseOfferWeight: 1
+  m_Category: 3
+  m_Kind: 34
+  m_AllowedTargets: 3
+  m_ValuePerStack: 6

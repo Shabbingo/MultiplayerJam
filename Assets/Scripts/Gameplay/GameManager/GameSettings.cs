@@ -42,10 +42,15 @@ namespace Unity.MP_FPS
         const string k_ConnectionModeKey = "ConnectionMode";
         const string k_SessionNameKey = "SessionName";
         const string k_MouseSensitivityKey = "MouseSensitivity";
-        const string k_CameraFovKey = "CameraFov";
-        const string k_HoldToShrinkKey = "HoldToShrink";
-        const string k_KillLimitKey = "MatchKillLimit";
-        const string k_TimeLimitMinutesKey = "MatchTimeLimitMinutes";
+        // V2 lowers the supported minimum and intentionally starts existing
+        // installs from the new 40-degree baseline once.
+        const string k_CameraFovKey = "CameraFovV2";
+        const string k_FirstPersonHandOffsetXKey = "FirstPersonHandOffsetX";
+        const string k_FirstPersonHandOffsetYKey = "FirstPersonHandOffsetY";
+        const string k_FirstPersonHandOffsetZKey = "FirstPersonHandOffsetZ";
+        const float k_MaximumFirstPersonHandOffset = 0.3f;
+        Vector3 m_FirstPersonHandOffset;
+        const string k_ToggleSelfResizeKey = "ToggleSelfResize";
         const string k_SelectedMapSceneKey = "SelectedMapScene";
 
         GameSettings()
@@ -58,16 +63,42 @@ namespace Unity.MP_FPS
             m_MouseSensitivity = Mathf.Clamp(
                 PlayerPrefs.GetFloat(k_MouseSensitivityKey, 1.5f), 0.1f, 5f);
             m_CameraFov = Mathf.Clamp(
-                PlayerPrefs.GetFloat(k_CameraFovKey, 75f), 60f, 110f);
-            m_HoldToShrink = PlayerPrefs.GetInt(k_HoldToShrinkKey, 1) != 0;
-            m_MatchKillLimit = Mathf.Clamp(PlayerPrefs.GetInt(k_KillLimitKey, 20), 1, 100);
-            m_MatchTimeLimitMinutes = Mathf.Clamp(
-                PlayerPrefs.GetInt(k_TimeLimitMinutesKey, 10), 1, 60);
+                PlayerPrefs.GetFloat(k_CameraFovKey, 40f), 40f, 110f);
+            m_FirstPersonHandOffset = ClampHandOffset(new Vector3(
+                PlayerPrefs.GetFloat(k_FirstPersonHandOffsetXKey),
+                PlayerPrefs.GetFloat(k_FirstPersonHandOffsetYKey),
+                PlayerPrefs.GetFloat(k_FirstPersonHandOffsetZKey)));
+            m_ToggleSelfResize = PlayerPrefs.GetInt(k_ToggleSelfResizeKey, 1) != 0;
             m_SelectedMapScene = PlayerPrefs.GetString(
                 k_SelectedMapSceneKey, GameManager.GameSceneName);
         }
 
         public event EventHandler<BindablePropertyChangedEventArgs> propertyChanged;
+
+        public Vector3 FirstPersonHandOffset
+        {
+            get => m_FirstPersonHandOffset;
+            set
+            {
+                var clamped = ClampHandOffset(value);
+                if (m_FirstPersonHandOffset == clamped)
+                    return;
+
+                m_FirstPersonHandOffset = clamped;
+                PlayerPrefs.SetFloat(k_FirstPersonHandOffsetXKey, clamped.x);
+                PlayerPrefs.SetFloat(k_FirstPersonHandOffsetYKey, clamped.y);
+                PlayerPrefs.SetFloat(k_FirstPersonHandOffsetZKey, clamped.z);
+            }
+        }
+
+        private static Vector3 ClampHandOffset(Vector3 value)
+        {
+            for (int axis = 0; axis < 3; axis++)
+                value[axis] = float.IsNaN(value[axis]) ? 0f
+                    : Mathf.Clamp(value[axis], -k_MaximumFirstPersonHandOffset, k_MaximumFirstPersonHandOffset);
+            return value;
+        }
+
         void Notify([CallerMemberName] string property = "") =>
             propertyChanged?.Invoke(this, new BindablePropertyChangedEventArgs(property));
 
@@ -259,6 +290,18 @@ namespace Unity.MP_FPS
         }
 
         float m_MouseSensitivity = 1.5f;
+        bool m_InvertLookY = PlayerPrefs.GetInt("InvertLookY", 0) != 0;
+
+        public bool InvertLookY
+        {
+            get => m_InvertLookY;
+            set
+            {
+                m_InvertLookY = value;
+                PlayerPrefs.SetInt("InvertLookY", value ? 1 : 0);
+            }
+        }
+
         [CreateProperty]
         public float MouseSensitivity
         {
@@ -277,14 +320,14 @@ namespace Unity.MP_FPS
             }
         }
 
-        float m_CameraFov = 75f;
+        float m_CameraFov = 40f;
         [CreateProperty]
         public float CameraFov
         {
             get => m_CameraFov;
             set
             {
-                float clampedValue = Mathf.Clamp(value, 60f, 110f);
+                float clampedValue = Mathf.Clamp(value, 40f, 110f);
                 if (Mathf.Approximately(m_CameraFov, clampedValue))
                 {
                     return;
@@ -292,62 +335,32 @@ namespace Unity.MP_FPS
 
                 m_CameraFov = clampedValue;
                 PlayerPrefs.SetFloat(k_CameraFovKey, clampedValue);
+
+                // Apply immediately while the pause menu owns focus. The ECS
+                // presentation camera also reads this value every frame, but
+                // its update can be delayed while pausing or changing worlds.
+                // Writing the active GameObject camera here makes the slider
+                // visibly responsive without changing temporary FOV effects.
+                CameraFovSettings.ApplyToActiveCameras(clampedValue);
+
                 Notify();
             }
         }
 
-        bool m_HoldToShrink = true;
+        bool m_ToggleSelfResize = true;
         [CreateProperty]
-        public bool HoldToShrink
+        public bool ToggleSelfResize
         {
-            get => m_HoldToShrink;
+            get => m_ToggleSelfResize;
             set
             {
-                if (m_HoldToShrink == value)
+                if (m_ToggleSelfResize == value)
                 {
                     return;
                 }
 
-                m_HoldToShrink = value;
-                PlayerPrefs.SetInt(k_HoldToShrinkKey, value ? 1 : 0);
-                Notify();
-            }
-        }
-
-        int m_MatchKillLimit = 20;
-        [CreateProperty]
-        public int MatchKillLimit
-        {
-            get => m_MatchKillLimit;
-            set
-            {
-                int clampedValue = Mathf.Clamp(value, 1, 100);
-                if (m_MatchKillLimit == clampedValue)
-                {
-                    return;
-                }
-
-                m_MatchKillLimit = clampedValue;
-                PlayerPrefs.SetInt(k_KillLimitKey, clampedValue);
-                Notify();
-            }
-        }
-
-        int m_MatchTimeLimitMinutes = 10;
-        [CreateProperty]
-        public int MatchTimeLimitMinutes
-        {
-            get => m_MatchTimeLimitMinutes;
-            set
-            {
-                int clampedValue = Mathf.Clamp(value, 1, 60);
-                if (m_MatchTimeLimitMinutes == clampedValue)
-                {
-                    return;
-                }
-
-                m_MatchTimeLimitMinutes = clampedValue;
-                PlayerPrefs.SetInt(k_TimeLimitMinutesKey, clampedValue);
+                m_ToggleSelfResize = value;
+                PlayerPrefs.SetInt(k_ToggleSelfResizeKey, value ? 1 : 0);
                 Notify();
             }
         }

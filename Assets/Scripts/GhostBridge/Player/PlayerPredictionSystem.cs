@@ -1,5 +1,6 @@
 // #define PREDICTION_DEBUG_LOGGING
 
+using Gameplay.Leaderboard;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -20,6 +21,8 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
     public static uint PlayerMovementTick => s_PlayerMovementTick;
 
     private int m_LastSeenUnityFrame;
+    private readonly System.Collections.Generic.Dictionary<int, Unity.MP_FPS.Cards.ProjectileEmissionBudget>
+        m_ProjectileEmissionByPlayer = new();
 
     [FeatureToggle(Name = "prediction_checkforpredictionerrors", Default = false)]
     public static readonly FeatureToggle CheckForPredictionErrors;
@@ -86,8 +89,16 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
 
         s_PlayerMovementTick = tick;
 
-        foreach (var predictedPlayer in SystemAPI.Query<RefRW<PredictedPlayerGhost>>().WithAll<Simulate>()) 
+        foreach (var (predictedPlayer, modifiers) in
+                 SystemAPI.Query<RefRW<PredictedPlayerGhost>,
+                     RefRO<Unity.MP_FPS.Cards.PlayerModifierStacks>>().WithAll<Simulate>())
         {
+            predictedPlayer.ValueRW.CrossWeaponCooldownRemaining = Mathf.Max(0f,
+                predictedPlayer.ValueRO.CrossWeaponCooldownRemaining - dt);
+            predictedPlayer.ValueRW.UtilityCooldownTimeRemaining = Mathf.Max(0f,
+                predictedPlayer.ValueRO.UtilityCooldownTimeRemaining - dt);
+            predictedPlayer.ValueRW.UtilityEffectTimeRemaining = Mathf.Max(0f,
+                predictedPlayer.ValueRO.UtilityEffectTimeRemaining - dt);
             if (predictedPlayer.ValueRO.WeaponCooldown < float.MaxValue)
             {
                 predictedPlayer.ValueRW.WeaponCooldown += dt;
@@ -99,16 +110,33 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                 predictedPlayer.ValueRW.SecondaryWeaponCooldown += dt;
             }
 
+            if (predictedPlayer.ValueRO.SecondaryIsReloading)
+            {
+                predictedPlayer.ValueRW.SecondaryReloadTimer -= dt;
+                if (predictedPlayer.ValueRO.SecondaryReloadTimer <= 0f)
+                {
+                    var secondaryWeapon = WeaponManager.Instance.ResolveRuntimeProfile(
+                        WeaponManager.SecondaryWeaponId, in modifiers.ValueRO);
+                    predictedPlayer.ValueRW.ControllerState.SecondaryWeaponAmmo =
+                        secondaryWeapon.SourceProfile != null
+                            ? secondaryWeapon.MagazineSize
+                            : 0;
+                    predictedPlayer.ValueRW.SecondaryReloadTimer = 0f;
+                    predictedPlayer.ValueRW.SecondaryIsReloading = false;
+                }
+            }
+
             if (predictedPlayer.ValueRO.ControllerState.IsReloadingState)
             {
                 predictedPlayer.ValueRW.ReloadTimer -= dt;
                 if (predictedPlayer.ValueRO.ReloadTimer <= 0f)
                 {
                     predictedPlayer.ValueRW.ControllerState.IsReloadingState = false;
-                    var weaponData = WeaponManager.Instance.WeaponRegistry.GetWeaponData(predictedPlayer.ValueRO.EquippedWeaponID);
-                    if (weaponData != null)
+                    var weaponProfile = WeaponManager.Instance.ResolveRuntimeProfile(
+                        predictedPlayer.ValueRO.EquippedWeaponID, in modifiers.ValueRO);
+                    if (weaponProfile.SourceProfile != null)
                     {
-                        predictedPlayer.ValueRW.CurrentAmmo = weaponData.MagazineSize;
+                        predictedPlayer.ValueRW.CurrentAmmo = weaponProfile.MagazineSize;
                     }
                 }
             }
@@ -183,17 +211,42 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
             //}
         }
 
+        if (LeaderboardManager.ClientInstance?.BlocksGameplayInput == true)
+        {
+            for (int commandIndex = 0; commandIndex < commands.Length;
+                 commandIndex++)
+            {
+                ClientCommandInput commandInput = commands[commandIndex];
+                commandInput.SuppressGameplayInput();
+                commands[commandIndex] = commandInput;
+            }
+        }
+
         var allowTickBatching = AllowPredictedTickBatching();
 
-        foreach(var (predictedPlayer, 
-                    controllerConsts, entity) 
+        foreach(var (predictedPlayer,
+                    controllerConsts, modifiers, entity)
                 in SystemAPI.Query<RefRW<PredictedPlayerGhost>,
-                    RefRO<PredictedPlayerControllerConsts>>()
+                    RefRO<PredictedPlayerControllerConsts>,
+                    RefRO<Unity.MP_FPS.Cards.PlayerModifierStacks>>()
                     .WithEntityAccess()
                     .WithAll<Simulate, PlayerControllerLink>())
         {
+            if (predictedPlayer.ValueRO.CurrentHealth <= 0f) continue;
             var controllerLink = SystemAPI.ManagedAPI.GetComponent<PlayerControllerLink>(entity);
-            controllerLink.Controller.InitializeShrinkResource(ref predictedPlayer.ValueRW);
+            var playerGhost = controllerLink.Controller.GetComponent<PlayerGhost>();
+            UtilityAbility resolvedUtility = playerGhost.ResolveUtilityAbility(
+                predictedPlayer.ValueRO.SizeState, in modifiers.ValueRO);
+            if (predictedPlayer.ValueRO.ActiveUtilityAbility !=
+                (int)resolvedUtility)
+            {
+                predictedPlayer.ValueRW.UtilityEffectTimeRemaining = 0f;
+            }
+            predictedPlayer.ValueRW.ActiveUtilityAbility = (int)resolvedUtility;
+            predictedPlayer.ValueRW.MoveSlowTimeRemaining = Mathf.Max(0f,
+                predictedPlayer.ValueRO.MoveSlowTimeRemaining - dt);
+            if (predictedPlayer.ValueRW.MoveSlowTimeRemaining <= 0f)
+                predictedPlayer.ValueRW.MoveSlowPercent = 0f;
             // GameDebug.BurstLog("[PlayerPredictionSystem] PredictedPlayerGhost is Simulate");
 
             predictedPlayer.ValueRW.RequestApplyMovement = false;
@@ -210,50 +263,84 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                     {
                         predictedPlayer.ValueRW.LocalLookYawPitchDegrees = input.LookYawPitchDegrees;
 
-                        if (input.SelectPrimaryWeapon)
+                        if (input.UtilityPressed)
                         {
-                            WeaponManager.Instance.TryEquipWeapon(
-                                ref predictedPlayer.ValueRW, WeaponManager.PrimaryWeaponId);
-                        }
-                        else if (input.SelectSecondaryWeapon)
-                        {
-                            WeaponManager.Instance.TryEquipWeapon(
-                                ref predictedPlayer.ValueRW, WeaponManager.SecondaryWeaponId);
+                            TryActivateUtility(ref predictedPlayer.ValueRW,
+                                playerGhost,
+                                in modifiers.ValueRO,
+                                in controllerConsts.ValueRO.ControllerConsts,
+                                commandInput.Tick.TickIndexForValidTick);
                         }
 
-                        var weaponBeforeGrenade = default(WeaponManager.TemporaryWeaponState);
-                        bool restoreWeaponAfterGrenade = input.TossGrenade &&
+                        if (input.Reload && controllerLink.Controller.TryReloadBothWeapons(
+                                ref predictedPlayer.ValueRW, in modifiers.ValueRO))
+                        {
+                            predictedPlayer.ValueRW.LastReloadTick =
+                                commandInput.Tick.TickIndexForValidTick;
+                        }
+                        // Clear obsolete secondary-fire state retained for snapshot compatibility.
+                        predictedPlayer.ValueRW.GrowShotPending = false;
+                        predictedPlayer.ValueRW.GrowShotReleaseTimer = 0f;
+
+                        predictedPlayer.ValueRW.ShrinkCastHeld = input.Shoot &&
+                            controllerLink.Controller.CanUseWeapon(
+                                in predictedPlayer.ValueRO,
+                                WeaponManager.PrimaryWeaponId) &&
+                            predictedPlayer.ValueRO.CurrentAmmo > 0 &&
+                            !predictedPlayer.ValueRO.ControllerState.IsReloadingState;
+                        var weaponBeforeAbility = default(WeaponManager.TemporaryWeaponState);
+                        uint abilityWeaponId = WeaponManager.PrimaryWeaponId;
+                        bool wantsToShoot = input.Shoot;
+                        bool restoreWeaponAfterAbility = wantsToShoot &&
                             WeaponManager.Instance.TryBeginTemporaryWeapon(
                                 ref predictedPlayer.ValueRW,
-                                WeaponManager.SecondaryWeaponId,
-                                out weaponBeforeGrenade);
+                                abilityWeaponId,
+                                out weaponBeforeAbility);
 
-                        controllerLink.Controller.ProcessShrinkInput(
-                            ref predictedPlayer.ValueRW, input);
-
-                        var weaponData = WeaponManager.Instance.WeaponRegistry.GetWeaponData(predictedPlayer.ValueRO.EquippedWeaponID);
+                        // Resolve the cast and its muzzle from the input hand directly.
+                        // This keeps left-click projectiles attached to the left-hand
+                        // origin even while the temporary weapon state is being restored.
+                        var runtimeProfile = WeaponManager.Instance.ResolveRuntimeProfile(
+                            abilityWeaponId, in modifiers.ValueRO);
+                        var weaponData = runtimeProfile.SourceProfile;
+                        bool autoReloadRequested = false;
                         if (weaponData != null)
                         {
-                            bool wantsToReload = input.Reload;
-                            bool wantsToShoot = input.Shoot || input.TossGrenade;
-                            bool mustReload = wantsToShoot && predictedPlayer.ValueRO.CurrentAmmo <= 0;
-
-                            if ((wantsToReload || mustReload) &&
-                                !predictedPlayer.ValueRO.ControllerState.IsReloadingState &&
-                                predictedPlayer.ValueRO.CurrentAmmo < weaponData.MagazineSize)
-                            {
-                                predictedPlayer.ValueRW.ControllerState.IsReloadingState = true;
-                                predictedPlayer.ValueRW.ReloadTimer = weaponData.ReloadTime;
-                                predictedPlayer.ValueRW.LastReloadTick = commandInput.Tick.TickIndexForValidTick;
-                            }
+                            // Defer automatic reload until the temporary weapon state
+                            // has been restored.
+                            autoReloadRequested = wantsToShoot &&
+                                predictedPlayer.ValueRO.CurrentAmmo <= 0;
                             
-                            if (wantsToShoot && !predictedPlayer.ValueRO.ControllerState.IsReloadingState && predictedPlayer.ValueRO.CurrentAmmo > 0 && predictedPlayer.ValueRO.WeaponCooldown >= weaponData.CooldownInMs)
+                            if (wantsToShoot &&
+                                controllerLink.Controller.CanUseWeapon(
+                                    in predictedPlayer.ValueRO, abilityWeaponId) &&
+                                !predictedPlayer.ValueRO.ControllerState.IsReloadingState &&
+                                predictedPlayer.ValueRO.CurrentAmmo > 0 &&
+                                predictedPlayer.ValueRO.WeaponCooldown >= runtimeProfile.FireInterval)
                             {
                                 predictedPlayer.ValueRW.WeaponCooldown = 0f;
                                 predictedPlayer.ValueRW.CurrentAmmo--;
-                                predictedPlayer.ValueRW.LastShotTick = commandInput.Tick.TickIndexForValidTick;
+                                autoReloadRequested =
+                                    predictedPlayer.ValueRO.CurrentAmmo <= 0;
+                                controllerLink.Controller.StartCrossWeaponCooldown(
+                                    ref predictedPlayer.ValueRW,
+                                    abilityWeaponId);
+                                predictedPlayer.ValueRW.LastShotTick =
+                                    commandInput.Tick.TickIndexForValidTick;
 
-                                var playerGhost = controllerLink.Controller.GetComponent<PlayerGhost>();
+                                float sizeOutputMultiplier = controllerLink.Controller
+                                    .GetSizeOutputMultiplier(in predictedPlayer.ValueRO);
+                                float explosionOutputMultiplier = controllerLink.Controller
+                                    .GetExplosionOutputMultiplier(
+                                        in predictedPlayer.ValueRO);
+                                float weaponDamageMultiplier = controllerLink.Controller
+                                    .GetWeaponDamageMultiplier(
+                                        in predictedPlayer.ValueRO);
+                                Unity.MP_FPS.Cards.SizeScaledWeaponOutput shotOutput =
+                                    runtimeProfile.CreateSizeScaledOutput(
+                                        sizeOutputMultiplier,
+                                        explosionOutputMultiplier,
+                                        weaponDamageMultiplier);
                                 var controllerState = predictedPlayer.ValueRO.ControllerState;
                                 var aimRotation = quaternion.Euler(
                                     math.radians(controllerState.PitchDegrees),
@@ -262,79 +349,221 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
 
                                 float3 eyePosition = playerGhost.CameraTarget.position;
                                 var aimDirection = math.mul(aimRotation, new float3(0, 0, 1));
-                                // Match the server's deterministic projectile origin. The rendered
-                                // weapon muzzle can be animation-offset and does not exist at the
-                                // same position in the server world.
-                                var shotOriginPosition = eyePosition + aimDirection * 0.5f;
+                                uint shotTick = commandInput.Tick.TickIndexForValidTick;
+                                int localNetworkId = EntityManager.HasComponent<GhostOwner>(entity)
+                                    ? EntityManager.GetComponentData<GhostOwner>(entity).NetworkId
+                                    : 0;
+                                Vector3 cosmeticDirection = ProjectileShotBuilder.ResolvePelletDirection(
+                                    in runtimeProfile, aimDirection, shotTick,
+                                    localNetworkId, 0);
+                                // Match the server's deterministic hand origin exactly so predicted
+                                // projectiles reconcile without a sideways correction.
+                                float3 handShotOffset = playerGhost.GetScaledHandShotOffset(
+                                    abilityWeaponId);
+                                var shotOriginPosition = eyePosition +
+                                                         math.mul(aimRotation, handShotOffset);
+                                shotOriginPosition = playerGhost.ApplyShotOriginClearance(
+                                    shotOriginPosition,
+                                    abilityWeaponId);
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                                float3 predictionComputedOrigin = shotOriginPosition;
+#endif
+                                if (input.HasProjectileLaunchRequest != 0 &&
+                                    math.all(math.isfinite(
+                                        input.ProjectileLaunchPosition)) &&
+                                    math.all(math.isfinite(
+                                        input.ProjectileAimDirection)) &&
+                                    math.lengthsq(input.ProjectileAimDirection) > 0.000001f)
+                                {
+                                    shotOriginPosition = input.ProjectileLaunchPosition;
+                                    aimDirection = math.normalize(
+                                        input.ProjectileAimDirection);
+                                }
                                 controllerLink.Controller.ApplyAirborneShotThrust(
                                     ref predictedPlayer.ValueRW, aimDirection);
                                     
+                                var launch = playerGhost.CaptureFirstPersonLaunch(shotTick,
+                                    runtimeProfile.Hand == Unity.MP_FPS.Cards.WeaponHand.Right);
                                 if (VisualEffectManager.ClientInstance != null)
                                 {
-                                    VisualEffectManager.ClientInstance.SpawnMuzzleFlash(playerGhost, predictedPlayer.ValueRO.EquippedWeaponID, true);
+                                    VisualEffectManager.ClientInstance.SpawnMuzzleFlash(playerGhost,
+                                        abilityWeaponId, true, firstPersonLaunch: launch);
                                 }
 
                                 if (weaponData.Type == WeaponType.Hitscan)
                                 {
-                                    if (Physics.Raycast(eyePosition, aimDirection, out RaycastHit cosmeticHit,
+                                    if (Physics.Raycast(eyePosition, cosmeticDirection, out RaycastHit cosmeticHit,
                                         weaponData.HitscanRange, s_HitscanLayerMask))
                                     {
                                         Debug.DrawLine(shotOriginPosition, cosmeticHit.point, Color.yellow, 0.3f);
                                     }
                                     else
                                     {
-                                        Vector3 endPoint = eyePosition + aimDirection * weaponData.HitscanRange;
+                                        Vector3 endPoint = eyePosition +
+                                                           (float3)cosmeticDirection * weaponData.HitscanRange;
                                         Debug.DrawLine(shotOriginPosition, endPoint, Color.cyan, 0.3f);
                                     }
                                 }
                                 else if (weaponData.Type == WeaponType.Projectile)
                                 {
-                                    Vector3 targetPoint;
-                                    if (Physics.Raycast(eyePosition, aimDirection, out RaycastHit aimHit, 1000f, s_ProjectileTargetLayerMask))
+                                    uint sourceWeaponId = WeaponManager.Instance.GetWeaponId(
+                                        runtimeProfile.SourceProfile, abilityWeaponId);
+                                    int pelletCount = Mathf.Max(1, runtimeProfile.PelletCount);
+                                    var cardParticleStacks = Unity.MP_FPS.Cards.CardParticleEffects.ResolveStacks(
+                                        WeaponManager.Instance.CardModifierCatalog, in modifiers.ValueRO,
+                                        runtimeProfile.Hand == Unity.MP_FPS.Cards.WeaponHand.Right ?
+                                            Unity.MP_FPS.Cards.ModifierTarget.RightHand : Unity.MP_FPS.Cards.ModifierTarget.LeftHand);
+                                    if (!m_ProjectileEmissionByPlayer.TryGetValue(localNetworkId, out var emissionBudget))
                                     {
-                                        targetPoint = aimHit.point;
+                                        emissionBudget = new Unity.MP_FPS.Cards.ProjectileEmissionBudget();
+                                        m_ProjectileEmissionByPlayer.Add(localNetworkId, emissionBudget);
                                     }
-                                    else
+                                    cardParticleStacks.EmissionPercent = emissionBudget.RecordShot(shotTick,
+                                        UnityEngine.Time.unscaledTimeAsDouble, pelletCount);
+                                    float targetRange = runtimeProfile.IsHoming
+                                        ? weaponData.GuidedTargetRange
+                                        : 1000f;
+
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                                    bool traceScatter = sourceWeaponId == WeaponManager.ScatterWeaponId ||
+                                        runtimeProfile.FireMode == Unity.MP_FPS.Cards.WeaponFireMode.Scatter;
+                                    long pelletLoopStart = traceScatter
+                                        ? System.Diagnostics.Stopwatch.GetTimestamp()
+                                        : 0L;
+                                    int aimHits = 0;
+                                    int activePredictedBefore = traceScatter
+                                        ? Projectile.PredictedProjectiles.Count
+                                        : 0;
+#endif
+                                    for (int pelletIndex = 0; pelletIndex < pelletCount; pelletIndex++)
                                     {
-                                        targetPoint = eyePosition + 1000f * aimDirection;
+                                        Vector3 pelletDirection = ProjectileShotBuilder
+                                            .ResolvePelletDirection(in runtimeProfile, aimDirection,
+                                                shotTick, localNetworkId, pelletIndex);
+                                        Vector3 targetPoint;
+                                        if (Physics.Raycast(eyePosition, pelletDirection,
+                                                out RaycastHit aimHit, targetRange,
+                                                s_ProjectileTargetLayerMask))
+                                        {
+                                            targetPoint = aimHit.point;
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                                            if (traceScatter)
+                                                aimHits++;
+#endif
+                                        }
+                                        else
+                                        {
+                                            targetPoint = eyePosition +
+                                                (float3)pelletDirection * targetRange;
+                                        }
+
+                                        Vector3 directionToTarget =
+                                            runtimeProfile.ProjectileDownwardAcceleration > 0f
+                                            ? pelletDirection
+                                            : (targetPoint - (Vector3)shotOriginPosition).normalized;
+                                        float launchSpeed =
+                                            input.HasProjectileLaunchRequest != 0
+                                                ? input.ProjectileLaunchSpeed
+                                                : runtimeProfile.ProjectileSpeed;
+                                        float downwardAcceleration =
+                                            input.HasProjectileLaunchRequest != 0
+                                                ? input.ProjectileDownwardAcceleration
+                                                : runtimeProfile.ProjectileDownwardAcceleration;
+                                        ProjectileShotSpec shotSpec = ProjectileShotBuilder.Build(
+                                            directionToTarget, launchSpeed,
+                                            downwardAcceleration, shotTick, localNetworkId,
+                                            sourceWeaponId, pelletIndex);
+                                        if (pelletIndex == 0 &&
+                                            (runtimeProfile.HasExplosion ||
+                                             downwardAcceleration > 0f))
+                                        {
+                                            // Projectile trajectory launch diagnostic disabled.
+                                        }
+
+                                        controllerLink.Controller.SpawnPredictedProjectile(
+                                            shotTick,
+                                            sourceWeaponId,
+                                            shotOriginPosition,
+                                            Quaternion.LookRotation(shotSpec.Direction),
+                                            targetPoint,
+                                            shotSpec.InitialVelocity,
+                                            shotSpec.Acceleration,
+                                            pelletIndex,
+                                            runtimeProfile.IsHoming,
+                                            runtimeProfile.HomingTurnSpeed,
+                                            runtimeProfile.ProjectileSpeed,
+                                            shotOutput.ProjectileScale,
+                                            runtimeProfile.GrowsOverDistance,
+                                            runtimeProfile.MaxBounces,
+                                            runtimeProfile.GrowthPerMetre,
+                                            runtimeProfile.BounceVelocityRetention,
+                                            runtimeProfile.WallPenetrations,
+                                            runtimeProfile.WallDamageRetention,
+                                            !runtimeProfile.TracksPlayers,
+                                            shotOutput.GravityWellPullStrength, cardParticleStacks, launch);
                                     }
-
-                                    var directionToTarget = weaponData.IsLobbedProjectile
-                                        ? (Vector3)aimDirection
-                                        : (targetPoint - (Vector3)shotOriginPosition).normalized;
-                                    var spawnRotation = Quaternion.LookRotation(directionToTarget);
-
-                                    controllerLink.Controller.SpawnPredictedProjectile(
-                                        commandInput.Tick.TickIndexForValidTick,
-                                        predictedPlayer.ValueRO.EquippedWeaponID,
-                                        shotOriginPosition,
-                                        spawnRotation);
+#if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
+                                    if (traceScatter)
+                                    {
+                                        double dispatchMs = (System.Diagnostics.Stopwatch.GetTimestamp() -
+                                            pelletLoopStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                                        Debug.Log($"[ScatterShot] tick={shotTick} frame={UnityEngine.Time.frameCount} " +
+                                            $"client={localNetworkId} weapon={sourceWeaponId} pellets={pelletCount} " +
+                                            $"gravityPull={shotOutput.GravityWellPullStrength:F2} " +
+                                            $"aimHits={aimHits} predictedBefore={activePredictedBefore} " +
+                                            $"hasLaunchRequest={input.HasProjectileLaunchRequest != 0} " +
+                                            $"requestOrigin={input.ProjectileLaunchPosition} " +
+                                            $"computedOrigin={predictionComputedOrigin} selectedOrigin={shotOriginPosition} " +
+                                            $"pelletDispatchMs={dispatchMs:F3}");
+                                    }
+#endif
                                 }
                             }
 
-                            if (restoreWeaponAfterGrenade)
+                            if (restoreWeaponAfterAbility)
                             {
                                 WeaponManager.Instance.EndTemporaryWeapon(
                                     ref predictedPlayer.ValueRW,
-                                    in weaponBeforeGrenade);
+                                    in weaponBeforeAbility);
+                            }
+
+                            if (autoReloadRequested &&
+                                controllerLink.Controller.TryReloadBothWeapons(
+                                    ref predictedPlayer.ValueRW, in modifiers.ValueRO))
+                            {
+                                predictedPlayer.ValueRW.LastReloadTick =
+                                    commandInput.Tick.TickIndexForValidTick;
                             }
 
                             FirstPersonController.ProcessInputs(ref predictedPlayer.ValueRW.ControllerState, input, accumulateDT);
+                            controllerLink.Controller.ProcessSelfResize(
+                                ref predictedPlayer.ValueRW, input, accumulateDT,
+                                in modifiers.ValueRO);
+                            controllerLink.Controller.ProcessResizeBounce(
+                                ref predictedPlayer.ValueRW, input, accumulateDT);
                             controllerLink.Controller.GetSizeMovementMultipliers(
                                 in predictedPlayer.ValueRO,
+                                in modifiers.ValueRO,
                                 out float speedMultiplier,
                                 out float jumpHeightMultiplier);
-                            controllerLink.Controller.ProcessResizeBounce(
-                                ref predictedPlayer.ValueRW,
-                                input,
-                                accumulateDT);
+                            if (predictedPlayer.ValueRO.ReflectShieldTimeRemaining > 0f)
+                            {
+                                speedMultiplier *= 1f + Unity.MP_FPS.Cards.PlayerEffectResolver.Resolve(
+                                    in modifiers.ValueRO, WeaponManager.Instance?.CardModifierCatalog).ShieldSpeedBonus;
+                            }
+                            speedMultiplier *= playerGhost
+                                .GetUtilityMovementSpeedMultiplier(
+                                    in predictedPlayer.ValueRO);
                             FirstPersonController.AccumulateMovement(ref predictedPlayer.ValueRW.ControllerState,
                                 ref predictedPlayer.ValueRW.AccumulatedMovement,
                                 input,
                                 controllerConsts.ValueRO.ControllerConsts,
+                                predictedPlayer.ValueRO.LookYawOffsetDegrees,
                                 speedMultiplier,
                                 jumpHeightMultiplier,
                                 accumulateDT);
+                            playerGhost.AccumulateUtilityMovement(
+                                ref predictedPlayer.ValueRW, accumulateDT);
                             controllerLink.Controller.AccumulateAirborneThrust(
                                 ref predictedPlayer.ValueRW, accumulateDT);
                             
@@ -351,10 +580,7 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                         }
                     }
 
-                    // Advance once per replayed input tick so prediction stays in step
-                    // when multiple missed commands are processed together.
-                    controllerLink.Controller.UpdateShrinkResource(
-                        ref predictedPlayer.ValueRW, accumulateDT);
+                    // Size is controlled by weapon hits.
                 }
 
                 // apply
@@ -367,10 +593,6 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                 Debug.LogWarning("[PlayerPredictionSystem] Player is simulated but there are no commands to process");
             }
 
-            if (commands.Length == 0)
-            {
-                controllerLink.Controller.UpdateShrinkResource(ref predictedPlayer.ValueRW, dt);
-            }
         }
 
         var applyDT = allowTickBatching ? frameDT : dt;
@@ -388,6 +610,7 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                          RefRO<PredictedPlayerControllerConsts>>() 
                      .WithAll<PlayerControllerLink>().WithEntityAccess())
         {
+            if (predictedPlayer.ValueRO.CurrentHealth <= 0f) continue;
             var controllerLink = SystemAPI.ManagedAPI.GetComponent<PlayerControllerLink>(entity);
             var controllerConsts = playerControllerConsts.ValueRO.ControllerConsts;
             var predictedPlayerGhostStates = predictedPlayerGhostStatesBufferLookup[entity];
@@ -442,6 +665,31 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
         }
 
         ecb.Playback(EntityManager);
+    }
+
+    private static void TryActivateUtility(ref PredictedPlayerGhost player,
+        PlayerGhost playerGhost,
+        in Unity.MP_FPS.Cards.PlayerModifierStacks modifiers,
+        in FirstPersonController.ControllerConsts controllerConsts, uint tick)
+    {
+        UtilityAbility ability = playerGhost.ResolveUtilityAbility(
+            player.SizeState, in modifiers);
+        player.ActiveUtilityAbility = (int)ability;
+        if (player.CurrentHealth <= 0f ||
+            player.UtilityCooldownTimeRemaining > 0f ||
+            ability == UtilityAbility.None ||
+            !playerGhost.CanActivateUtility(ability, in player))
+        {
+            return;
+        }
+
+        player.UtilityCooldownDuration = playerGhost.UtilityCooldown;
+        player.UtilityCooldownTimeRemaining = playerGhost.UtilityCooldown;
+        player.UtilityEffectTimeRemaining = playerGhost
+            .ResolveUtilityEffectDuration(ability);
+        playerGhost.ApplyUtilityActivation(ref player, ability, in modifiers,
+            in controllerConsts);
+        player.LastUtilityAbilityTick = tick;
     }
     
     [FeatureToggle(Name = "prediction_enabletickbatching", Default = false)]
