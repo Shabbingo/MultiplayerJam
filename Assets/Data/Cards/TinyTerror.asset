@@ -13,8 +13,13 @@ MonoBehaviour:
     Enabled: 1
     EffectStrength: 0.15
     StatMultiplier: 1.15
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Tiny Terror
   m_Description: While small, deal 15% more damage per stack to larger players, but take 15% more damage per stack from them.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

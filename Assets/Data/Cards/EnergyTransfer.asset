@@ -12,8 +12,13 @@ MonoBehaviour:
   - Kind: 30
     Enabled: 1
     EffectStrength: 0.35
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Energy Transfer
   m_Description: A successful reflect heals you for a fraction of the incoming damage, including Bleed. One stack heals 35%.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

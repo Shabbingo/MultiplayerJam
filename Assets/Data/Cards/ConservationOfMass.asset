@@ -21,10 +21,15 @@ MonoBehaviour:
     Force: 30
     BlastRadius: 4
     CooldownSeconds: 10
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Conservation of Mass
   m_Description: Entering small form emits a four-metre shockwave that launches enemies
     and deals 10 damage per stack, whether they are grounded or airborne. Cooldown
     is ten seconds.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

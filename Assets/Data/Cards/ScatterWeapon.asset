@@ -24,6 +24,10 @@ MonoBehaviour:
   - Kind: 6
     Enabled: 1
     MagazineDelta: -1
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_ParticleLayers:
   - Trigger: 4
     Prefab: {fileID: 4715912098946727167, guid: e10fa0dacdc10ca43bc773d9719093a5, type: 3}
@@ -34,6 +38,7 @@ MonoBehaviour:
   m_DisplayName: Scatter Weapon
   m_Description: Adds five pellets per shot, widens projectile spread, and removes
     one round from the selected weapon's magazine per stack.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

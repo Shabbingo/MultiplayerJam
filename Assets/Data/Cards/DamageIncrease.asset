@@ -49,6 +49,10 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_ParticleLayers:
   - Trigger: 3
     Prefab: {fileID: 4120592104130843916, guid: 7176be2172a223240b0d4253f8173e0c, type: 3}
@@ -75,6 +79,7 @@ MonoBehaviour:
   m_DisplayName: Bounce
   m_Description: Projectiles from the selected hand bounce once at 80% speed and
     can return to hit you.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

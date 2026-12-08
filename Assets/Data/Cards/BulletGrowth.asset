@@ -24,9 +24,14 @@ MonoBehaviour:
   - Kind: 17
     Enabled: 1
     GrowthPerMetre: 0.0075
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Bullet Size/Distance
   m_Description: Bullets from the selected hand grow larger and deal more damage over distance.
     Large shots may clip walls.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

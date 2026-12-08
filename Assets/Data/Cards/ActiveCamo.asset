@@ -17,8 +17,13 @@ MonoBehaviour:
     MirageDistortion: 0.012
     MirageOpacity: 0.78
     MirageWobble: 0.009
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Active Camo
   m_Description: While small, your utility becomes Active Camo, hiding you from other players for 4 seconds.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

@@ -18,9 +18,14 @@ MonoBehaviour:
   - Kind: 25
     Enabled: 1
     EffectStrength: 0.08
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Blood Reload
   m_Description: Reload the selected hand instantly by sacrificing 8% maximum health,
     never dropping below one health. Extra stacks divide the health cost.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 3
   m_BaseOfferWeight: 1

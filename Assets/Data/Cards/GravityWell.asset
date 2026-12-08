@@ -11,6 +11,10 @@ MonoBehaviour:
   - Kind: 1
     Enabled: 1
     PullStrength: 6
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_ParticleLayers:
   - Trigger: 0
     Prefab: {fileID: 7604546518615135368, guid: 8f15e055f6c838f45adb4b154055cb66, type: 3}
@@ -27,6 +31,7 @@ MonoBehaviour:
   m_CardId: 32
   m_DisplayName: Gravity Well
   m_Description: Explosions pull affected players toward their centre before dealing damage. Pull force increases per stack.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

@@ -12,8 +12,13 @@ MonoBehaviour:
   - Kind: 31
     Enabled: 1
     DurationSeconds: 0.15
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Swap Position (Reflect)
   m_Description: A successful reflect swaps your position with the attacker.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

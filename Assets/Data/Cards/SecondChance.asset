@@ -13,8 +13,13 @@ MonoBehaviour:
     Enabled: 1
     EffectStrength: 1
     DurationSeconds: 0.75
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Second Chance
   m_Description: Lethal damage leaves you at one health in your smallest form and briefly protects you. Each stack adds one activation per round.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 3
   m_BaseOfferWeight: 1

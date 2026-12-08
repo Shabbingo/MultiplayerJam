@@ -55,10 +55,12 @@ MonoBehaviour:
     Offset: {x: 0, y: 0, z: 0}
     Scale: 0.8
     CleanupSeconds: 3
+    MatchAreaRadius: 0
+    AuthoredRadius: 0
   m_CardId: 25
   m_DisplayName: Armour Piercing
-  m_Description: Projectiles pass through one wall per stack. Each wall passed reduces
-    that shot's remaining damage by 50%.
+  m_Description: 'Projectiles pass through one wall per stack. Each wall passed reduces
+    that shot''s remaining damage by 50%. '
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

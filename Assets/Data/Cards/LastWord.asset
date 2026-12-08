@@ -12,8 +12,13 @@ MonoBehaviour:
   - Kind: 24
     Enabled: 1
     EffectStrength: 0.2
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Last Word
   m_Description: The final round in the selected hand's magazine deals 20% bonus damage per stack.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 1
   m_BaseOfferWeight: 1

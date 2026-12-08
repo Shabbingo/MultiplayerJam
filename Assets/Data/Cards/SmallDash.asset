@@ -13,8 +13,13 @@ MonoBehaviour:
     Enabled: 1
     EffectStrength: 2
     DurationSeconds: 2
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Small Dash
   m_Description: While small, your utility doubles your movement speed for 2 seconds.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

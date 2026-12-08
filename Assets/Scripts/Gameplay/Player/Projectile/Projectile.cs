@@ -1230,6 +1230,10 @@ namespace Unity.MP_FPS
                         weaponData, previousTrajectoryElapsed,
                         _distanceTravelled))
                 {
+                    HandleCollision(overlappingGeometry, impactPosition,
+                        impactNormal.sqrMagnitude > 0.0001f ? impactNormal : -travelDirection,
+                        weaponData, projectileData, world, playerGhostLookup, ghostOwnerLookup,
+                        bounced: true);
                     return true;
                 }
 
@@ -1290,6 +1294,9 @@ namespace Unity.MP_FPS
             if (TryBounce(closestHit.collider, closestHit.point, closestHit.normal,
                     weaponData, impactElapsed, impactDistance))
             {
+                HandleCollision(closestHit.collider, closestHit.point, closestHit.normal,
+                    weaponData, projectileData, world, playerGhostLookup, ghostOwnerLookup,
+                    bounced: true);
                 return true;
             }
 
@@ -1384,12 +1391,6 @@ namespace Unity.MP_FPS
             Vector3 normal = impactNormal.sqrMagnitude > 0.0001f
                 ? impactNormal.normalized
                 : -_velocity.normalized;
-            if (GhostGameObject != null && GhostGameObject.IsGhostLinked() &&
-                GhostGameObject.Role == MultiplayerRole.Server)
-            {
-                var data = GhostGameObject.ReadGhostComponentData<ProjectileData>();
-                RequestCardParticles(in data, Cards.CardParticleTrigger.Bounce, impactPosition, normal);
-            }
             transform.position = impactPosition + normal *
                 (CurrentCollisionRadius + BounceSurfaceOffset);
             if (trajectoryImpactElapsedSeconds >= 0f)
@@ -1552,14 +1553,10 @@ namespace Unity.MP_FPS
 
             if (HasExplosion(weaponData, projectileData))
             {
-                HandleAreaOfEffectImpact(detonationPosition, weaponData, projectileData, world,
+                ApplyAreaOfEffectImpact(detonationPosition, weaponData, projectileData, world,
                     playerGhostLookup, ghostOwnerLookup);
             }
-            else
-            {
-                DrawGizmoAtPosition(detonationPosition);
-                GhostGameObject.DestroyEntity();
-            }
+            HandleGeometryImpact(detonationPosition);
 
             if (weaponData.ProjectileHitVfxPrefab != null)
             {
@@ -1609,23 +1606,28 @@ namespace Unity.MP_FPS
         private void HandleCollision(Collider hitCollider, Vector3 impactPosition, Vector3 impactNormal,
             WeaponData weaponData, in ProjectileData projectileData, World world,
             ComponentLookup<PredictedPlayerGhost> playerGhostLookup,
-            ComponentLookup<GhostOwner> ghostOwnerLookup)
+            ComponentLookup<GhostOwner> ghostOwnerLookup, bool bounced = false)
         {
             var hitObject = hitCollider.gameObject;
+            if (bounced)
+                RequestCardParticles(in projectileData, Cards.CardParticleTrigger.Bounce, impactPosition, impactNormal);
+
             RequestCardParticles(in projectileData, Cards.CardParticleTrigger.Impact, impactPosition, impactNormal,
                 GetExplosionRadius(weaponData, projectileData));
             RequestImpactSound(impactPosition, weaponData, projectileData);
             if (HasExplosion(weaponData, projectileData))
             {
-                HandleAreaOfEffectImpact(impactPosition, weaponData, projectileData, world,
+                ApplyAreaOfEffectImpact(impactPosition, weaponData, projectileData, world,
                     playerGhostLookup, ghostOwnerLookup);
+                if (!bounced)
+                    HandleGeometryImpact(impactPosition);
             }
             else if (IsPlayerCollider(hitCollider))
             {
                 HandlePlayerImpact(hitObject, impactPosition, world, projectileData, playerGhostLookup,
                     ghostOwnerLookup);
             }
-            else
+            else if (!bounced)
             {
                 HandleGeometryImpact(impactPosition);
             }
@@ -1664,7 +1666,7 @@ namespace Unity.MP_FPS
                 effectScale);
         }
 
-        private void HandleAreaOfEffectImpact(Vector3 impactPosition, WeaponData weaponData,
+        private void ApplyAreaOfEffectImpact(Vector3 impactPosition, WeaponData weaponData,
             in ProjectileData projectileData, World world,
             ComponentLookup<PredictedPlayerGhost> playerGhostLookup,
             ComponentLookup<GhostOwner> ghostOwnerLookup)
@@ -1689,9 +1691,6 @@ namespace Unity.MP_FPS
                 serverCurrentTick,
                 playerGhostLookup,
                 ghostOwnerLookup);
-
-            DrawGizmoAtPosition(impactPosition);
-            GhostGameObject.DestroyEntity();
         }
 
         private void HandleGeometryImpact(Vector3 impactPosition)

@@ -114,6 +114,10 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_ParticleLayers:
   - Trigger: 0
     Prefab: {fileID: 6724961682698763150, guid: 981b4d545d1ae8b41929c938e9aa1f80, type: 3}
@@ -132,6 +136,7 @@ MonoBehaviour:
   m_Description: Converts the selected hand into a grenade launcher. Projectiles
     travel at 55% speed in a gravity-driven arc; extra stacks make the arc higher
     and heavier.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

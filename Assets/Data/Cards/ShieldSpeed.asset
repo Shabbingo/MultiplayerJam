@@ -12,8 +12,13 @@ MonoBehaviour:
   - Kind: 29
     Enabled: 1
     EffectStrength: 0.3
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Burst of Speed Shield
   m_Description: Increases movement speed by 30% per stack while your reflect shield is active.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 1
   m_BaseOfferWeight: 1

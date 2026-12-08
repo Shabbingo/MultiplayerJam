@@ -94,7 +94,7 @@ MonoBehaviour:
   m_CardId: 12
   m_DisplayName: Bleed
   m_Description: Hits apply a stacking 2 damage-per-second bleed, but direct bullet
-    damage becomes zero.
+    damage becomes zero. Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 3
   m_BaseOfferWeight: 1

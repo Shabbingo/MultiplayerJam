@@ -21,9 +21,14 @@ MonoBehaviour:
   - Kind: 3
     Enabled: 1
     ReloadMultiplier: 1.15
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: More Ammo
   m_Description: Adds two bullets to the selected magazine, but increases reload time by
     15%.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 1
   m_BaseOfferWeight: 1

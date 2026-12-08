@@ -13,8 +13,13 @@ MonoBehaviour:
     Enabled: 1
     EffectStrength: 1
     DurationSeconds: 0
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Extra Reflect
   m_Description: Adds one reflect use at the start of every round.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

@@ -48,6 +48,10 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_ParticleLayers:
   - Trigger: 1
     Prefab: {fileID: 5751796844716191168, guid: cea3c5a9bcba02f46b5a4ff9a245a3f4, type: 3}
@@ -60,6 +64,7 @@ MonoBehaviour:
   m_DisplayName: Explosive Payload
   m_Description: Adds 1.25m of splash radius to the selected hand. Explosions can
     hit you.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

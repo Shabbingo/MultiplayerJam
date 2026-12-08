@@ -13,8 +13,13 @@ MonoBehaviour:
     Enabled: 1
     EffectStrength: 0.35
     DurationSeconds: 2.5
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Slow Shield
   m_Description: A successful reflect slows the opponent by 35% for 2.5 seconds.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 1
   m_BaseOfferWeight: 1

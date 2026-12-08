@@ -18,9 +18,14 @@ MonoBehaviour:
   - Kind: 43
     Enabled: 1
     EffectStrength: 3
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Mega Jump
   m_Description: While large and grounded, your utility channels your mass into an
     immediate jump three times the normal height.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

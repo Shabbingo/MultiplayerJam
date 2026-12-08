@@ -22,8 +22,13 @@ MonoBehaviour:
   - Kind: 3
     Enabled: 1
     ReloadMultiplier: 1.15
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Slow Target
   m_Description: Hits slow the target by 35% for two seconds, but increase that hand's reload time by 15%.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 2
   m_BaseOfferWeight: 1

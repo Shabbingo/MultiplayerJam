@@ -12,8 +12,13 @@ MonoBehaviour:
   - Kind: 23
     Enabled: 1
     EffectStrength: 90
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Wire Guided
   m_Description: Projectiles from the selected hand steer toward your live crosshair at 90 degrees per second per stack.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 3
   m_BaseOfferWeight: 1

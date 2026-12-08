@@ -30,9 +30,14 @@ MonoBehaviour:
   - Kind: 14
     Enabled: 1
     StatMultiplier: 0.75
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Bullet Speed
   m_Description: Increases the selected hand's bullet speed by 25%, but reduces splash radius
     by 25% and bullet size by 10% per stack.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 1
   m_BaseOfferWeight: 1

@@ -12,8 +12,13 @@ MonoBehaviour:
   - Kind: 39
     Enabled: 1
     EffectStrength: 0.1
+  - Kind: 26
+    Enabled: 1
+    EffectStrength: 0.1
+    DurationSeconds: 0
   m_DisplayName: Small Target
   m_Description: While small, movement and reload speed increase by 10% per stack.
+    Also grants +10% maximum health at all sizes per stack.
   m_Icon: {fileID: 0}
   m_Rarity: 1
   m_BaseOfferWeight: 1
