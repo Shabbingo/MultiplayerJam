@@ -4,7 +4,7 @@
     justify-content: center;
     color: rgb(234, 244, 255);
     font-size: 16px;
-    background-image: url("LobbyFirstBackdrop.png");
+    background-image: url("Mystic Alien Wizard and Blue Energy Orb.png");
     background-size: cover;
     background-position: center;
 }
