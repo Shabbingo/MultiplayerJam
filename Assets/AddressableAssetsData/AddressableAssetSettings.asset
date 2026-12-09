@@ -15,7 +15,11 @@ MonoBehaviour:
   m_DefaultGroup: 92b6b833b5f846f45bbe32bd85d5ee8d
   m_currentHash:
     serializedVersion: 2
+<<<<<<< Updated upstream
     Hash: 00000000000000000000000000000000
+=======
+    Hash: e8815a70d330e33899ce8f93844728c0
+>>>>>>> Stashed changes
   m_ExtractTypeTreeData: 0
   m_OptimizeCatalogSize: 0
   m_BuildRemoteCatalog: 0
