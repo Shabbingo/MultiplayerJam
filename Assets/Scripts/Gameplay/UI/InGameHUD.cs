@@ -30,6 +30,8 @@ namespace Unity.MP_FPS
         private Label m_GraceShieldLabel;
         private ProgressBar m_GraceShieldBar;
         private VisualElement m_DamageIndicatorLeft;
+        private Label m_CombatHitMarker;
+        private Label m_CombatReflectConfirmation;
         private VisualElement m_DamageIndicatorRight;
         private VisualElement m_DamageIndicatorFront;
         private VisualElement m_DamageIndicatorRear;
@@ -50,6 +52,8 @@ namespace Unity.MP_FPS
         private Label m_UtilityStatusLabel;
         private VisualElement m_Reticle;
         private CardTestingPanelController m_CardTestingPanel;
+
+        internal bool TryOpenCheatMenu() => m_CardTestingPanel?.TryOpen() == true;
 
         // UI-side timer to ensure shot feedback is visible for a minimum duration.
         private float m_shotFeedbackTimer = 0f;
@@ -112,6 +116,8 @@ namespace Unity.MP_FPS
             m_UtilityCooldownDial.generateVisualContent += DrawUtilityCooldownDial;
             m_UtilityActiveRing.generateVisualContent += DrawUtilityActiveRing;
             m_ReflectReticle = m_RootElement.Q("reflect-reticle");
+            m_CombatHitMarker = m_RootElement.Q<Label>("combat-hit-marker");
+            m_CombatReflectConfirmation = m_RootElement.Q<Label>("combat-reflect-confirmation");
             m_ReflectReticle.generateVisualContent += DrawReflectReticle;
             m_UtilityStatusLabel = m_RootElement.Q<Label>(
                 "utility-status-label");
@@ -218,6 +224,7 @@ namespace Unity.MP_FPS
             }
             UpdateReflectStatus(in playerData, in modifiers);
             UpdateReflectReticle(in playerData);
+            UpdateCombatConfirmation();
             UpdateMatchReadouts(in modifiers);
             UpdateUtilityAbilitySlot(in playerData);
             UpdateDamageIndicator(in playerData);
@@ -288,8 +295,7 @@ namespace Unity.MP_FPS
 
             m_DamageIndicatorTimer = Mathf.Max(0f,
                 m_DamageIndicatorTimer - Time.unscaledDeltaTime);
-            float opacity = Mathf.Clamp01(
-                m_DamageIndicatorTimer / k_DamageIndicatorDuration);
+            float opacity = Mathf.Clamp01(m_DamageIndicatorTimer / 0.45f);
             for (int i = 0; i < m_DamageIndicators.Length; i++)
             {
                 if (m_ActiveDamageIndicators[i] && m_DamageIndicators[i] != null)
@@ -348,7 +354,9 @@ namespace Unity.MP_FPS
             }
 
             UtilityAbility ability =
-                (UtilityAbility)playerData.ActiveUtilityAbility;
+                (UtilityAbility)playerData.PrimaryUtilityAbility;
+            UtilityAbility stackedAbility =
+                (UtilityAbility)playerData.StackedUtilityAbility;
             string binding = "RMB";
             if (InputSystemManager.TryGetFirstInputUser(out var inputUser))
             {
@@ -362,9 +370,16 @@ namespace Unity.MP_FPS
 
             if (m_UtilityAbilityLabel != null)
             {
+                string abilityName = UtilityAbilityCatalog.GetDisplayName(ability);
+                if (stackedAbility == UtilityAbility.MegaJump ||
+                    (stackedAbility == UtilityAbility.ForwardCharge &&
+                     ability == UtilityAbility.MegaJump))
+                    abilityName = "FORWARD LEAP";
+                else if (stackedAbility != UtilityAbility.None)
+                    abilityName = "CAMO + DASH";
                 m_UtilityAbilityLabel.text =
                     ability == UtilityAbility.None ? "UTILITY" :
-                        $"{binding} · {UtilityAbilityCatalog.GetDisplayName(ability)}";
+                        $"{binding} · {abilityName}";
             }
 
             float duration = Mathf.Max(0.1f,
@@ -372,7 +387,9 @@ namespace Unity.MP_FPS
                     ? playerData.UtilityCooldownDuration
                     : 10f);
             float remaining = Mathf.Max(0f,
-                playerData.UtilityCooldownTimeRemaining);
+                playerData.GetUtilityCooldown(ability));
+            if (stackedAbility != UtilityAbility.None)
+                remaining = Mathf.Min(remaining, playerData.GetUtilityCooldown(stackedAbility));
             m_UtilityCooldownDial.style.display = ability == UtilityAbility.None
                 ? DisplayStyle.None : DisplayStyle.Flex;
             float cooldownProgress = 1f - Mathf.Clamp01(remaining / duration);
@@ -382,7 +399,8 @@ namespace Unity.MP_FPS
                 m_UtilityCooldownDial.MarkDirtyRepaint();
             }
 
-            float active = ability == UtilityAbility.None ? 0f : playerData.UtilityEffectTimeRemaining;
+            float active = Mathf.Max(playerData.SmallDashEffectTimeRemaining,
+                playerData.UtilityEffectTimeRemaining);
             if (active > 0f)
             {
                 m_UtilityActiveDuration = Mathf.Max(m_UtilityActiveDuration, active);
@@ -417,7 +435,29 @@ namespace Unity.MP_FPS
         private void ResetReflectReticle()
         {
             m_ReflectReticle.style.display = DisplayStyle.None;
+            ShowCombatConfirmation(m_CombatHitMarker, 0f);
+            ShowCombatConfirmation(m_CombatReflectConfirmation, 0f);
             m_DeflectPulseUntil = 0f;
+        }
+
+        private void UpdateCombatConfirmation()
+        {
+            var effects = VisualEffectManager.ClientInstance;
+            float now = Time.unscaledTime;
+            float hitAge = now - (effects?.LastLocalHitTime ?? float.NegativeInfinity);
+            float reflectAge = now - (effects?.LastLocalDeflectTime ?? float.NegativeInfinity);
+            ShowCombatConfirmation(m_CombatHitMarker, Mathf.Clamp01((0.22f - hitAge) / 0.12f));
+            ShowCombatConfirmation(m_CombatReflectConfirmation,
+                Mathf.Clamp01((0.8f - reflectAge) / 0.3f));
+        }
+
+        private static void ShowCombatConfirmation(Label label, float opacity)
+        {
+            if (label == null)
+                return;
+
+            label.style.display = opacity > 0f ? DisplayStyle.Flex : DisplayStyle.None;
+            label.style.opacity = opacity;
         }
 
         private void UpdateReflectReticle(in PredictedPlayerGhost playerData)

@@ -461,15 +461,8 @@ namespace Unity.MP_FPS
                     .GetComponent<GhostGameObjectLink>(entity);
                 var playerGhost = ghostLink.LinkedInstance
                     .GetComponent<PlayerGhost>();
-                UtilityAbility resolvedUtility = playerGhost.ResolveUtilityAbility(
-                    predictedPlayer.ValueRO.SizeState, in modifiers.ValueRO);
-                if (predictedPlayer.ValueRO.ActiveUtilityAbility !=
-                    (int)resolvedUtility)
-                {
-                    predictedPlayer.ValueRW.UtilityEffectTimeRemaining = 0f;
-                }
-                predictedPlayer.ValueRW.ActiveUtilityAbility =
-                    (int)resolvedUtility;
+                playerGhost.UpdateUtilityLoadout(ref predictedPlayer.ValueRW,
+                    in modifiers.ValueRO);
                 for (int inputIndex = 0; inputIndex < predictedClient.InputCount; inputIndex++)
                 {
                     var abilityInput = commands[
@@ -480,8 +473,7 @@ namespace Unity.MP_FPS
                     }
                     if (abilityInput.PlayerInput.UtilityPressed)
                     {
-                        TryActivateUtility(ref predictedPlayer.ValueRW,
-                            playerGhost,
+                        playerGhost.ActivateUtilityLoadout(ref predictedPlayer.ValueRW,
                             in modifiers.ValueRO,
                             in controllerConsts.ValueRO.ControllerConsts,
                             abilityInput.Tick.TickIndexForValidTick);
@@ -563,9 +555,7 @@ namespace Unity.MP_FPS
                 predictedPlayer.ValueRW.CrossWeaponCooldownRemaining = Mathf.Max(
                     0f, predictedPlayer.ValueRO.CrossWeaponCooldownRemaining -
                         deltaTime);
-                predictedPlayer.ValueRW.UtilityCooldownTimeRemaining = Mathf.Max(
-                    0f, predictedPlayer.ValueRO.UtilityCooldownTimeRemaining -
-                        deltaTime);
+                predictedPlayer.ValueRW.TickUtilityCooldowns(deltaTime);
                 predictedPlayer.ValueRW.UtilityEffectTimeRemaining = Mathf.Max(
                     0f, predictedPlayer.ValueRO.UtilityEffectTimeRemaining -
                         deltaTime);
@@ -857,7 +847,8 @@ namespace Unity.MP_FPS
                                                 shotOutput.GravityWellPullStrength,
                                                 serverTick,
                                                 playerGhostLookup,
-                                                ghostOwnerLookup);
+                                                ghostOwnerLookup,
+                                                hit.PlayerEntity == Entity.Null ? hit.Normal : Vector3.zero);
                                         }
                                         else if (hit.PlayerEntity != Entity.Null &&
                                             playerGhostLookup.HasComponent(hit.PlayerEntity))
@@ -2102,32 +2093,6 @@ namespace Unity.MP_FPS
             }
         }
 
-        private static void TryActivateUtility(ref PredictedPlayerGhost player,
-            PlayerGhost playerGhost,
-            in Cards.PlayerModifierStacks modifiers,
-            in FirstPersonController.ControllerConsts controllerConsts,
-            uint tick)
-        {
-            UtilityAbility ability = playerGhost.ResolveUtilityAbility(
-                player.SizeState, in modifiers);
-            player.ActiveUtilityAbility = (int)ability;
-            if (player.CurrentHealth <= 0f ||
-                player.UtilityCooldownTimeRemaining > 0f ||
-                ability == UtilityAbility.None ||
-                !playerGhost.CanActivateUtility(ability, in player))
-            {
-                return;
-            }
-
-            float utilityCooldown = playerGhost.ResolveUtilityCooldown(ability);
-            player.UtilityCooldownDuration = utilityCooldown;
-            player.UtilityCooldownTimeRemaining = utilityCooldown;
-            player.UtilityEffectTimeRemaining = playerGhost
-                .ResolveUtilityEffectDuration(ability);
-            playerGhost.ApplyUtilityActivation(ref player, ability,
-                in modifiers, in controllerConsts);
-            player.LastUtilityAbilityTick = tick;
-        }
 
         private void TryActivateReflect(Entity playerEntity,
             ref PredictedPlayerGhost predictedPlayer)
@@ -2730,9 +2695,11 @@ namespace Unity.MP_FPS
             float bleedDamagePerSecond, float bleedDuration,
             float lifeStealPercent, float gravityWellPullStrength, uint hitTick,
             ComponentLookup<PredictedPlayerGhost> playerGhostLookup,
-            ComponentLookup<GhostOwner> ownerLookup)
+            ComponentLookup<GhostOwner> ownerLookup, Vector3 surfaceNormal = default)
         {
             if (radius <= 0f) return;
+            Vector3 sightOrigin = impactPosition + surfaceNormal.normalized * 0.01f;
+            int coverMask = LayerMask.GetMask("Ground", "Default");
             var colliders = UnityEngine.Physics.OverlapSphere(
                 impactPosition,
                 radius,
@@ -2743,12 +2710,15 @@ namespace Unity.MP_FPS
             {
                 if (!GhostGameObject.TryFindGhostGameObject(collider.gameObject,
                         out var hitGhost) ||
-                    !m_RuntimeAreaHitEntities.Add(hitGhost.LinkedEntity) ||
                     !ownerLookup.HasComponent(hitGhost.LinkedEntity) ||
-                    ownerLookup[hitGhost.LinkedEntity].NetworkId == attackerNetworkId)
+                    ownerLookup[hitGhost.LinkedEntity].NetworkId == attackerNetworkId ||
+                    m_RuntimeAreaHitEntities.Contains(hitGhost.LinkedEntity) ||
+                    UnityEngine.Physics.Linecast(sightOrigin, collider.bounds.center,
+                        coverMask, QueryTriggerInteraction.Ignore))
                 {
                     continue;
                 }
+                m_RuntimeAreaHitEntities.Add(hitGhost.LinkedEntity);
 
                 if (gravityWellPullStrength > 0f &&
                     playerGhostLookup.HasComponent(hitGhost.LinkedEntity))

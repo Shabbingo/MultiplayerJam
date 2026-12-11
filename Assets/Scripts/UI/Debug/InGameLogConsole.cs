@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Text;
+using Gameplay.Leaderboard;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -17,8 +18,11 @@ namespace Unity.MP_FPS
         private const int MaxVisibleEntries = 100;
         private const int MaxStackTraceCharacters = 3000;
         private const float PanelMargin = 12f;
+        private const string OpenCheatMenuCommand = "boot up celeryman";
+        private const string CommandField = "ConsoleCommand";
 
         private static InGameLogConsole s_Instance;
+        public static bool IsVisible => s_Instance != null && s_Instance.m_IsVisible;
 
         private readonly ConcurrentQueue<PendingLog> m_PendingLogs = new();
         private readonly List<LogEntry> m_Entries = new(MaxEntries);
@@ -26,6 +30,8 @@ namespace Unity.MP_FPS
 
         private Vector2 m_ScrollPosition;
         private string m_DisplayText = string.Empty;
+        private string m_CommandText = string.Empty;
+        private bool m_FocusCommandField;
         private bool m_IsVisible;
         private bool m_DisplayTextDirty;
         private bool m_FollowLatest = true;
@@ -157,6 +163,7 @@ namespace Unity.MP_FPS
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;
                 m_FollowLatest = true;
+                m_FocusCommandField = true;
             }
             else
             {
@@ -250,12 +257,65 @@ namespace Unity.MP_FPS
                 GUILayout.ExpandWidth(true));
 
             GUILayout.EndScrollView();
+            DrawCommandInput();
             GUILayout.EndArea();
 
             if (m_FollowLatest && Event.current.type == EventType.Repaint)
             {
                 m_ScrollPosition.y = float.MaxValue;
             }
+        }
+
+        private void DrawCommandInput()
+        {
+            var evt = Event.current;
+            bool submit = evt.type == EventType.KeyDown &&
+                (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter) &&
+                GUI.GetNameOfFocusedControl() == CommandField;
+            if (submit)
+                evt.Use();
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Command", GUILayout.Width(68f));
+            GUI.SetNextControlName(CommandField);
+            m_CommandText = GUILayout.TextField(m_CommandText, 128);
+            if (m_FocusCommandField && Event.current.type == EventType.Repaint)
+            {
+                GUI.FocusControl(CommandField);
+                m_FocusCommandField = false;
+            }
+            submit |= GUILayout.Button("Run", GUILayout.Width(58f));
+            GUILayout.EndHorizontal();
+
+            if (submit && !string.IsNullOrWhiteSpace(m_CommandText))
+            {
+                RunCommand(m_CommandText.Trim());
+                m_CommandText = string.Empty;
+            }
+        }
+
+        private void RunCommand(string command)
+        {
+            if (!string.Equals(command, OpenCheatMenuCommand, StringComparison.OrdinalIgnoreCase))
+            {
+                Debug.LogWarning("Unknown console command.");
+                return;
+            }
+
+            LeaderboardManager.EnableCardTestingForLocalHost();
+            if (!LeaderboardManager.CardTestingEnabled)
+            {
+                Debug.LogWarning("The match host can enable card testing by running this command.");
+                return;
+            }
+
+            var hud = FindFirstObjectByType<InGameHUD>();
+            SetVisible(false);
+            if (hud != null && hud.TryOpenCheatMenu())
+                return;
+
+            SetVisible(true);
+            Debug.Log("Card testing is enabled. Run the command during the match to open the cheat menu.");
         }
 
         private void EnsureStyles()

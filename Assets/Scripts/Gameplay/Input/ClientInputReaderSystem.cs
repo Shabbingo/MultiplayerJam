@@ -84,6 +84,7 @@ public partial class ClientInputReaderSystem : SystemBase
                 var playerInput = new PlayerInput();
 
                 if (LeaderboardManager.ClientInstance?.BlocksGameplayInput == true ||
+                    InGameLogConsole.IsVisible ||
                     Unity.MP_FPS.UI.LeaderboardUi.IsInspectingCards)
                 {
                     // Keep mouse input available to UI Toolkit without forwarding it

@@ -49,6 +49,7 @@ namespace Unity.MP_FPS
         private readonly Queue<ClientCardParticlesRpc> m_CardParticlesQueue = new();
         private HashSet<ulong> m_PendingHitConfirmationKeys = new();
         public float LastLocalDeflectTime { get; private set; } = float.NegativeInfinity;
+        public float LastLocalHitTime { get; private set; } = float.NegativeInfinity;
 
         [SerializeField] private GameObject m_PlayerExplosionPrefab;
         [SerializeField, Tooltip("Non-spatial confirmation played only for the player whose attack hit an opponent.")]
@@ -179,9 +180,11 @@ namespace Unity.MP_FPS
                     continue;
                 }
 
-                if (hitRpc.AttackerNetworkId == localPlayerNetworkId &&
-                    m_HitMarkerSound != null &&
-                    GameManager.Instance?.SoundSystem != null)
+                if (localPlayerNetworkId <= 0 || hitRpc.AttackerNetworkId != localPlayerNetworkId)
+                    continue;
+
+                LastLocalHitTime = Time.unscaledTime;
+                if (m_HitMarkerSound != null && GameManager.Instance?.SoundSystem != null)
                 {
                     // The confirmation belongs to the listener, not the impact
                     // location, so its SoundDef is configured as a 2D sound.

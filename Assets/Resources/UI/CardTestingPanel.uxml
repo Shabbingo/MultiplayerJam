@@ -7,6 +7,7 @@
                 <ui:Button name="cardTestingClose" text="X" class="card-test-close" />
             </ui:VisualElement>
             <ui:Label text="Development tool — changes are applied authoritatively to your current character." class="card-test-help" />
+            <ui:Button name="forceStartSolo" text="Force Start Solo Match" style="display: none;" />
             <ui:Foldout name="firstPersonHandPosition" text="First-person hand position" value="false" class="card-test-hand-position">
                 <ui:Slider name="handOffsetX" label="X · Side" low-value="-0.3" high-value="0.3" show-input-field="true" />
                 <ui:Slider name="handOffsetY" label="Y · Height" low-value="-0.3" high-value="0.3" show-input-field="true" />

@@ -57,6 +57,9 @@ namespace Unity.MP_FPS
         [SerializeField, Min(0f),
          Tooltip("Forward movement speed in metres per second while charging.")]
         private float m_ForwardChargeSpeed = 18f;
+
+        private const float ChargeGroundDamping = 4.5f;
+        private const float ChargeStopSpeed = 0.25f;
         [SerializeField, Min(0f),
          Tooltip("Damage dealt once to each player struck by a charge.")]
         private float m_ForwardChargeDamage = 50f;
@@ -405,13 +408,80 @@ namespace Unity.MP_FPS
             };
         }
 
-        public float ResolveUtilityCooldown(UtilityAbility ability)
+        public void UpdateUtilityLoadout(ref PredictedPlayerGhost player,
+            in Cards.PlayerModifierStacks modifiers)
         {
-            float overrideSeconds = GetUtilityCard(ability)?.UtilityCooldownSeconds ??
-                                    0f;
-            return overrideSeconds > 0f
-                ? overrideSeconds
-                : UtilityCooldown;
+            UtilityAbility primary = ResolveUtilityAbility(player.SizeState, in modifiers);
+            UtilityAbility alternate = UtilityAbility.None;
+            if (player.SizeState == FirstPersonController.LargeSizeState &&
+                modifiers.MegaJumpUtility > 0 && modifiers.ForwardChargeUtility > 0 &&
+                IsRosterUtilityEnabled(UtilityAbility.MegaJump) &&
+                IsRosterUtilityEnabled(UtilityAbility.ForwardCharge))
+            {
+                alternate = primary == UtilityAbility.MegaJump
+                    ? UtilityAbility.ForwardCharge : UtilityAbility.MegaJump;
+            }
+            else if (player.SizeState == FirstPersonController.SmallSizeState &&
+                modifiers.SmallDashUtility > 0 && modifiers.ActiveCamoUtility > 0 &&
+                IsRosterUtilityEnabled(UtilityAbility.SmallDash) &&
+                IsRosterUtilityEnabled(UtilityAbility.ActiveCamo))
+            {
+                alternate = primary == UtilityAbility.SmallDash
+                    ? UtilityAbility.ActiveCamo : UtilityAbility.SmallDash;
+            }
+
+            player.PrimaryUtilityAbility = (int)primary;
+            player.StackedUtilityAbility = (int)alternate;
+            player.UtilityCooldownDuration = UtilityCooldown;
+
+            UtilityAbility active = (UtilityAbility)player.ActiveUtilityAbility;
+            if (active != primary && active != alternate)
+                player.UtilityEffectTimeRemaining = 0f;
+            if (primary != UtilityAbility.SmallDash && alternate != UtilityAbility.SmallDash)
+                player.SmallDashEffectTimeRemaining = 0f;
+        }
+
+        public void ActivateUtilityLoadout(ref PredictedPlayerGhost player,
+            in Cards.PlayerModifierStacks modifiers, in ControllerConsts controllerConsts,
+            uint tick)
+        {
+            if (player.CurrentHealth <= 0f)
+                return;
+
+            TryActivateUtility(ref player, (UtilityAbility)player.PrimaryUtilityAbility,
+                in modifiers, in controllerConsts, tick);
+            TryActivateUtility(ref player, (UtilityAbility)player.StackedUtilityAbility,
+                in modifiers, in controllerConsts, tick);
+        }
+
+        private void TryActivateUtility(ref PredictedPlayerGhost player, UtilityAbility ability,
+            in Cards.PlayerModifierStacks modifiers, in ControllerConsts controllerConsts,
+            uint tick)
+        {
+            if (ability == UtilityAbility.None || player.GetUtilityCooldown(ability) > 0f ||
+                !CanActivateUtility(ability, in player))
+                return;
+
+            player.StartUtilityCooldown(ability, UtilityCooldown);
+            if (ability == UtilityAbility.SmallDash)
+                player.SmallDashEffectTimeRemaining = ResolveUtilityEffectDuration(ability);
+            else if (ability != UtilityAbility.MegaJump)
+            {
+                player.ActiveUtilityAbility = (int)ability;
+                player.UtilityEffectTimeRemaining = ResolveUtilityEffectDuration(ability);
+                player.LastUtilityAbilityTick = tick;
+                if (ability == UtilityAbility.ForwardCharge)
+                {
+                    float3 forward = math.mul(player.ControllerState.CurrentRotation,
+                        new float3(0f, 0f, 1f));
+                    forward.y = 0f;
+                    player.ControllerState.ChargeVelocity = math.normalizesafe(forward) *
+                        Mathf.Max(0f, GetUtilityCard(ability)?.UtilityForwardSpeed ??
+                            m_ForwardChargeSpeed);
+                }
+            }
+
+            ApplyUtilityActivation(ref player, ability, in modifiers, in controllerConsts);
         }
 
         public bool CanActivateUtility(UtilityAbility ability,
@@ -419,8 +489,10 @@ namespace Unity.MP_FPS
         {
             return ability != UtilityAbility.MegaJump ||
                    (player.SizeState == FirstPersonController.LargeSizeState &&
-                    player.ControllerState.MovementType ==
-                        FirstPersonController.MovementType.Standing &&
+                    (player.ControllerState.MovementType is
+                        FirstPersonController.MovementType.Standing or
+                        FirstPersonController.MovementType.Jumping or
+                        FirstPersonController.MovementType.Falling) &&
                     player.ControllerState.JumpTimeoutDelta <= 0f);
         }
 
@@ -457,9 +529,7 @@ namespace Unity.MP_FPS
         public float GetUtilityMovementSpeedMultiplier(
             in PredictedPlayerGhost player)
         {
-            return (UtilityAbility)player.ActiveUtilityAbility ==
-                       UtilityAbility.SmallDash &&
-                   player.UtilityEffectTimeRemaining > 0f &&
+            return player.SmallDashEffectTimeRemaining > 0f &&
                    player.SizeState == FirstPersonController.SmallSizeState
                 ? Mathf.Max(1f,
                     GetUtilityCard(UtilityAbility.SmallDash)?.ValuePerStack ??
@@ -470,23 +540,32 @@ namespace Unity.MP_FPS
         public void AccumulateUtilityMovement(ref PredictedPlayerGhost player,
             float deltaTime)
         {
-            if ((UtilityAbility)player.ActiveUtilityAbility !=
-                    UtilityAbility.ForwardCharge ||
-                player.UtilityEffectTimeRemaining <= 0f ||
-                player.SizeState != FirstPersonController.LargeSizeState)
+            bool charging = (UtilityAbility)player.ActiveUtilityAbility ==
+                UtilityAbility.ForwardCharge && player.UtilityEffectTimeRemaining > 0f &&
+                player.SizeState == FirstPersonController.LargeSizeState;
+            ref float3 chargeVelocity = ref player.ControllerState.ChargeVelocity;
+            if (player.ControllerState.TeleportFreeze > 0f)
             {
+                chargeVelocity = float3.zero;
                 return;
             }
 
-            float3 forward = math.mul(player.ControllerState.CurrentRotation,
-                new float3(0f, 0f, 1f));
-            forward.y = 0f;
-            forward = math.normalizesafe(forward, new float3(0f, 0f, 1f));
-            player.AccumulatedMovement += forward *
-                Mathf.Max(0f,
-                    GetUtilityCard(UtilityAbility.ForwardCharge)?
-                        .UtilityForwardSpeed ?? m_ForwardChargeSpeed) *
-                Mathf.Max(0f, deltaTime);
+            if (!charging && player.ControllerState.MovementType ==
+                FirstPersonController.MovementType.Standing)
+            {
+                if (math.lengthsq(chargeVelocity) <= ChargeStopSpeed * ChargeStopSpeed)
+                {
+                    chargeVelocity = float3.zero;
+                    return;
+                }
+
+                float3 slowedVelocity = chargeVelocity * math.exp(-ChargeGroundDamping * deltaTime);
+                player.AccumulatedMovement += (chargeVelocity + slowedVelocity) * (0.5f * deltaTime);
+                chargeVelocity = slowedVelocity;
+                return;
+            }
+
+            player.AccumulatedMovement += chargeVelocity * deltaTime;
         }
 
         private Cards.CardModifierDefinition GetUtilityCard(UtilityAbility ability)

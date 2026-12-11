@@ -95,8 +95,7 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
         {
             predictedPlayer.ValueRW.CrossWeaponCooldownRemaining = Mathf.Max(0f,
                 predictedPlayer.ValueRO.CrossWeaponCooldownRemaining - dt);
-            predictedPlayer.ValueRW.UtilityCooldownTimeRemaining = Mathf.Max(0f,
-                predictedPlayer.ValueRO.UtilityCooldownTimeRemaining - dt);
+            predictedPlayer.ValueRW.TickUtilityCooldowns(dt);
             predictedPlayer.ValueRW.UtilityEffectTimeRemaining = Mathf.Max(0f,
                 predictedPlayer.ValueRO.UtilityEffectTimeRemaining - dt);
             if (predictedPlayer.ValueRO.WeaponCooldown < float.MaxValue)
@@ -235,14 +234,8 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
             if (predictedPlayer.ValueRO.CurrentHealth <= 0f) continue;
             var controllerLink = SystemAPI.ManagedAPI.GetComponent<PlayerControllerLink>(entity);
             var playerGhost = controllerLink.Controller.GetComponent<PlayerGhost>();
-            UtilityAbility resolvedUtility = playerGhost.ResolveUtilityAbility(
-                predictedPlayer.ValueRO.SizeState, in modifiers.ValueRO);
-            if (predictedPlayer.ValueRO.ActiveUtilityAbility !=
-                (int)resolvedUtility)
-            {
-                predictedPlayer.ValueRW.UtilityEffectTimeRemaining = 0f;
-            }
-            predictedPlayer.ValueRW.ActiveUtilityAbility = (int)resolvedUtility;
+            playerGhost.UpdateUtilityLoadout(ref predictedPlayer.ValueRW,
+                in modifiers.ValueRO);
             predictedPlayer.ValueRW.MoveSlowTimeRemaining = Mathf.Max(0f,
                 predictedPlayer.ValueRO.MoveSlowTimeRemaining - dt);
             if (predictedPlayer.ValueRW.MoveSlowTimeRemaining <= 0f)
@@ -265,8 +258,7 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
 
                         if (input.UtilityPressed)
                         {
-                            TryActivateUtility(ref predictedPlayer.ValueRW,
-                                playerGhost,
+                            playerGhost.ActivateUtilityLoadout(ref predictedPlayer.ValueRW,
                                 in modifiers.ValueRO,
                                 in controllerConsts.ValueRO.ControllerConsts,
                                 commandInput.Tick.TickIndexForValidTick);
@@ -667,30 +659,6 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
         ecb.Playback(EntityManager);
     }
 
-    private static void TryActivateUtility(ref PredictedPlayerGhost player,
-        PlayerGhost playerGhost,
-        in Unity.MP_FPS.Cards.PlayerModifierStacks modifiers,
-        in FirstPersonController.ControllerConsts controllerConsts, uint tick)
-    {
-        UtilityAbility ability = playerGhost.ResolveUtilityAbility(
-            player.SizeState, in modifiers);
-        player.ActiveUtilityAbility = (int)ability;
-        if (player.CurrentHealth <= 0f ||
-            player.UtilityCooldownTimeRemaining > 0f ||
-            ability == UtilityAbility.None ||
-            !playerGhost.CanActivateUtility(ability, in player))
-        {
-            return;
-        }
-
-        player.UtilityCooldownDuration = playerGhost.UtilityCooldown;
-        player.UtilityCooldownTimeRemaining = playerGhost.UtilityCooldown;
-        player.UtilityEffectTimeRemaining = playerGhost
-            .ResolveUtilityEffectDuration(ability);
-        playerGhost.ApplyUtilityActivation(ref player, ability, in modifiers,
-            in controllerConsts);
-        player.LastUtilityAbilityTick = tick;
-    }
     
     [FeatureToggle(Name = "prediction_enabletickbatching", Default = false)]
     private static readonly FeatureToggle EnableTickBatching;

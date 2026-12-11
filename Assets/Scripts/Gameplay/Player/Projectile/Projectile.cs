@@ -1618,7 +1618,8 @@ namespace Unity.MP_FPS
             if (HasExplosion(weaponData, projectileData))
             {
                 ApplyAreaOfEffectImpact(impactPosition, weaponData, projectileData, world,
-                    playerGhostLookup, ghostOwnerLookup);
+                    playerGhostLookup, ghostOwnerLookup,
+                    IsPlayerCollider(hitCollider) ? Vector3.zero : impactNormal);
                 if (!bounced)
                     HandleGeometryImpact(impactPosition);
             }
@@ -1648,7 +1649,7 @@ namespace Unity.MP_FPS
         {
             float effectScale = explosionRadius > 0f
                 ? Mathf.Max(0.01f, explosionRadius)
-                : Mathf.Max(0.01f, projectileScale);
+                : Mathf.Max(0.75f, projectileScale * 1.5f);
             GhostSpawner.GhostReference effectPrefab = weaponData.ProjectileHitVfxPrefab;
             if (explosionRadius > 0f && WeaponManager.Instance != null)
             {
@@ -1669,7 +1670,7 @@ namespace Unity.MP_FPS
         private void ApplyAreaOfEffectImpact(Vector3 impactPosition, WeaponData weaponData,
             in ProjectileData projectileData, World world,
             ComponentLookup<PredictedPlayerGhost> playerGhostLookup,
-            ComponentLookup<GhostOwner> ghostOwnerLookup)
+            ComponentLookup<GhostOwner> ghostOwnerLookup, Vector3 surfaceNormal = default)
         {
             var movementSystem = world.GetExistingSystemManaged<ServerPlayerMovementSystem>();
             var serverCurrentTick = GhostGameObject.GetCurrentTick();
@@ -1690,7 +1691,8 @@ namespace Unity.MP_FPS
                 projectileData.GravityWellPullStrength,
                 serverCurrentTick,
                 playerGhostLookup,
-                ghostOwnerLookup);
+                ghostOwnerLookup,
+                surfaceNormal);
         }
 
         private void HandleGeometryImpact(Vector3 impactPosition)

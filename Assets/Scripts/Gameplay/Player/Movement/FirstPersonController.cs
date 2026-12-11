@@ -367,6 +367,8 @@ public class FirstPersonController : MonoBehaviour
         public float3 GroundNormal;
 
         public float3 MovementRequest;
+        public float3 HorizontalVelocity;
+        public float3 ChargeVelocity;
         public MovementType MovementType;
         public MovementType PreviousMovementType;
         public float TimeInState;
@@ -415,6 +417,8 @@ public class FirstPersonController : MonoBehaviour
         {
             CurrentPosition = worldPosition;
             CurrentRotation = worldRotation;
+            HorizontalVelocity = float3.zero;
+            ChargeVelocity = float3.zero;
 
             Quaternion rot = worldRotation;
             PitchDegrees = rot.eulerAngles.y;
@@ -494,6 +498,7 @@ public class FirstPersonController : MonoBehaviour
     private readonly RaycastHit[] m_ResizeCastResults = new RaycastHit[k_NumResizePhysicsResults];
 
     private const float k_DefaultSpeedChange = 20f;
+    private const float k_AirSteeringAcceleration = 12f;
 
 #if DEBUG_RENDER_MOVEMENT || DEBUG_RENDER_CLIMBING_MOVEMENT
     private const float k_DebugRenderingTimeout = 5f;
@@ -1725,11 +1730,10 @@ public class FirstPersonController : MonoBehaviour
     {
         state.TimeInState += deltaTime;
 
+        bool movementFrozen = state.TeleportFreeze > 0f;
         AccumulateJumpAndGravity(ref state, input, consts, jumpHeightMultiplier, deltaTime);
 
         GetStateConsts(out var stateConsts, ref state, in input, in consts, deltaTime);
-
-        var updateRotation = true;
 
         float modifiedTargetMoveSpeed = stateConsts.Speed * Mathf.Max(0f, speedMultiplier);
 
@@ -1739,7 +1743,6 @@ public class FirstPersonController : MonoBehaviour
         inputMagnitude = inputMagnitude >= 0.4f ? 1f : 0f;
 
         float applyTargetSpeed = modifiedTargetMoveSpeed * inputMagnitude;
-        float blendAlpha = deltaTime * stateConsts.SpeedChangeRate;
 
         state.MovementSpeed = applyTargetSpeed;
         state.AnimatorTargetSpeedChangeRate = stateConsts.SpeedChangeRate;
@@ -1750,14 +1753,13 @@ public class FirstPersonController : MonoBehaviour
         state.AnimatorMotionChangeRate = 0f;
 
         var moveDelta = float3.zero;
-        updateRotation &= applyTargetSpeed > 0f;
-
         switch (state.MovementType)
         {
             case MovementType.Standing:
                 {
                     moveDelta = CalculateMovementFromInput(ref state, consts,
                         stateConsts, input, lookYawOffsetDegrees, true, deltaTime);
+                    state.HorizontalVelocity = moveDelta;
                     AddMovementFromJumpFall(ref moveDelta, state);
                 }
                 break;
@@ -1765,8 +1767,21 @@ public class FirstPersonController : MonoBehaviour
             case MovementType.Jumping:
             case MovementType.Falling:
                 {
-                    moveDelta = CalculateMovementFromInput(ref state, consts,
+                    float3 desiredVelocity = CalculateMovementFromInput(ref state, consts,
                         stateConsts, input, lookYawOffsetDegrees, true, deltaTime);
+                    if (movementFrozen)
+                        state.HorizontalVelocity = float3.zero;
+                    else if (inputMagnitude > 0f)
+                    {
+                        float targetSpeed = math.max(applyTargetSpeed,
+                            math.length(state.HorizontalVelocity));
+                        float3 targetVelocity = math.normalizesafe(desiredVelocity) * targetSpeed;
+                        float3 steering = targetVelocity - state.HorizontalVelocity;
+                        float maxChange = k_AirSteeringAcceleration * deltaTime;
+                        state.HorizontalVelocity += math.lengthsq(steering) <= maxChange * maxChange
+                            ? steering : math.normalizesafe(steering) * maxChange;
+                    }
+                    moveDelta = state.HorizontalVelocity;
                     AddMovementFromJumpFall(ref moveDelta, state);
                 }
                 break;

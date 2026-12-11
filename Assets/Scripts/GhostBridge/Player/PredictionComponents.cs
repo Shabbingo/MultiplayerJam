@@ -81,8 +81,48 @@ public struct PredictedPlayerGhost : IComponentData
     [GhostField] public int ReflectCharges;
     [GhostField] public int MaxReflectCharges;
     [GhostField] public int ActiveUtilityAbility;
-    [GhostField] public float UtilityCooldownTimeRemaining;
+    [GhostField] public int PrimaryUtilityAbility;
+    [GhostField] public int StackedUtilityAbility;
+    [GhostField] public float PingScanCooldown;
+    [GhostField] public float ActiveCamoCooldown;
+    [GhostField] public float ForwardChargeCooldown;
+    [GhostField] public float MegaJumpCooldown;
+    [GhostField] public float SmallDashCooldown;
+    [GhostField] public float SmallDashEffectTimeRemaining;
     [GhostField] public float UtilityCooldownDuration;
+
+    public readonly float GetUtilityCooldown(UtilityAbility ability) => ability switch
+    {
+        UtilityAbility.PingScan => PingScanCooldown,
+        UtilityAbility.ActiveCamo => ActiveCamoCooldown,
+        UtilityAbility.ForwardCharge => ForwardChargeCooldown,
+        UtilityAbility.MegaJump => MegaJumpCooldown,
+        UtilityAbility.SmallDash => SmallDashCooldown,
+        _ => 0f
+    };
+
+    public void StartUtilityCooldown(UtilityAbility ability, float duration)
+    {
+        UtilityCooldownDuration = duration;
+        switch (ability)
+        {
+            case UtilityAbility.PingScan: PingScanCooldown = duration; break;
+            case UtilityAbility.ActiveCamo: ActiveCamoCooldown = duration; break;
+            case UtilityAbility.ForwardCharge: ForwardChargeCooldown = duration; break;
+            case UtilityAbility.MegaJump: MegaJumpCooldown = duration; break;
+            case UtilityAbility.SmallDash: SmallDashCooldown = duration; break;
+        }
+    }
+
+    public void TickUtilityCooldowns(float deltaTime)
+    {
+        PingScanCooldown = math.max(0f, PingScanCooldown - deltaTime);
+        ActiveCamoCooldown = math.max(0f, ActiveCamoCooldown - deltaTime);
+        ForwardChargeCooldown = math.max(0f, ForwardChargeCooldown - deltaTime);
+        MegaJumpCooldown = math.max(0f, MegaJumpCooldown - deltaTime);
+        SmallDashCooldown = math.max(0f, SmallDashCooldown - deltaTime);
+        SmallDashEffectTimeRemaining = math.max(0f, SmallDashEffectTimeRemaining - deltaTime);
+    }
     [GhostField] public float UtilityEffectTimeRemaining;
     [GhostField] public uint LastUtilityAbilityTick;
     [GhostField] public int SecondChanceUsesRemaining;

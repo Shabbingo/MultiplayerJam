@@ -21,6 +21,7 @@ namespace Unity.MP_FPS
         private readonly TextField m_Search;
         private readonly Label m_Status;
         private readonly Button m_Close;
+        private readonly Button m_ForceStartSolo;
         private readonly Slider m_HandOffsetX;
         private readonly Slider m_HandOffsetY;
         private readonly Slider m_HandOffsetZ;
@@ -61,6 +62,8 @@ namespace Unity.MP_FPS
             m_Status = view.Q<Label>("cardTestingStatus");
             m_Close = view.Q<Button>("cardTestingClose");
             m_Close.clicked += Close;
+            m_ForceStartSolo = view.Q<Button>("forceStartSolo");
+            m_ForceStartSolo.clicked += ForceStartSolo;
             m_Search.RegisterValueChangedCallback(OnSearchChanged);
             m_HandOffsetX = view.Q<Slider>("handOffsetX");
             m_HandOffsetY = view.Q<Slider>("handOffsetY");
@@ -83,6 +86,9 @@ namespace Unity.MP_FPS
             }
 
             m_RefreshTimer -= Time.unscaledDeltaTime;
+            m_ForceStartSolo.style.display =
+                LeaderboardManager.ClientInstance?.CanForceStartSoloTest == true
+                    ? DisplayStyle.Flex : DisplayStyle.None;
             if (m_RefreshTimer <= 0f)
             {
                 Rebuild();
@@ -107,6 +113,12 @@ namespace Unity.MP_FPS
             }
         }
 
+        private void ForceStartSolo()
+        {
+            if (LeaderboardManager.ClientInstance?.RequestSoloTestStart() == true)
+                Close();
+        }
+
         public void Dispose()
         {
             if (m_Disposed)
@@ -123,6 +135,8 @@ namespace Unity.MP_FPS
             {
                 m_Close.clicked -= Close;
             }
+            if (m_ForceStartSolo != null)
+                m_ForceStartSolo.clicked -= ForceStartSolo;
             if (m_Search != null)
             {
                 m_Search.UnregisterValueChangedCallback(OnSearchChanged);
@@ -147,16 +161,16 @@ namespace Unity.MP_FPS
             }
             else
             {
-                Open();
+                TryOpen();
             }
         }
 
-        private void Open()
+        internal bool TryOpen()
         {
-            if (!LeaderboardManager.CardTestingEnabled || m_Overlay == null ||
+            if (m_Disposed || !LeaderboardManager.CardTestingEnabled || m_Overlay == null ||
                 GameSettings.Instance.GameState != GlobalGameState.InGame)
             {
-                return;
+                return false;
             }
 
             IsOpen = true;
@@ -167,6 +181,7 @@ namespace Unity.MP_FPS
             m_RefreshTimer = 0f;
             Rebuild();
             m_Search?.Focus();
+            return true;
         }
 
         private void Close()

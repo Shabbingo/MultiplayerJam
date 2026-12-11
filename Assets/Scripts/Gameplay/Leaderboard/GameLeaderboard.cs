@@ -75,6 +75,7 @@ namespace Gameplay.Leaderboard
         private FixedString128Bytes _lastPickMessage;
         private DraftPickRequestRpc? _pendingClientPick;
         private bool _pendingLobbyStartRequest;
+        private int? _pendingSoloTestStart;
         private readonly Queue<CardTestChangeRequestRpc>
             _pendingCardTestChanges = new();
 
@@ -128,19 +129,44 @@ namespace Gameplay.Leaderboard
                                                 LobbyPlayerCount >= 2;
         private static readonly bool CardTestingRequested =
             System.Array.Exists(System.Environment.GetCommandLineArgs(), arg => arg == "-enableCardTesting");
-        private static bool ServerAllowsCardTesting
+        private bool _cardTestingEnabledByHost;
+        private bool ServerAllowsCardTesting
         {
             get
             {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                 return true;
 #else
-                return CardTestingRequested;
+                return CardTestingRequested || _cardTestingEnabledByHost;
 #endif
             }
         }
         private bool _serverAllowsCardTesting;
-        public static bool CardTestingEnabled => ClientInstance != null && ClientInstance._serverAllowsCardTesting;
+        public static bool CardTestingEnabled => ClientInstance != null &&
+            (ClientInstance._serverAllowsCardTesting ||
+             (ServerInstance != null && ServerInstance.ServerAllowsCardTesting));
+
+        internal bool CanForceStartSoloTest => IsLocalLobbyHost &&
+            LobbyPlayerCount == 1 && ServerInstance != null &&
+            ServerInstance.ServerAllowsCardTesting;
+
+        internal bool RequestSoloTestStart()
+        {
+            if (!CanForceStartSoloTest)
+                return false;
+
+            ServerInstance._pendingSoloTestStart = _localNetworkId;
+            return true;
+        }
+
+        internal static void EnableCardTestingForLocalHost()
+        {
+            if (ServerInstance == null || ClientInstance == null)
+                return;
+
+            ServerInstance._cardTestingEnabledByHost = true;
+            ServerInstance._roundStateSyncTimer = 0f;
+        }
 
         private struct KillInfo
         {
@@ -346,6 +372,16 @@ namespace Gameplay.Leaderboard
             var buffer = GhostGameObject.GetGhostDynamicBuffer<PlayerScoreEntry>();
             ProcessPendingPlayers(buffer);
             ProcessAnnouncements(buffer);
+
+            if (_pendingSoloTestStart is int soloHostId)
+            {
+                _pendingSoloTestStart = null;
+                if (ServerAllowsCardTesting && _phase == RoundPhase.WaitingForPlayers &&
+                    buffer.Length == 1 && soloHostId == GetLobbyHostNetworkId(buffer))
+                {
+                    BeginOpeningDraft(buffer, false);
+                }
+            }
 
             while (GhostGameObject.ConsumeDirectedRPC(out DraftPickRequestRpc request, out var draftConnection))
             {
