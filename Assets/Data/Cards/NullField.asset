@@ -54,7 +54,7 @@ MonoBehaviour:
   m_DisplayName: Null Field
   m_Description: 'Your active shield destroys projectiles within 2.25 metres instead
     of reflecting them. Each absorbed projectile restores 0.25 seconds per stack. '
-  m_Icon: {fileID: 0}
+  m_Icon: {fileID: 21300000, guid: 5e588267f030bc34892ffaad613e72fd, type: 3}
   m_Rarity: 3
   m_BaseOfferWeight: 1
   m_Category: 5

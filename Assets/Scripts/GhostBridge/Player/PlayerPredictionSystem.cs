@@ -348,15 +348,8 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                 Vector3 cosmeticDirection = ProjectileShotBuilder.ResolvePelletDirection(
                                     in runtimeProfile, aimDirection, shotTick,
                                     localNetworkId, 0);
-                                // Match the server's deterministic hand origin exactly so predicted
-                                // projectiles reconcile without a sideways correction.
-                                float3 handShotOffset = playerGhost.GetScaledHandShotOffset(
-                                    abilityWeaponId);
-                                var shotOriginPosition = eyePosition +
-                                                         math.mul(aimRotation, handShotOffset);
-                                shotOriginPosition = playerGhost.ApplyShotOriginClearance(
-                                    shotOriginPosition,
-                                    abilityWeaponId);
+                                float3 shotOriginPosition = playerGhost.ResolveProjectileLaunchOrigin(
+                                    eyePosition, aimRotation, abilityWeaponId);
 #if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
                                 float3 predictionComputedOrigin = shotOriginPosition;
 #endif
@@ -375,7 +368,9 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                     ref predictedPlayer.ValueRW, aimDirection);
                                     
                                 var launch = playerGhost.CaptureFirstPersonLaunch(shotTick,
-                                    runtimeProfile.Hand == Unity.MP_FPS.Cards.WeaponHand.Right);
+                                    PlayerGhost.UsesOrbProjectileLaunch(abilityWeaponId) ||
+                                        runtimeProfile.Hand == Unity.MP_FPS.Cards.WeaponHand.Right,
+                                    (Vector3)shotOriginPosition);
                                 if (VisualEffectManager.ClientInstance != null)
                                 {
                                     VisualEffectManager.ClientInstance.SpawnMuzzleFlash(playerGhost,
@@ -449,10 +444,6 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                                 (float3)pelletDirection * targetRange;
                                         }
 
-                                        Vector3 directionToTarget =
-                                            runtimeProfile.ProjectileDownwardAcceleration > 0f
-                                            ? pelletDirection
-                                            : (targetPoint - (Vector3)shotOriginPosition).normalized;
                                         float launchSpeed =
                                             input.HasProjectileLaunchRequest != 0
                                                 ? input.ProjectileLaunchSpeed
@@ -461,6 +452,8 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                             input.HasProjectileLaunchRequest != 0
                                                 ? input.ProjectileDownwardAcceleration
                                                 : runtimeProfile.ProjectileDownwardAcceleration;
+                                        Vector3 directionToTarget = ProjectileShotBuilder.ResolveLaunchDirection(
+                                            shotOriginPosition, targetPoint, pelletDirection, downwardAcceleration);
                                         ProjectileShotSpec shotSpec = ProjectileShotBuilder.Build(
                                             directionToTarget, launchSpeed,
                                             downwardAcceleration, shotTick, localNetworkId,
@@ -491,7 +484,8 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                             runtimeProfile.BounceVelocityRetention,
                                             runtimeProfile.WallPenetrations,
                                             runtimeProfile.WallDamageRetention,
-                                            !runtimeProfile.TracksPlayers,
+                                            runtimeProfile.IsHoming &&
+                                                (runtimeProfile.TracksAim || !runtimeProfile.TracksPlayers),
                                             shotOutput.GravityWellPullStrength, cardParticleStacks, launch);
                                     }
 #if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS

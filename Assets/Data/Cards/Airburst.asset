@@ -123,21 +123,29 @@ MonoBehaviour:
     Offset: {x: 0, y: 0, z: 0}
     Scale: 1
     CleanupSeconds: 3
+    MatchAreaRadius: 0
+    AuthoredRadius: 0
   - Trigger: 1
     Prefab: {fileID: 649247832744640727, guid: eea6e6cce73ad4046af6985a05347159, type: 3}
     Offset: {x: 0, y: 0, z: 0}
     Scale: 1
     CleanupSeconds: 3
+    MatchAreaRadius: 0
+    AuthoredRadius: 0
   - Trigger: 0
     Prefab: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Scale: 1
     CleanupSeconds: 3
+    MatchAreaRadius: 0
+    AuthoredRadius: 0
   - Trigger: 4
     Prefab: {fileID: 6747130659126990015, guid: 1e81c09c5878c7040918549848422f6c, type: 3}
     Offset: {x: 0, y: 0, z: 0}
     Scale: 0.85
     CleanupSeconds: 3
+    MatchAreaRadius: 0
+    AuthoredRadius: 0
   - Trigger: 2
     Prefab: {fileID: 2583665452634203413, guid: b38588c6eaa526c47af86b7a5fd4a0d2, type: 3}
     Offset: {x: 0, y: 0, z: 0}
@@ -148,7 +156,7 @@ MonoBehaviour:
   m_CardId: 41
   m_DisplayName: Airburst
   m_Description: 'Bullet explodes mid-air '
-  m_Icon: {fileID: 0}
+  m_Icon: {fileID: 21300000, guid: 082542fe428416c4f8f2a6b0017e19cd, type: 3}
   m_Rarity: 2
   m_BaseOfferWeight: 1
   m_Category: 2

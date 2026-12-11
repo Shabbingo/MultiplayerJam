@@ -23,12 +23,29 @@ namespace Unity.MP_FPS.UI
         private ListView _listView;
         private Label _matchResultLabel;
         private Label _matchRestartLabel;
+        private Button _restartMatchButton;
         private Label _matchTimerLabel;
         private Label _draftTitleLabel;
         private Label _draftPlayerLabel;
         private Label _draftTimerLabel;
         private Label _draftHelpLabel;
-        private Label _draftPickResultLabel;
+        private Label _draftCardDescription;
+        private VisualElement _draftSelection;
+        private VisualElement _draftReveal;
+        private VisualElement _draftProgress;
+        private VisualElement _draftRoundStart;
+        private Label _draftKillHitMarker;
+        private ScrollView _draftOpponents;
+        private VisualElement _draftRevealGrid;
+        private Button _draftLock;
+        private float _nextDraftRosterRefresh;
+        private bool _showingDraftReveal;
+        private int _renderedRevealCount = -1;
+        private readonly Dictionary<int, Label> _opponentStatuses = new();
+        private readonly Label[] _draftCardNames = new Label[5];
+        private readonly Label[] _draftCardTypes = new Label[5];
+        private readonly VisualElement[] _draftCardIcons = new VisualElement[5];
+        private readonly Label[] _draftCardDetails = new Label[5];
         private VisualElement _heldCardDetails;
         private Label _heldCardName;
         private Label _heldCardStacks;
@@ -45,15 +62,13 @@ namespace Unity.MP_FPS.UI
         private VisualElement _hoveredIcon;
         private readonly Button[] _cardButtons =
             new Button[RoundCardRules.MaximumCardsPerOffer];
-        private Button _leftTargetButton;
-        private Button _selfTargetButton;
-        private Button _rightTargetButton;
         private readonly List<ScoreUiPlayerInfo> _items = new();
         private readonly List<LeaderboardManager.PlayerScoreEntry> _lastScores = new();
 
         private float _timer;
         private bool _scoreboardHeld;
         private int _selectedCardId = -1;
+        private uint _lastDraftRevision;
         private int _lastActiveDraftPlayerId = int.MinValue;
         private int _lastOfferHash;
         private bool _cursorReleasedForDraft;
@@ -72,12 +87,23 @@ namespace Unity.MP_FPS.UI
             _listView = _rootElement.Q<ListView>("score-items");
             _matchResultLabel = _rootElement.Q<Label>("match-result");
             _matchRestartLabel = _rootElement.Q<Label>("match-restart");
+            _restartMatchButton = _rootElement.Q<Button>("restart-match");
+            _restartMatchButton.clicked += () => LeaderboardManager.ClientInstance?.RequestMatchRestart();
             _matchTimerLabel = _rootElement.Q<Label>("match-timer");
             _draftTitleLabel = _rootElement.Q<Label>("draft-title");
             _draftPlayerLabel = _rootElement.Q<Label>("draft-player");
             _draftTimerLabel = _rootElement.Q<Label>("draft-timer");
             _draftHelpLabel = _rootElement.Q<Label>("draft-help");
-            _draftPickResultLabel = _rootElement.Q<Label>("draft-pick-result");
+            _draftCardDescription = _rootElement.Q<Label>("draft-card-description");
+            _draftSelection = _rootElement.Q("draft-selection");
+            _draftReveal = _rootElement.Q("draft-reveal");
+            _draftProgress = _rootElement.Q("draft-progress");
+            _draftRoundStart = _rootElement.Q("draft-round-start");
+            _draftKillHitMarker = _rootElement.Q<Label>("draft-kill-hit-marker");
+            _draftOpponents = _rootElement.Q<ScrollView>("draft-opponents");
+            _draftLock = _rootElement.Q<Button>("draft-lock");
+            _draftLock.clicked += SubmitDraftPick;
+            _draftRevealGrid = _rootElement.Q("draft-reveal-grid");
             _heldCardDetails = _rootElement.Q<VisualElement>("held-card-details");
             _heldCardName = _rootElement.Q<Label>("held-card-name");
             _heldCardStacks = _rootElement.Q<Label>("held-card-stacks");
@@ -95,14 +121,26 @@ namespace Unity.MP_FPS.UI
                 int capturedIndex = i;
                 _cardButtons[i] = _rootElement.Q<Button>($"card-{i}");
                 _cardButtons[i].clicked += () => SelectCard(capturedIndex);
+                _draftCardIcons[i] = new VisualElement { pickingMode = PickingMode.Ignore };
+                _draftCardIcons[i].AddToClassList("draft-icon");
+                _draftCardNames[i] = new Label { pickingMode = PickingMode.Ignore };
+                _draftCardNames[i].AddToClassList("draft-card-name");
+                _draftCardDetails[i] = new Label { pickingMode = PickingMode.Ignore };
+                _draftCardDetails[i].AddToClassList("draft-card-stats");
+                _draftCardTypes[i] = new Label { pickingMode = PickingMode.Ignore };
+                _draftCardTypes[i].AddToClassList("draft-card-type");
+                _cardButtons[i].Add(_draftCardTypes[i]);
+                _cardButtons[i].Add(_draftCardIcons[i]);
+                _cardButtons[i].Add(_draftCardNames[i]);
+                _cardButtons[i].Add(_draftCardDetails[i]);
+                var selectedLabel = new Label("✓ SELECTED") { pickingMode = PickingMode.Ignore };
+                selectedLabel.AddToClassList("draft-selected-label");
+                _cardButtons[i].Add(selectedLabel);
+                var selectionOutline = new VisualElement { pickingMode = PickingMode.Ignore };
+                selectionOutline.AddToClassList("draft-selection-outline");
+                _cardButtons[i].Add(selectionOutline);
             }
 
-            _leftTargetButton = _rootElement.Q<Button>("target-left");
-            _selfTargetButton = _rootElement.Q<Button>("target-self");
-            _rightTargetButton = _rootElement.Q<Button>("target-right");
-            _leftTargetButton.clicked += () => SubmitTarget(ModifierTarget.LeftHand);
-            _selfTargetButton.clicked += () => SubmitTarget(ModifierTarget.Self);
-            _rightTargetButton.clicked += () => SubmitTarget(ModifierTarget.RightHand);
 
             _listView.itemsSource = _items;
             _listView.makeItem = () => ScoreItemTemplate.Instantiate();
@@ -262,6 +300,10 @@ namespace Unity.MP_FPS.UI
             if (_currentClientWorld != null && _currentClientWorld.IsCreated)
                 _inGameQuery.Dispose();
             _lastScores.Clear();
+            _lastActiveDraftPlayerId = int.MinValue;
+            _draftOpponents.Clear();
+            _opponentStatuses.Clear();
+            _showingDraftReveal = false;
             _items.Clear();
             _listView.RefreshItems();
             _heldCardRows.RefreshItems();
@@ -282,7 +324,8 @@ namespace Unity.MP_FPS.UI
             var clientWorld = manager != null && manager.GhostGameObject != null ? manager.World : null;
             if (clientWorld != null && !clientWorld.IsCreated) clientWorld = null;
             if (clientWorld != _currentClientWorld) InitializeClientWorld(clientWorld);
-            if (_currentClientWorld == null || (!manager.IsDrafting && _inGameQuery.CalculateEntityCount() == 0))
+            if (_currentClientWorld == null ||
+                (!manager.IsDrafting && !manager.IsMatchEnded && _inGameQuery.CalculateEntityCount() == 0))
             {
                 UpdateScoreboardCursor(false);
                 CloseHeldCardDrawer();
@@ -292,20 +335,20 @@ namespace Unity.MP_FPS.UI
 
             _matchTimerLabel.text =
                 $"ROUND {manager.CurrentRound} — FIRST TO {manager.RoundWinsToWin} WINS";
+            _restartMatchButton.style.display = manager.CanLocalPlayerRestartMatch
+                ? DisplayStyle.Flex : DisplayStyle.None;
+            bool showRoundStart = manager.Phase == RoundPhase.Combat &&
+                Time.unscaledTime - manager.LastRoundStartedTime < 1.15f && !_scoreboardHeld;
+            _draftRoundStart.style.display = showRoundStart ? DisplayStyle.Flex : DisplayStyle.None;
+            if (manager.IsDrafting || manager.IsMatchEnded)
+                InGameHUD.UpdateKillHitMarker(_draftKillHitMarker, manager.LastLocalKillTime);
+            else
+                _draftKillHitMarker.style.display = DisplayStyle.None;
             if (manager.IsDrafting)
             {
                 UpdateScoreboardCursor(false);
                 CloseHeldCardDrawer();
-                if (!_cursorReleasedForDraft ||
-                    UnityEngine.Cursor.lockState != CursorLockMode.None ||
-                    !UnityEngine.Cursor.visible)
-                {
-                    // Reassert ownership because the respawn/spectator UI runs in
-                    // LateUpdate and may have changed cursor state during the frame
-                    // a late joiner receives their first catch-up offer.
-                    Utils.SetCursorVisible(true);
-                    _cursorReleasedForDraft = true;
-                }
+                ReleaseGameplayCursor();
                 ShowDraft(manager);
             }
             else if (manager.IsPreparingRound)
@@ -315,17 +358,24 @@ namespace Unity.MP_FPS.UI
             }
             else if (manager.IsMatchEnded)
             {
-                RestoreGameplayCursor();
+                if (manager.CanLocalPlayerRestartMatch)
+                {
+                    UpdateScoreboardCursor(false);
+                    ReleaseGameplayCursor();
+                }
+                else
+                    RestoreGameplayCursor();
                 ShowMatchEnded(manager);
             }
             else
             {
                 RestoreGameplayCursor();
-                ShowCombat();
+                ShowCombat(showRoundStart);
             }
 
             bool visible = _rootElement.style.display != DisplayStyle.None;
             UpdateScoreboardCursor(visible && _scoreboardHeld && !manager.IsDrafting &&
+                !manager.CanLocalPlayerRestartMatch &&
                 GameSettings.Instance != null && !GameSettings.Instance.IsPauseMenuOpen &&
                 !CardTestingPanelController.IsOpen);
             if (!visible) return;
@@ -340,83 +390,169 @@ namespace Unity.MP_FPS.UI
             _rootElement.style.display = DisplayStyle.Flex;
             _scoreTable.style.display = DisplayStyle.None;
             _draftPanel.style.display = DisplayStyle.Flex;
-            _draftTitleLabel.text = manager.IsOpeningDraft
-                ? "OPENING DRAFT — EVERY PLAYER CHOOSES A CARD"
-                : manager.IsLateJoinCatchUpDraft
-                    ? $"LATE-JOIN CATCH-UP — {manager.ActiveDraftPlayerName.ToUpperInvariant()} ONLY"
-                    : $"ROUND {manager.CurrentRound} COMPLETE — CHOOSE A CARD";
 
+            bool reveal = manager.IsRevealingPicks;
+            _draftPanel.EnableInClassList("draft-screen-revealing", reveal);
+            _draftSelection.style.display = reveal ? DisplayStyle.None : DisplayStyle.Flex;
+            _draftReveal.style.display = reveal ? DisplayStyle.Flex : DisplayStyle.None;
+            bool canPick = manager.ActiveDraftNetworkId == manager.LocalNetworkId &&
+                manager.LocalNetworkId >= 0;
+            _draftTitleLabel.text = reveal ? "UPGRADES REVEALED" :
+                canPick ? "CHOOSE YOUR UPGRADE" :
+                manager.IsLocalRoundWinner ? "YOU ARE MAGUS SUPREME" : "WAITING FOR PICKS";
+            int remaining = Mathf.CeilToInt(reveal ? manager.RevealSecondsRemaining : manager.DraftSecondsRemaining);
+            _draftTimerLabel.text = $"{remaining / 60:00}:{remaining % 60:00}";
+            _draftPlayerLabel.text = reveal ? $"Next round begins in {remaining}s" :
+                manager.IsLocalRoundWinner ? "Allow the lesser mages to choose their spells." :
+                manager.LocalPickLocked ? "Pick locked in" :
+                manager.IsOpeningDraft ? "All players are choosing simultaneously" :
+                "Players who lost the round are choosing";
+
+            if (reveal)
+            {
+                _draftProgress.style.width = Length.Percent(Mathf.Clamp01(manager.RevealSecondsRemaining / 5f) * 100f);
+                if (!_showingDraftReveal || _renderedRevealCount != manager.RevealedPicks.Count)
+                    RenderRevealedPicks(manager);
+                _showingDraftReveal = true;
+                return;
+            }
+
+            _showingDraftReveal = false;
             int offerHash = 17;
             for (int i = 0; i < _cardButtons.Length; i++)
-            {
                 offerHash = offerHash * 31 + manager.GetOfferedCardId(i);
-            }
-            if (_lastActiveDraftPlayerId != manager.ActiveDraftNetworkId ||
-                _lastOfferHash != offerHash)
+            bool newOffer = _lastDraftRevision != manager.DraftRevision ||
+                _lastActiveDraftPlayerId != manager.ActiveDraftNetworkId || _lastOfferHash != offerHash;
+            if (newOffer)
             {
                 _selectedCardId = -1;
+                SetSelectedCardDescription(null);
                 _lastActiveDraftPlayerId = manager.ActiveDraftNetworkId;
+                _lastDraftRevision = manager.DraftRevision;
                 _lastOfferHash = offerHash;
+                _nextDraftRosterRefresh = 0f;
             }
 
-            bool activeTurn = manager.ActiveDraftNetworkId >= 0;
-            if (activeTurn)
-            {
-                _draftPlayerLabel.text = manager.IsLocalDraftTurn
-                    ? manager.IsLateJoinCatchUpDraft
-                        ? "YOUR PRIVATE CATCH-UP PICK"
-                        : "YOUR PICK"
-                    : manager.IsLateJoinCatchUpDraft
-                        ? $"CATCH-UP FOR {manager.ActiveDraftPlayerName.ToUpperInvariant()} ONLY"
-                        : $"{manager.ActiveDraftPlayerName.ToUpperInvariant()} IS CHOOSING";
-                _draftTimerLabel.text =
-                    $"{Mathf.CeilToInt(manager.DraftSecondsRemaining)} SECONDS";
-                _draftHelpLabel.text = manager.IsLocalDraftTurn
-                    ? manager.IsOpeningDraft
-                        ? $"OPENING PICK • OFFER {manager.CurrentOfferPointTotal}/{manager.OfferPointBudget} POINTS • SELECT ONE CARD, THEN CHOOSE ITS TARGET"
-                        : manager.IsLateJoinCatchUpDraft
-                            ? $"PICK {manager.CatchUpPickNumber} OF {manager.CatchUpPickTotal} • OFFER {manager.CurrentOfferPointTotal}/{manager.OfferPointBudget} POINTS • CHOOSE AN ALLOWED TARGET"
-                            : $"OFFER {manager.CurrentOfferPointTotal}/{manager.OfferPointBudget} POINTS • SELECT ONE CARD, THEN CHOOSE ITS TARGET"
-                    : manager.IsOpeningDraft
-                        ? "EVERY PLAYER GETS ONE CARD BEFORE ROUND 1 • WAITING FOR THE ACTIVE PLAYER"
-                        : manager.IsLateJoinCatchUpDraft
-                            ? $"ONLY {manager.ActiveDraftPlayerName.ToUpperInvariant()} CAN PICK — CHOOSING A CARD AND TARGET"
-                            : "WEAPON CARDS CAN APPLY TO EITHER HAND • SELF CARDS APPLY TO YOU";
-            }
-            else
-            {
-                _draftPlayerLabel.text = "PICK LOCKED IN";
-                _draftTimerLabel.text = string.Empty;
-                _draftHelpLabel.text = "NEXT PLAYER...";
-            }
-
-            _draftPickResultLabel.text = manager.LastPickMessage;
             for (int i = 0; i < _cardButtons.Length; i++)
             {
-                int cardId = manager.GetOfferedCardId(i);
-                var definition = manager.GetCardDefinition(cardId);
-                bool visible = definition != null;
-                _cardButtons[i].style.display = visible
-                    ? DisplayStyle.Flex
-                    : DisplayStyle.None;
-                if (!visible) continue;
-                _cardButtons[i].text =
-                    $"{definition.DisplayName.ToUpperInvariant()}\n\n{definition.Description}\n\n{definition.Rarity.ToString().ToUpperInvariant()} • {definition.DraftPointCost} {(definition.DraftPointCost == 1 ? "POINT" : "POINTS")}";
-                _cardButtons[i].SetEnabled(manager.IsLocalDraftTurn && activeTurn);
-                _cardButtons[i].style.backgroundColor = cardId == _selectedCardId
-                    ? new Color(0.18f, 0.48f, 0.68f, 0.98f)
-                    : GetRarityColor(definition.Rarity);
+                int id = manager.GetOfferedCardId(i);
+                var card = manager.GetCardDefinition(id);
+                var button = _cardButtons[i];
+                button.style.display = card != null ? DisplayStyle.Flex : DisplayStyle.None;
+                if (card == null) continue;
+                if (newOffer)
+                {
+                    _draftCardNames[i].text = card.DisplayName;
+                    StyleDraftCard(button, card, _draftCardTypes[i]);
+                    _draftCardDetails[i].text = HeldCardStatText.DescribeDraft(card);
+                    _draftCardIcons[i].style.backgroundImage =
+                        new StyleBackground(CardPlaceholderSprites.Resolve(card));
+                }
+                button.SetEnabled(manager.IsLocalDraftTurn);
+                button.EnableInClassList("draft-selected", id == _selectedCardId);
             }
 
-            RefreshTargetButtons(manager);
+            if (Time.unscaledTime >= _nextDraftRosterRefresh)
+                RefreshDraftOpponents(manager);
+            _draftHelpLabel.text = manager.LocalPickLocked || !canPick
+                ? "Picks stay hidden until the reveal."
+                : "Choose a card, then lock in your selection.";
+            _draftLock.style.display = canPick ? DisplayStyle.Flex : DisplayStyle.None;
+            RefreshDraftLock(manager);
+        }
+
+        private static void StyleDraftCard(VisualElement tile, CardModifierDefinition card,
+            Label badge = null)
+        {
+            string type = HeldCardStatText.GetDraftType(card);
+            bool spell = type == "SPELL";
+            bool utility = type == "UTILITY";
+            tile.EnableInClassList("draft-type-spell", spell);
+            tile.EnableInClassList("draft-type-utility", utility);
+            tile.EnableInClassList("draft-type-self", !spell && !utility);
+            if (badge != null)
+                badge.text = spell ? "SPELL\nOrb upgrade" :
+                    utility ? "UTILITY\nUtility ability" : "SELF\nCaster upgrade";
+
+            var rim = tile.Q<DraftRarityGlow>();
+            if (rim == null)
+            {
+                rim = new DraftRarityGlow();
+                tile.Insert(0, rim);
+            }
+            rim.Rarity = card.Rarity;
+        }
+
+        private void RefreshDraftOpponents(LeaderboardManager manager)
+        {
+            _nextDraftRosterRefresh = Time.unscaledTime + 0.25f;
+            var scores = manager.GetScores();
+            var remaining = new HashSet<int>(_opponentStatuses.Keys);
+            foreach (var score in scores)
+            {
+                if (score.NetworkId == manager.LocalNetworkId) continue;
+                remaining.Remove(score.NetworkId);
+                if (!_opponentStatuses.TryGetValue(score.NetworkId, out var status))
+                {
+                    var row = new VisualElement();
+                    row.AddToClassList("draft-opponent");
+                    row.Add(new Label(score.PlayerName.ToString()));
+                    status = new Label();
+                    status.AddToClassList("draft-status");
+                    row.Add(status);
+                    _draftOpponents.Add(row);
+                    _opponentStatuses.Add(score.NetworkId, status);
+                }
+                bool ready = manager.HasLockedDraftPick(score.NetworkId);
+                status.text = ready ? "Ready" :
+                    manager.IsDraftParticipant(score.NetworkId) ? "Choosing" : "Sitting out";
+                status.EnableInClassList("draft-ready", ready);
+            }
+            foreach (int id in remaining)
+            {
+                _opponentStatuses[id].parent.RemoveFromHierarchy();
+                _opponentStatuses.Remove(id);
+            }
+        }
+
+        private void RenderRevealedPicks(LeaderboardManager manager)
+        {
+            _renderedRevealCount = manager.RevealedPicks.Count;
+            _draftRevealGrid.Clear();
+            _draftRevealGrid.EnableInClassList("draft-reveal-dense", _renderedRevealCount > 12);
+            foreach (var pick in manager.RevealedPicks)
+            {
+                bool isLocal = pick.NetworkId == manager.LocalNetworkId;
+                var card = manager.GetCardDefinition(pick.CardId);
+                var tile = new VisualElement();
+                tile.AddToClassList("draft-reveal-card");
+                tile.EnableInClassList("draft-selected", isLocal);
+                if (card != null)
+                    StyleDraftCard(tile, card);
+                var player = new Label(isLocal ? "You" : pick.PlayerName.ToString());
+                player.AddToClassList("draft-card-name");
+                tile.Add(player);
+                var icon = new VisualElement();
+                icon.AddToClassList("draft-icon");
+                if (card != null)
+                    icon.style.backgroundImage = new StyleBackground(CardPlaceholderSprites.Resolve(card));
+                tile.Add(icon);
+                var title = new Label(card?.DisplayName ?? "Upgrade");
+                title.AddToClassList("draft-card-name");
+                tile.Add(title);
+                if (isLocal)
+                    _draftRevealGrid.Insert(0, tile);
+                else
+                    _draftRevealGrid.Add(tile);
+            }
         }
 
         private static Color GetRarityColor(CardRarity rarity)
         {
             return rarity switch
             {
-                CardRarity.Rare => new Color(0.12f, 0.28f, 0.52f, 0.98f),
-                CardRarity.Epic => new Color(0.38f, 0.16f, 0.52f, 0.98f),
+                CardRarity.Rare => new Color(0.38f, 0.16f, 0.52f, 0.98f),
+                CardRarity.Epic => new Color(0.48f, 0.31f, 0.08f, 0.98f),
                 _ => new Color(0.14f, 0.22f, 0.30f, 0.96f)
             };
         }
@@ -442,17 +578,26 @@ namespace Unity.MP_FPS.UI
             _matchResultLabel.style.display = DisplayStyle.Flex;
             _matchRestartLabel.style.display = DisplayStyle.Flex;
             _matchResultLabel.text = $"MATCH WINNER: {manager.WinnerName}";
-            _matchRestartLabel.text =
-                $"NEW MATCH IN {Mathf.CeilToInt(manager.MatchRestartTimeRemaining)}";
+            _matchRestartLabel.text = manager.CanLocalPlayerRestartMatch
+                ? "Start a fresh match when you’re ready."
+                : "Waiting for the host to restart.";
+            UpdateLeaderboardUI();
         }
 
-        private void ShowCombat()
+        private void ShowCombat(bool showRoundStart)
         {
-            _scoreTable.style.display = DisplayStyle.Flex;
+            _scoreTable.style.display = _scoreboardHeld ? DisplayStyle.Flex : DisplayStyle.None;
             _draftPanel.style.display = DisplayStyle.None;
             _matchResultLabel.style.display = DisplayStyle.None;
             _matchRestartLabel.style.display = DisplayStyle.None;
-            _rootElement.style.display = _scoreboardHeld ? DisplayStyle.Flex : DisplayStyle.None;
+            _rootElement.style.display = _scoreboardHeld || showRoundStart ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        private void ReleaseGameplayCursor()
+        {
+            if (UnityEngine.Cursor.lockState != CursorLockMode.None || !UnityEngine.Cursor.visible)
+                Utils.SetCursorVisible(true);
+            _cursorReleasedForDraft = true;
         }
 
         private void RestoreGameplayCursor()
@@ -501,13 +646,7 @@ namespace Unity.MP_FPS.UI
                 var icon = new VisualElement();
                 icon.AddToClassList("held-card-icon");
                 icon.style.backgroundColor = GetRarityColor(card.Rarity);
-                if (card.Icon != null)
-                    icon.style.backgroundImage = new StyleBackground(card.Icon);
-                else
-                {
-                    icon.Add(new Label(GetCardBadge(card))
-                        { pickingMode = PickingMode.Ignore });
-                }
+                icon.style.backgroundImage = new StyleBackground(CardPlaceholderSprites.Resolve(card));
                 if (total > 1)
                 {
                     var count = new Label($"×{total}") { pickingMode = PickingMode.Ignore };
@@ -528,22 +667,16 @@ namespace Unity.MP_FPS.UI
         private static bool IsLocalPlayer(ScoreUiPlayerInfo player) =>
             player.PlayerId == LeaderboardManager.ClientInstance?.LocalNetworkId;
 
-        private static string GetCardBadge(CardModifierDefinition card)
-        {
-            string name = card.DisplayName.Trim();
-            return name.Length == 0 ? "?" : name.Substring(0, Mathf.Min(2, name.Length)).ToUpperInvariant();
-        }
-
         private void ShowHeldCardDetails(VisualElement icon, CardModifierDefinition card, int left, int right, int self)
         {
             _hoveredIcon = icon;
             _heldCardName.text = card.DisplayName.ToUpperInvariant();
-            _heldCardDetailIcon.text = card.Icon == null ? GetCardBadge(card) : string.Empty;
-            _heldCardDetailIcon.style.backgroundImage = card.Icon != null ? new StyleBackground(card.Icon) : StyleKeyword.None;
+            _heldCardDetailIcon.text = string.Empty;
+            _heldCardDetailIcon.style.backgroundImage = new StyleBackground(CardPlaceholderSprites.Resolve(card));
             var targets = new List<string>(3);
-            if (left > 0) targets.Add($"LEFT HAND ×{left}");
+            if (left > 0) targets.Add($"ORB ×{left}");
             if (right > 0) targets.Add($"RIGHT HAND ×{right}");
-            if (self > 0) targets.Add($"SELF ×{self}");
+            if (self > 0) targets.Add($"CASTER ×{self}");
             _heldCardStacks.text = string.Join("  •  ", targets);
             _heldCardDescription.text = card.Description;
             _heldCardStats.Clear();
@@ -576,33 +709,36 @@ namespace Unity.MP_FPS.UI
             int cardId = manager.GetOfferedCardId(index);
             if (manager.GetCardDefinition(cardId) == null) return;
             _selectedCardId = cardId;
-            RefreshTargetButtons(manager);
+            SetSelectedCardDescription(manager.GetCardDefinition(cardId)?.Description);
+            RefreshDraftLock(manager);
         }
 
-        private void SubmitTarget(ModifierTarget target)
+        private void SetSelectedCardDescription(string description)
+        {
+            bool hasDescription = !string.IsNullOrWhiteSpace(description);
+            _draftCardDescription.text = hasDescription ? description.Trim() : string.Empty;
+            _draftCardDescription.style.display = hasDescription ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        private void SubmitDraftPick()
         {
             var manager = LeaderboardManager.ClientInstance;
             if (manager == null || !manager.IsLocalDraftTurn || _selectedCardId <= 0)
                 return;
             var card = manager.GetCardDefinition(_selectedCardId);
+            ModifierTarget target = card?.DraftTarget ?? ModifierTarget.None;
             if (!manager.CanApplyDraftCardToTarget(card, target)) return;
             manager.RequestDraftPick(_selectedCardId, target);
             _draftHelpLabel.text = "SUBMITTING PICK...";
-            _leftTargetButton.SetEnabled(false);
-            _selfTargetButton.SetEnabled(false);
-            _rightTargetButton.SetEnabled(false);
+            _draftLock.SetEnabled(false);
         }
 
-        private void RefreshTargetButtons(LeaderboardManager manager)
+        private void RefreshDraftLock(LeaderboardManager manager)
         {
             var card = manager.GetCardDefinition(_selectedCardId);
-            bool canChoose = manager.IsLocalDraftTurn && card != null;
-            _leftTargetButton.SetEnabled(canChoose &&
-                manager.CanApplyDraftCardToTarget(card, ModifierTarget.LeftHand));
-            _selfTargetButton.SetEnabled(canChoose &&
-                manager.CanApplyDraftCardToTarget(card, ModifierTarget.Self));
-            _rightTargetButton.SetEnabled(canChoose &&
-                manager.CanApplyDraftCardToTarget(card, ModifierTarget.RightHand));
+            _draftLock.text = manager.LocalPickLocked ? "Locked In" : "Lock In";
+            _draftLock.SetEnabled(manager.IsLocalDraftTurn &&
+                manager.CanApplyDraftCardToTarget(card, card?.DraftTarget ?? ModifierTarget.None));
         }
 
         private void UpdateLeaderboardUI()

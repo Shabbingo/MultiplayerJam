@@ -446,9 +446,34 @@ namespace Unity.MP_FPS
             float now = Time.unscaledTime;
             float hitAge = now - (effects?.LastLocalHitTime ?? float.NegativeInfinity);
             float reflectAge = now - (effects?.LastLocalDeflectTime ?? float.NegativeInfinity);
-            ShowCombatConfirmation(m_CombatHitMarker, Mathf.Clamp01((0.22f - hitAge) / 0.12f));
+            var leaderboard = LeaderboardManager.ClientInstance;
+            bool showKill = leaderboard != null && !leaderboard.IsDrafting && !leaderboard.IsMatchEnded &&
+                UpdateKillHitMarker(m_CombatHitMarker, leaderboard.LastLocalKillTime);
+            if (!showKill)
+            {
+                m_CombatHitMarker.RemoveFromClassList("kill-hit-marker");
+                m_CombatHitMarker.style.scale = StyleKeyword.Null;
+                ShowCombatConfirmation(m_CombatHitMarker, Mathf.Clamp01((0.22f - hitAge) / 0.12f));
+            }
             ShowCombatConfirmation(m_CombatReflectConfirmation,
                 Mathf.Clamp01((0.8f - reflectAge) / 0.3f));
+        }
+
+        internal static bool UpdateKillHitMarker(Label marker, float killTime)
+        {
+            float age = Time.unscaledTime - killTime;
+            if (age >= 0.42f)
+            {
+                ShowCombatConfirmation(marker, 0f);
+                return false;
+            }
+
+            float pulse = Mathf.Sin(Mathf.Clamp01(age / 0.24f) * Mathf.PI);
+            float size = 1.05f + pulse * 0.45f;
+            marker.AddToClassList("kill-hit-marker");
+            marker.style.scale = new Scale(new Vector3(size, size, 1f));
+            ShowCombatConfirmation(marker, Mathf.Clamp01((0.42f - age) / 0.19f));
+            return true;
         }
 
         private static void ShowCombatConfirmation(Label label, float opacity)

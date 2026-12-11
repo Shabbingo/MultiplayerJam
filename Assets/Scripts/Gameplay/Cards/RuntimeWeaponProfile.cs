@@ -515,15 +515,15 @@ namespace Unity.MP_FPS.Cards
             bool tracksPlayers = homingStacks > 0 || workshopTracksPlayers;
             bool tracksAim = wireGuidedStacks > 0 || workshopTracksAim;
             bool isHoming = source.IsGuidedProjectile || tracksPlayers || tracksAim;
-            // Once the Homing card is present it owns player-tracking strength for
-            // either hand. Do not add the right weapon's strong live-aim guidance
-            // rate on top, otherwise its first Homing stack becomes nearly perfect.
-            float homingTurnSpeed = tracksPlayers
-                ? playerTurnSpeed + homingStacks * Mathf.Max(0f, tuning.AddedHomingTurnSpeed)
-                : tracksAim
-                    ? aimTurnSpeed + wireGuidedStacks * Mathf.Max(0f,
-                        tuning.WireGuidedTurnSpeed)
-                : source.IsGuidedProjectile
+            float playerTrackingSpeed = playerTurnSpeed +
+                homingStacks * Mathf.Max(0f, tuning.AddedHomingTurnSpeed);
+            float liveAimSpeed = aimTurnSpeed +
+                wireGuidedStacks * Mathf.Max(0f, tuning.WireGuidedTurnSpeed);
+            // Wire Guided supplies the steering rate on a combined shot;
+            // Homing's main contribution is a small bias to the target direction.
+            float homingTurnSpeed = tracksAim
+                ? liveAimSpeed + (tracksPlayers ? playerTrackingSpeed * 0.15f : 0f)
+                : tracksPlayers ? playerTrackingSpeed : source.IsGuidedProjectile
                     ? Mathf.Max(0f, source.GuidedTurnSpeed)
                     : 0f;
             int slowStacks = modifiers.GetStacks(CardModifierKind.SlowTarget, target);

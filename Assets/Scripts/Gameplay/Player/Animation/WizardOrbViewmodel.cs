@@ -21,6 +21,10 @@ namespace Unity.MP_FPS
         private Animator m_Animator;
         private int m_ActionLayer;
         private int m_PreviousCast = -1;
+        private bool m_PrimaryReleasePrepared;
+
+        internal bool CanSampleRelease => m_Animator && m_Animator.isActiveAndEnabled &&
+            m_ActionLayer >= 0 && m_Casts != null && m_Casts.Length > 0;
 
         private void Awake()
         {
@@ -30,7 +34,25 @@ namespace Unity.MP_FPS
 
         public void PlayCast()
         {
-            if (!m_Animator || m_ActionLayer < 0 || m_Casts == null || m_Casts.Length == 0)
+            PlayReleasePose(false);
+        }
+
+        internal void PreparePrimaryRelease()
+        {
+            PlayReleasePose(true);
+            m_PrimaryReleasePrepared = true;
+        }
+
+        internal void ConfirmPrimaryRelease()
+        {
+            if (!m_PrimaryReleasePrepared)
+                PlayCast();
+            m_PrimaryReleasePrepared = false;
+        }
+
+        private void PlayReleasePose(bool sampleImmediately)
+        {
+            if (!CanSampleRelease)
                 return;
 
             int index;
@@ -45,10 +67,10 @@ namespace Unity.MP_FPS
                 index = UnityEngine.Random.Range(0, m_Casts.Length);
             }
 
-            // The accepted shot launches immediately. Enter on the authored
-            // release pose so the hand, muzzle flash and projectile agree.
             var cast = m_Casts[index];
             m_Animator.Play(cast.State, m_ActionLayer, cast.Release);
+            if (sampleImmediately)
+                m_Animator.Update(0f);
             m_PreviousCast = index;
         }
     }

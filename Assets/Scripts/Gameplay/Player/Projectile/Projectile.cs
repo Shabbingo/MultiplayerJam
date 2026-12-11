@@ -396,7 +396,20 @@ namespace Unity.MP_FPS
         internal void EnableDefaultTracer(float speed)
         {
             var visuals = transform.Find("Visuals");
-            if (!visuals || !visuals.TryGetComponent<TrailRenderer>(out var trail)) return;
+            if (!visuals) return;
+            if (visuals.Find("Default Spell Trail") is { } particleTrail &&
+                particleTrail.TryGetComponent<ParticleSystem>(out var particles))
+            {
+                if (visuals.TryGetComponent<TrailRenderer>(out var legacyTrail))
+                {
+                    legacyTrail.emitting = false;
+                    legacyTrail.enabled = false;
+                }
+                if (!HasPendingVisualLaunch && !particles.isPlaying)
+                    particles.Play(false);
+                return;
+            }
+            if (!visuals.TryGetComponent<TrailRenderer>(out var trail)) return;
             trail.time = Mathf.Clamp(18f / Mathf.Max(1f, speed), 0.1f, 0.6f);
             if (!trail.enabled)
             {
@@ -442,6 +455,7 @@ namespace Unity.MP_FPS
             if (GhostGameObject.Role != MultiplayerRole.Server)
             {
                 if (GhostGameObject.Role == MultiplayerRole.ClientOwned &&
+                    !PlayerGhost.UsesOrbProjectileLaunch(projectileData.WeaponID) &&
                     !_trajectoryInitialized && projectileData.Age <= MaxRemoteHandLaunchAge &&
                     PlayerGhostManager.TryGetInstanceByRole(MultiplayerRole.ClientOwned, out var localManager) &&
                     localManager.TryGetPlayersByRole(MultiplayerRole.ClientOwned, out var localPlayers))
@@ -457,6 +471,7 @@ namespace Unity.MP_FPS
                     }
                 }
                 if (GhostGameObject.Role == MultiplayerRole.ClientProxy &&
+                    !PlayerGhost.UsesOrbProjectileLaunch(projectileData.WeaponID) &&
                     projectileData.Age <= MaxRemoteHandLaunchAge &&
                     projectileData.BounceCount == 0 &&
                     PlayerGhostManager.TryGetInstanceByRole(MultiplayerRole.ClientAll, out var manager) &&
@@ -549,18 +564,17 @@ namespace Unity.MP_FPS
                     .GetExistingSystemManaged<ServerPlayerMovementSystem>();
                 Vector3 liveAimPoint = default;
                 bool foundTarget = false;
-                if (movementSystem != null && projectileData.TracksPlayers != 0)
+                if (movementSystem != null && projectileData.TracksAim != 0)
+                {
+                    foundTarget = movementSystem.TryGetGuidedAimPoint(
+                        projectileData.OwnerNetworkId, transform.position, weaponData.GuidedTargetRange,
+                        projectileData.TracksPlayers != 0, out liveAimPoint);
+                }
+                else if (movementSystem != null && projectileData.TracksPlayers != 0)
                 {
                     foundTarget = movementSystem.TryGetNearestOpponentAimPoint(
                             projectileData.OwnerNetworkId,
                             transform.position,
-                            weaponData.GuidedTargetRange,
-                            out liveAimPoint);
-                }
-                else if (movementSystem != null && projectileData.TracksAim != 0)
-                {
-                    foundTarget = movementSystem.TryGetGuidedAimPoint(
-                            projectileData.OwnerNetworkId,
                             weaponData.GuidedTargetRange,
                             out liveAimPoint);
                 }

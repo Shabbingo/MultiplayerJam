@@ -22,6 +22,7 @@ namespace Unity.MP_FPS
 
         private void Awake()
         {
+            if (!enabled) return;
             var ringRootObject = new GameObject("AOE Range Rings");
             m_RingRoot = ringRootObject.transform;
             m_RingRoot.SetParent(transform, false);

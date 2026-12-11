@@ -3,33 +3,133 @@
 --- !u!114 &11400000
 MonoBehaviour:
   m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 8ea0d67bb85b448c8ea2f83f32a65fb1, type: 3}
   m_Name: Slow Target
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
+  m_IsWorkshopCard: 0
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 19
+    Enabled: 1
+    ExtraPellets: 0
+    SpreadDegrees: 0
+    MagazineDelta: 0
+    PullStrength: 0
+    DamageMultiplier: 0
+    IntervalMultiplier: 0
+    ReloadMultiplier: 0
+    StatMultiplier: 0
+    DownwardAcceleration: 0
+    BlastRadius: 0
+    ApplyOnce: 0
+    LinearStacking: 0
+    MinimumMultiplier: 0
+    BounceCount: 0
+    BounceRetention: 0
+    GrowthPerMetre: 0
+    PenetrationCount: 0
+    WallDamageRetention: 0
+    EffectStrength: 0.35
+    DurationSeconds: 2
+    BaseProjectileLifetime: 0
+    SecondaryRadius: 0
+    Force: 0
+    CooldownSeconds: 0
+    ForwardSpeed: 0
+    PushForce: 0
+    UpForce: 0
+    FrontDot: 0
+    MirageTint: {r: 0, g: 0, b: 0, a: 0}
+    MirageDistortion: 0
+    MirageOpacity: 0
+    MirageWobble: 0
+  - Kind: 3
+    Enabled: 1
+    ExtraPellets: 0
+    SpreadDegrees: 0
+    MagazineDelta: 0
+    PullStrength: 0
+    DamageMultiplier: 0
+    IntervalMultiplier: 0
+    ReloadMultiplier: 1.15
+    StatMultiplier: 0
+    DownwardAcceleration: 0
+    BlastRadius: 0
+    ApplyOnce: 0
+    LinearStacking: 0
+    MinimumMultiplier: 0
+    BounceCount: 0
+    BounceRetention: 0
+    GrowthPerMetre: 0
+    PenetrationCount: 0
+    WallDamageRetention: 0
+    EffectStrength: 0
+    DurationSeconds: 0
+    BaseProjectileLifetime: 0
+    SecondaryRadius: 0
+    Force: 0
+    CooldownSeconds: 0
+    ForwardSpeed: 0
+    PushForce: 0
+    UpForce: 0
+    FrontDot: 0
+    MirageTint: {r: 0, g: 0, b: 0, a: 0}
+    MirageDistortion: 0
+    MirageOpacity: 0
+    MirageWobble: 0
+  - Kind: 26
+    Enabled: 1
+    ExtraPellets: 0
+    SpreadDegrees: 0
+    MagazineDelta: 0
+    PullStrength: 0
+    DamageMultiplier: 0
+    IntervalMultiplier: 0
+    ReloadMultiplier: 0
+    StatMultiplier: 0
+    DownwardAcceleration: 0
+    BlastRadius: 0
+    ApplyOnce: 0
+    LinearStacking: 0
+    MinimumMultiplier: 0
+    BounceCount: 0
+    BounceRetention: 0
+    GrowthPerMetre: 0
+    PenetrationCount: 0
+    WallDamageRetention: 0
+    EffectStrength: 0.1
+    DurationSeconds: 0
+    BaseProjectileLifetime: 0
+    SecondaryRadius: 0
+    Force: 0
+    CooldownSeconds: 0
+    ForwardSpeed: 0
+    PushForce: 0
+    UpForce: 0
+    FrontDot: 0
+    MirageTint: {r: 0, g: 0, b: 0, a: 0}
+    MirageDistortion: 0
+    MirageOpacity: 0
+    MirageWobble: 0
   m_ParticleLayers:
   - Trigger: 1
     Prefab: {fileID: 2019784690544053151, guid: ede8af5d254c8ba4595eb60c7890cc26, type: 3}
     Offset: {x: 0, y: 0, z: 0}
     Scale: 0.85
     CleanupSeconds: 3
+    MatchAreaRadius: 0
+    AuthoredRadius: 0
   m_CardId: 6
-  m_UsesEffectRecipe: 1
-  m_WorkshopEffects:
-  - Kind: 19
-    Enabled: 1
-    EffectStrength: 0.35
-    DurationSeconds: 2
-  - Kind: 3
-    Enabled: 1
-    ReloadMultiplier: 1.15
-  - Kind: 26
-    Enabled: 1
-    EffectStrength: 0.1
-    DurationSeconds: 0
   m_DisplayName: Slow Target
-  m_Description: Hits slow the target by 35% for two seconds, but increase that hand's reload time by 15%.
-    Also grants +10% maximum health at all sizes per stack.
-  m_Icon: {fileID: 0}
+  m_Description: Hits slow the target by 35% for two seconds, but increase that hand's
+    reload time by 15%. Also grants +10% maximum health at all sizes per stack.
+  m_Icon: {fileID: 21300000, guid: 7a846898c9fc00545a4d15827de52938, type: 3}
   m_Rarity: 2
   m_BaseOfferWeight: 1
   m_Category: 2
@@ -37,4 +137,33 @@ MonoBehaviour:
   m_AllowedTargets: 3
   m_ValuePerStack: 0.35
   m_EffectDurationSeconds: 2
+  m_EffectRadiusMetres: 0
+  m_SecondaryEffectRadiusMetres: 0
+  m_DamagePercentPerStack: 0
+  m_AreaDamagePerStack: 0
+  m_BaseDamageMultiplier: 1
+  m_FireIntervalMultiplierPerStack: 1
+  m_MovementSpeedMultiplierPerStack: 1
+  m_IncomingDamageMultiplierPerStack: 1
   m_ReloadTimeMultiplierPerStack: 1.15
+  m_MinimumReloadMultiplier: 0.25
+  m_MagazineDeltaPerStack: 0
+  m_ProjectileScalePerStack: 0
+  m_ProjectileSpeedMultiplierPerStack: 1
+  m_ProjectileGravityPerStack: 0
+  m_ProjectileScaleMultiplierPerStack: 1
+  m_AoeRadiusAdjustmentPerStack: 0
+  m_ExplosionRadiusMultiplierPerStack: 1
+  m_ScatterHalfAngleDegrees: 7.5
+  m_BounceVelocityRetention: 1
+  m_DamageReductionPercent: 0
+  m_TeleportFreezeSeconds: 0.1
+  m_UtilityCooldownSeconds: 0
+  m_UtilityForwardSpeed: 18
+  m_UtilityPushForce: 12
+  m_UtilityUpForce: 8
+  m_UtilityFrontDot: 0.35
+  m_UtilityMirageTint: {r: 0.35, g: 0.85, b: 1, a: 1}
+  m_UtilityMirageDistortion: 0.012
+  m_UtilityMirageOpacity: 0.78
+  m_UtilityMirageWobble: 0.009

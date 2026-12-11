@@ -53,7 +53,7 @@ MonoBehaviour:
   m_CardId: 27
   m_DisplayName: More Health
   m_Description: More Health 25%
-  m_Icon: {fileID: 0}
+  m_Icon: {fileID: 21300000, guid: c7762a57c7cacbc42ab4b091754e5f3d, type: 3}
   m_Rarity: 2
   m_BaseOfferWeight: 1
   m_Category: 7

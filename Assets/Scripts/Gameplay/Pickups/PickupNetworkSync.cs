@@ -9,6 +9,7 @@ namespace Unity.MP_FPS
     public interface INetworkPickupState
     {
         void ApplyNetworkAvailability(bool available);
+        void ResetForMatch();
     }
 
     public struct PickupAvailabilityRpc : IRpcCommand
@@ -82,6 +83,16 @@ namespace Unity.MP_FPS
         internal static bool TryDequeueServerBroadcast(out PickupAvailabilityRpc state)
         {
             return ServerBroadcastQueue.TryDequeue(out state);
+        }
+
+        internal static void ResetMatch()
+        {
+            ServerBroadcastQueue.Clear();
+            foreach (var (pickupId, pickup) in Pickups)
+            {
+                pickup.ResetForMatch();
+                BroadcastFromServer(pickupId, true);
+            }
         }
 
         internal static void Apply(in PickupAvailabilityRpc state)

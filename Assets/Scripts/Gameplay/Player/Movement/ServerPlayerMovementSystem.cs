@@ -238,7 +238,23 @@ namespace Unity.MP_FPS
         protected override void OnDestroy()
         {
             m_ProcessedClientInputCommands.Dispose();
+            ResetMatchCombatState();
+
+            var query = GetEntityQuery(typeof(PlayerControllerLink));
+            foreach (var entity in query.ToEntityArray(Allocator.Temp))
+            {
+                var controllerLink = SystemAPI.ManagedAPI.GetComponent<PlayerControllerLink>(entity);
+                controllerLink.Controller = null;
+                EntityManager.SetComponentData(entity, controllerLink);
+            }
+
+            base.OnDestroy();
+        }
+
+        internal void ResetMatchCombatState()
+        {
             m_LagCompensatedHitboxes.Clear();
+            m_GuidedAimRays.Clear();
             m_ForcedFullSizeTimers.Clear();
             m_ForcedFullSizeEntitiesScratch.Clear();
             m_PendingSelfGrowthChecks.Clear();
@@ -250,6 +266,7 @@ namespace Unity.MP_FPS
             m_ReflectPlayersScratch.Clear();
             m_SecondChanceUsesConsumed.Clear();
             m_SecondChanceInvulnerabilityTimers.Clear();
+            m_SecondChanceRound = -1;
             m_ConservationCooldownTimers.Clear();
             m_HeavyFootedTriggeredThisAirborne.Clear();
             m_ChargeActivationTicks.Clear();
@@ -257,16 +274,6 @@ namespace Unity.MP_FPS
             m_PlayerEntitiesByNetworkId.Clear();
             m_RuntimeAreaHitEntities.Clear();
             m_BleedEffects.Clear();
-
-            var query = GetEntityQuery(typeof(PlayerControllerLink));
-            foreach (var entity in query.ToEntityArray(Allocator.Temp))
-            {
-                var controllerLink = SystemAPI.ManagedAPI.GetComponent<PlayerControllerLink>(entity);
-                controllerLink.Controller = null;
-                EntityManager.SetComponentData(entity, controllerLink);
-            }
-
-            base.OnDestroy();
         }
 
         protected override void OnUpdate()
@@ -713,15 +720,8 @@ namespace Unity.MP_FPS
 
                             float3 eyePosition = playerGhost.CameraTarget.position;
                             float3 aimDirection = math.mul(aimRotation, new float3(0, 0, 1));
-                            // Keep aim centered on the crosshair, but originate each ability
-                            // from its matching hand: primary/left, secondary/right.
-                            float3 handShotOffset = playerGhost.GetScaledHandShotOffset(
-                                abilityWeaponId);
-                            float3 shotOriginPosition = eyePosition +
-                                                        math.mul(aimRotation, handShotOffset);
-                            shotOriginPosition = playerGhost.ApplyShotOriginClearance(
-                                shotOriginPosition,
-                                abilityWeaponId);
+                            float3 shotOriginPosition = playerGhost.ResolveProjectileLaunchOrigin(
+                                eyePosition, aimRotation, abilityWeaponId);
                             float launchSpeed = runtimeProfile.ProjectileSpeed;
                             float downwardAcceleration =
                                 runtimeProfile.ProjectileDownwardAcceleration;
@@ -918,11 +918,8 @@ namespace Unity.MP_FPS
                                             targetPoint = eyePosition + (float3)shotDirection * targetRange;
                                         }
 
-                                        // Use calculated shotOriginPosition for direction calculation
-                                        Vector3 directionToTarget =
-                                            downwardAcceleration > 0f
-                                            ? shotDirection
-                                            : (targetPoint - (Vector3)shotOriginPosition).normalized;
+                                        Vector3 directionToTarget = ProjectileShotBuilder.ResolveLaunchDirection(
+                                            shotOriginPosition, targetPoint, shotDirection, downwardAcceleration);
                                         ProjectileShotSpec shotSpec = ProjectileShotBuilder.Build(
                                             directionToTarget, launchSpeed,
                                             downwardAcceleration, shotTick, shooterNetworkId,
@@ -982,7 +979,7 @@ namespace Unity.MP_FPS
                                             SignedSizeDelta = shotSignedSizeDelta,
                                             IsHoming = runtimeProfile.IsHoming ? (byte)1 : (byte)0,
                                             HasHomingTarget = runtimeProfile.IsHoming &&
-                                                !runtimeProfile.TracksPlayers ? (byte)1 : (byte)0,
+                                                (runtimeProfile.TracksAim || !runtimeProfile.TracksPlayers) ? (byte)1 : (byte)0,
                                             TracksPlayers = runtimeProfile.TracksPlayers ? (byte)1 : (byte)0,
                                             TracksAim = runtimeProfile.TracksAim ? (byte)1 : (byte)0,
                                             HomingTurnSpeed = runtimeProfile.HomingTurnSpeed,
@@ -2937,7 +2934,8 @@ namespace Unity.MP_FPS
                    (1f - Mathf.Clamp01(reduction));
         }
 
-        public bool TryGetGuidedAimPoint(int ownerNetworkId, float range, out Vector3 targetPoint)
+        public bool TryGetGuidedAimPoint(int ownerNetworkId, Vector3 projectilePosition,
+            float range, bool applyHomingAssist, out Vector3 targetPoint)
         {
             if (!m_GuidedAimRays.TryGetValue(ownerNetworkId, out var aimRay))
             {
@@ -2956,13 +2954,34 @@ namespace Unity.MP_FPS
                 targetPoint = aimRay.Origin + aimRay.Direction * range;
             }
 
+            if (applyHomingAssist && TryFindOpponentAimPoint(ownerNetworkId, projectilePosition,
+                    range, aimRay, out Vector3 mage, out float assistWeight))
+            {
+                Vector3 toAim = targetPoint - projectilePosition;
+                Vector3 toMage = mage - projectilePosition;
+                if (toAim.sqrMagnitude > 0.0001f && toMage.sqrMagnitude > 0.0001f &&
+                    Vector3.Dot(toAim, toMage) > 0f)
+                {
+                    Vector3 fromProjectile = Vector3.Slerp(toAim.normalized, toMage.normalized, assistWeight);
+                    targetPoint = projectilePosition + fromProjectile *
+                        Mathf.Min(toAim.magnitude, toMage.magnitude);
+                }
+            }
+
             return true;
         }
 
         public bool TryGetNearestOpponentAimPoint(int ownerNetworkId,
             Vector3 projectilePosition, float range, out Vector3 targetPoint)
+            => TryFindOpponentAimPoint(ownerNetworkId, projectilePosition, range, null,
+                out targetPoint, out _);
+
+        private bool TryFindOpponentAimPoint(int ownerNetworkId, Vector3 projectilePosition,
+            float range, GuidedAimRay? assistAim, out Vector3 targetPoint, out float assistWeight)
         {
-            float bestDistanceSq = Mathf.Max(1f, range) * Mathf.Max(1f, range);
+            float rangeSquared = Mathf.Max(1f, range) * Mathf.Max(1f, range);
+            float bestDistanceSq = rangeSquared;
+            assistWeight = 0f;
             bool found = false;
             targetPoint = default;
             foreach (var pair in m_PlayerEntitiesByNetworkId)
@@ -3006,7 +3025,25 @@ namespace Unity.MP_FPS
                         .Position + new float3(0f, 0.5f, 0f);
                 }
                 float distanceSq = (candidate - projectilePosition).sqrMagnitude;
-                if (distanceSq >= bestDistanceSq) continue;
+                if (distanceSq >= rangeSquared) continue;
+                float weight = 0f;
+                if (assistAim is GuidedAimRay aim)
+                {
+                    Vector3 toMage = candidate - aim.Origin;
+                    weight = GetGuidedAssistWeight(aim.Direction, toMage);
+                    if (weight <= 0f || weight < assistWeight ||
+                        (weight == assistWeight && distanceSq >= bestDistanceSq))
+                        continue;
+                    if (UnityEngine.Physics.Raycast(aim.Origin, toMage.normalized,
+                            Mathf.Max(0f, toMage.magnitude - 0.025f), s_ShootableLayerMask,
+                            QueryTriggerInteraction.Ignore))
+                        continue;
+                }
+                else if (distanceSq >= bestDistanceSq)
+                {
+                    continue;
+                }
+
                 float distance = Mathf.Sqrt(distanceSq);
                 float obstructionDistance = Mathf.Max(0f, distance - 0.025f);
                 if (obstructionDistance > 0f &&
@@ -3020,11 +3057,21 @@ namespace Unity.MP_FPS
                     continue;
                 }
                 bestDistanceSq = distanceSq;
+                assistWeight = weight;
                 targetPoint = candidate;
                 found = true;
             }
 
             return found;
+        }
+
+        internal static float GetGuidedAssistWeight(Vector3 aimDirection, Vector3 toMage)
+        {
+            const float AssistConeDot = 0.97815f; // 12 degrees off the crosshair
+            const float PeakAssist = 0.28f;
+            float alignment = Vector3.Dot(aimDirection.normalized, toMage.normalized);
+            float closeness = Mathf.InverseLerp(AssistConeDot, 1f, alignment);
+            return Mathf.SmoothStep(0f, PeakAssist, closeness);
         }
 
         public void ApplyWeaponResizeEffect(Entity targetEntity, WeaponData weaponData,

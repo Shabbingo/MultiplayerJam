@@ -261,6 +261,7 @@ namespace Unity.MP_FPS.Cards
         [SerializeField, Min(1)] private int m_CardId = 1;
         [SerializeField] private string m_DisplayName = "New Modifier";
         [SerializeField, TextArea] private string m_Description;
+        [SerializeField, TextArea(2, 4)] private string m_DraftTextOverride;
         [SerializeField] private Sprite m_Icon;
 
         [Header("Drafting")]
@@ -338,6 +339,7 @@ namespace Unity.MP_FPS.Cards
         public int CardId => m_CardId;
         public string DisplayName => m_DisplayName;
         public string Description => m_Description;
+        public string DraftTextOverride => m_DraftTextOverride;
         public Sprite Icon => m_Icon;
         public CardRarity Rarity => m_Rarity;
         public int DraftPointCost => m_Rarity switch
@@ -358,6 +360,9 @@ namespace Unity.MP_FPS.Cards
         };
         public CardModifierKind Kind => m_Kind;
         public ModifierTarget AllowedTargets => m_AllowedTargets;
+        public ModifierTarget DraftTarget => Allows(ModifierTarget.Self)
+            ? ModifierTarget.Self
+            : Allows(ModifierTarget.LeftHand) ? ModifierTarget.LeftHand : ModifierTarget.None;
         public float ValuePerStack => TryGetUtilityEffect(out var effect) ? effect.EffectStrength : m_ValuePerStack;
         public float EffectDurationSeconds => TryGetUtilityEffect(out var effect) ? effect.DurationSeconds : m_EffectDurationSeconds;
         public float EffectRadiusMetres => m_EffectRadiusMetres;
@@ -455,13 +460,11 @@ namespace Unity.MP_FPS.Cards
             m_UtilityMirageWobble = Mathf.Clamp(m_UtilityMirageWobble,
                 0f, 0.04f);
 
-            // Weapon modifiers are assigned to one hand chosen by the player.
             if (m_Kind is CardModifierKind.BulletSize or
                 CardModifierKind.BulletSpeed or
                 CardModifierKind.BulletGrowth)
             {
-                m_AllowedTargets = ModifierTarget.LeftHand |
-                                   ModifierTarget.RightHand;
+                m_AllowedTargets = ModifierTarget.LeftHand;
             }
             else if (m_Kind == CardModifierKind.ExtraResizeCharge)
             {

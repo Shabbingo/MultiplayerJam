@@ -89,7 +89,7 @@ MonoBehaviour:
   m_Description: 'Adds 25 degrees per second of player-tracking turn speed to the
     selected hand. Bullets travel at 50% speed per stack so they have more time to
     home. '
-  m_Icon: {fileID: 0}
+  m_Icon: {fileID: 21300000, guid: 13f3694a607cac34a806c16a09a6bec1, type: 3}
   m_Rarity: 3
   m_BaseOfferWeight: 1
   m_Category: 2

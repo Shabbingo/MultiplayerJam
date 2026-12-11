@@ -109,6 +109,14 @@ namespace Unity.MP_FPS
             SetVisualsVisible(available);
         }
 
+        public void ResetForMatch()
+        {
+            m_ServerAvailable = true;
+            m_ServerRespawnTime = 0f;
+            m_NextUnavailableSyncTime = 0f;
+            SetVisualsVisible(true);
+        }
+
         private void SetVisualsVisible(bool visible)
         {
             foreach (var pickupRenderer in m_Renderers)

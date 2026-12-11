@@ -77,9 +77,7 @@ namespace Unity.MP_FPS.Cards
         public static bool HasAvailableTarget(CardModifierDefinition card,
             in PlayerModifierStacks owned)
         {
-            return IsAvailable(card, ModifierTarget.LeftHand, in owned) ||
-                   IsAvailable(card, ModifierTarget.RightHand, in owned) ||
-                   IsAvailable(card, ModifierTarget.Self, in owned);
+            return card != null && IsAvailable(card, card.DraftTarget, in owned);
         }
 
         public static int CalculateHandScore(CardModifierCatalog catalog,
@@ -265,8 +263,7 @@ namespace Unity.MP_FPS.Cards
                 return 1d;
             }
 
-            bool canTargetAHand = card.Allows(ModifierTarget.LeftHand) ||
-                                  card.Allows(ModifierTarget.RightHand);
+            bool canTargetAHand = card.DraftTarget == ModifierTarget.LeftHand;
             return canTargetAHand
                 ? Mathf.Max(0f, openingHandWeightMultiplier)
                 : Mathf.Max(0f, openingSelfWeightMultiplier);

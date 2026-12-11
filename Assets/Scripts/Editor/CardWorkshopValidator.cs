@@ -138,14 +138,14 @@ namespace Unity.MP_FPS.Cards.EditorTools
                     "Card display name is empty.", card));
             }
 
-            if (card.AllowedTargets == ModifierTarget.None)
+            if (card.DraftTarget == ModifierTarget.None)
             {
                 issues.Add(new CardWorkshopIssue(
                     CardWorkshopIssueSeverity.Error,
-                    $"'{card.DisplayName}' has no allowed target.", card));
+                    $"'{card.DisplayName}' needs an Orb or Caster draft target.", card));
             }
 
-            if (!IsUtility(card.Kind))
+            if (!IsUtility(card.Kind) && !card.TryGetUtilityEffect(out _))
             {
                 return;
             }
@@ -158,11 +158,11 @@ namespace Unity.MP_FPS.Cards.EditorTools
                     "Utility category.", card));
             }
 
-            if (card.AllowedTargets != ModifierTarget.Self)
+            if (card.DraftTarget != ModifierTarget.Self)
             {
                 issues.Add(new CardWorkshopIssue(
                     CardWorkshopIssueSeverity.Error,
-                    $"Utility card '{card.DisplayName}' must target Self " +
+                    $"Utility card '{card.DisplayName}' must target Caster " +
                     "only.", card));
             }
 

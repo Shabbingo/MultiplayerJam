@@ -61,7 +61,7 @@ MonoBehaviour:
   m_DisplayName: Armour Piercing
   m_Description: 'Projectiles pass through one wall per stack. Each wall passed reduces
     that shot''s remaining damage by 50%. '
-  m_Icon: {fileID: 0}
+  m_Icon: {fileID: 21300000, guid: 879c66a9b7c4cbb46ba211367c0a74b9, type: 3}
   m_Rarity: 2
   m_BaseOfferWeight: 1
   m_Category: 1

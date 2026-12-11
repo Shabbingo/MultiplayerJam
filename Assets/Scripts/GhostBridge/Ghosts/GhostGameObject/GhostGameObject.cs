@@ -647,6 +647,10 @@ public class GhostGameObject : MonoBehaviour
 
     public void BroadcastRPC<T>(T rpcCommand)
         where T : unmanaged, IRpcCommand
+        => SendServerRpc(rpcCommand, Entity.Null);
+
+    public void SendServerRpc<T>(T rpcCommand, Entity targetConnection)
+        where T : unmanaged, IRpcCommand
     {
         Debug.Assert(UpdateEntityCommandBuffer.IsCreated, "BroadcastRPC is only valid during an update");
 
@@ -654,7 +658,10 @@ public class GhostGameObject : MonoBehaviour
         {
             var rpcEntity = UpdateEntityCommandBuffer.CreateEntity();
             UpdateEntityCommandBuffer.AddComponent(rpcEntity, (T)rpcCommand);
-            UpdateEntityCommandBuffer.AddComponent(rpcEntity, new SendRpcCommandRequest());
+            UpdateEntityCommandBuffer.AddComponent(rpcEntity, new SendRpcCommandRequest
+            {
+                TargetConnection = targetConnection
+            });
         }
         else
         {

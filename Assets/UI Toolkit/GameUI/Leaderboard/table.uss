@@ -26,6 +26,22 @@
     -unity-font-style: bold;
 }
 
+.restart-match-button {
+    display: none;
+    align-self: center;
+    min-height: 36px;
+    margin: 0 0 12px;
+    padding: 0 18px;
+    background-color: rgb(255, 170, 40);
+    border-color: rgb(255, 201, 111);
+    color: rgb(15, 22, 30);
+    -unity-font-style: bold;
+}
+
+.restart-match-button:hover {
+    background-color: rgb(255, 201, 111);
+}
+
 .slim-score-header, .slim-score-row {
     flex-direction: row;
     align-items: stretch;
@@ -265,4 +281,265 @@
     white-space: normal;
     color: rgb(246, 239, 221);
     font-size: 12px;
+}
+
+.draft-screen {
+    display: none;
+    width: 94%;
+    max-width: 1200px;
+    padding: 22px;
+    background-color: #191e27;
+    border-radius: 16px;
+}
+.draft-title {
+    font-size: 30px;
+    color: #f5f7fc;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+.draft-screen.draft-screen-revealing {
+    max-width: 1440px;
+}
+.draft-clock {
+    font-size: 46px;
+    color: #edbb64;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+.draft-subtitle {
+    color: #b4c1d3;
+    -unity-text-align: middle-center;
+    white-space: normal;
+    margin-bottom: 9px;
+}
+.draft-selection, .draft-card-grid, .draft-reveal-grid {
+    flex-direction: row;
+}
+.draft-main {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+}
+.draft-card-grid, .draft-reveal-grid {
+    flex-wrap: wrap;
+    justify-content: center;
+}
+.draft-sidebar {
+    width: 190px;
+    margin-left: 12px;
+}
+.draft-sidebar-title {
+    color: #b4c1d3;
+    margin-bottom: 6px;
+    -unity-font-style: bold;
+}
+.draft-card, .draft-reveal-card, .draft-opponent {
+    background-color: #2b3443;
+    color: #f5f7fc;
+    border-color: #536278;
+    border-width: 1px;
+    border-radius: 9px;
+    padding: 8px;
+    margin: 4px;
+}
+.draft-card, .draft-reveal-card {
+    width: 140px;
+    min-height: 116px;
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+.draft-card {
+    margin: 6px;
+    scale: 1;
+    translate: 0 0;
+    transition-duration: 0.12s;
+    transition-timing-function: ease-out;
+}
+.draft-card:enabled:hover {
+    scale: 1.06;
+    translate: 0 -3px;
+}
+.draft-card.draft-selected {
+    scale: 1.035;
+    translate: 0 -2px;
+}
+.draft-card.draft-selected:disabled {
+    opacity: 1;
+}
+.draft-selected-label {
+    visibility: hidden;
+    height: 17px;
+    margin-top: 5px;
+    color: #1c2430;
+    background-color: #fff1c9;
+    border-radius: 4px;
+    font-size: 11px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+.draft-card.draft-selected .draft-selected-label {
+    visibility: visible;
+}
+.draft-selection-outline {
+    display: none;
+    position: absolute;
+    left: 3px;
+    right: 3px;
+    top: 3px;
+    bottom: 3px;
+    border-width: 2px;
+    border-color: #fff1c9;
+    border-radius: 6px;
+}
+.draft-card.draft-selected .draft-selection-outline {
+    display: flex;
+}
+.draft-reveal-card {
+    padding: 6px;
+}
+.draft-reveal-card .draft-icon {
+    height: 44px;
+}
+.draft-reveal-grid.draft-reveal-dense .draft-reveal-card {
+    width: 104px;
+    min-height: 0;
+    margin: 3px;
+    padding: 4px;
+}
+.draft-reveal-grid.draft-reveal-dense .draft-icon {
+    height: 28px;
+}
+.draft-reveal-grid.draft-reveal-dense .draft-card-name {
+    font-size: 11px;
+}
+.draft-card.draft-selected .draft-card-name,
+.draft-reveal-card.draft-selected .draft-card-name {
+    color: #ffe8ac;
+}
+.draft-card-name {
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    white-space: normal;
+    color: #f5f7fc;
+}
+.draft-card-type {
+    font-size: 14px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    white-space: normal;
+    padding: 5px 3px;
+    margin-bottom: 7px;
+    border-radius: 5px;
+    color: #111823;
+}
+.draft-type-spell {
+    background-color: #213e54;
+}
+.draft-type-utility {
+    background-color: #402958;
+}
+.draft-type-self {
+    background-color: #254939;
+}
+.draft-type-spell .draft-card-type {
+    background-color: #8bd6ff;
+}
+.draft-type-utility .draft-card-type {
+    background-color: #e2b6ff;
+}
+.draft-type-self .draft-card-type {
+    background-color: #a4e8bc;
+}
+.draft-card.draft-selected .draft-card-type {
+    border-width: 2px;
+    border-color: #fff1c9;
+    padding: 3px 1px;
+}
+.draft-rarity-glow {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+}
+.draft-card-stats {
+    color: #c4d4e9;
+    font-size: 12px;
+    white-space: normal;
+    -unity-text-align: middle-center;
+    margin-top: 10px;
+}
+.draft-card-description {
+    display: none;
+    margin: 8px 6px;
+    padding: 9px 12px;
+    background-color: #232b38;
+    border-left-width: 3px;
+    border-left-color: #edbb64;
+    border-radius: 5px;
+    color: #e2e9f3;
+    font-size: 14px;
+    -unity-text-align: middle-center;
+    white-space: normal;
+}
+.draft-icon {
+    height: 52px;
+    background-color: #3a475a;
+    border-radius: 6px;
+    margin-bottom: 6px;
+    -unity-background-scale-mode: scale-to-fit;
+}
+.draft-status {
+    color: #edbb64;
+}
+.draft-status.draft-ready {
+    color: #93dfbf;
+}
+.draft-lock {
+    height: 42px;
+    margin: 8px 4px 0;
+    border-radius: 20px;
+    color: #191e27;
+    background-color: #edbb64;
+    -unity-font-style: bold;
+}
+.draft-lock:disabled {
+    color: #b4c1d3;
+    background-color: #303744;
+}
+.draft-scroll {
+    max-height: 250px;
+}
+.draft-progress-track {
+    height: 6px;
+    margin-top: 12px;
+    background-color: #364359;
+    border-radius: 3px;
+}
+.draft-progress {
+    height: 6px;
+    background-color: #edbb64;
+    border-radius: 3px;
+}
+.draft-start {
+    display: none;
+    position: absolute;
+    top: 24%;
+    align-items: center;
+    padding: 18px 42px;
+    background-color: #191e27;
+    border-radius: 12px;
+}
+#draft-kill-hit-marker {
+    display: none;
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    translate: -50% -50%;
+    margin: 0;
+    padding: 0;
+    font-size: 40px;
+    -unity-font-style: bold;
+    color: #ff4848;
+    text-shadow: 0 0 6px #ff3030;
 }

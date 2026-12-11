@@ -20,6 +20,8 @@ namespace Unity.MP_FPS.UI
         private VisualElement _rootElement;
         private VisualElement _actionFeedContainer;
 
+        internal void ClearMatchMessages() => _actionFeedContainer?.Clear();
+
         private void Awake()
         {
             if (Instance != null && Instance != this)

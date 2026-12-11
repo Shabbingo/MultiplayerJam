@@ -314,11 +314,9 @@ namespace Unity.MP_FPS
             var targets = new VisualElement();
             targets.AddToClassList("card-test-targets");
             AddTargetControls(targets, card, ModifierTarget.LeftHand,
-                "LEFT", in modifiers);
-            AddTargetControls(targets, card, ModifierTarget.RightHand,
-                "RIGHT", in modifiers);
+                "ORB", in modifiers);
             AddTargetControls(targets, card, ModifierTarget.Self,
-                "SELF", in modifiers);
+                "CASTER", in modifiers);
             row.Add(targets);
             return row;
         }

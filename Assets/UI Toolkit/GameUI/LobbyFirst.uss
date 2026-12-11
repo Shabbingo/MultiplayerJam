@@ -175,6 +175,7 @@
 .lf-live-lobby {
     color: rgb(234, 244, 255);
     padding: 20px;
+    max-width: 94%;
 }
 .lf-hidden {
     display: none;

@@ -237,6 +237,10 @@ namespace Unity.MP_FPS
         private Transform m_FirstPersonLeftHandShotOrigin;
         private Transform m_FirstPersonRightHandShotOrigin;
         private bool m_UsesOrbViewmodel;
+        private WizardOrbViewmodel m_OrbViewmodel;
+        private uint m_PreparedOrbAfterShotTick;
+        private float m_PreparedOrbReleaseTime = float.NegativeInfinity;
+        private Vector3 m_PreparedOrbReleasePoint;
         private Vector3 m_FirstPersonViewmodelBasePosition;
         private readonly Dictionary<uint, Task<FirstPersonLaunchPose>> m_FirstPersonLaunches = new();
         private readonly Queue<uint> m_FirstPersonLaunchTicks = new();
@@ -701,6 +705,37 @@ namespace Unity.MP_FPS
             return GetHandShotOffset(weaponId) * playerScale;
         }
 
+        public Vector3 ResolveProjectileLaunchOrigin(Vector3 eyePosition,
+            quaternion aimRotation, uint weaponId)
+        {
+            float3 offset = GetScaledHandShotOffset(WeaponManager.SecondaryWeaponId);
+            return ApplyShotOriginClearance((float3)eyePosition + math.mul(aimRotation, offset), weaponId);
+        }
+
+        internal bool CanSampleOrbRelease => m_OrbViewmodel != null &&
+            m_OrbViewmodel.CanSampleRelease && m_FirstPersonRightHandShotOrigin != null;
+
+        internal Vector3 CaptureOrbProjectileLaunchOrigin(Vector3 eyePosition, quaternion aimRotation,
+            uint lastShotTick)
+        {
+            if (!CanSampleOrbRelease)
+                return ResolveProjectileLaunchOrigin(eyePosition, aimRotation, WeaponManager.PrimaryWeaponId);
+
+            float now = Time.unscaledTime;
+            if (m_PreparedOrbAfterShotTick == lastShotTick && now - m_PreparedOrbReleaseTime < 0.25f)
+                return m_PreparedOrbReleasePoint;
+
+            m_OrbViewmodel.PreparePrimaryRelease();
+            Vector3 releasePoint = ProjectViewmodelEffectToWorld(m_FirstPersonRightHandShotOrigin.position);
+            m_PreparedOrbReleasePoint = ApplyShotOriginClearance(releasePoint, WeaponManager.PrimaryWeaponId);
+            m_PreparedOrbAfterShotTick = lastShotTick;
+            m_PreparedOrbReleaseTime = now;
+            return m_PreparedOrbReleasePoint;
+        }
+
+        internal static bool UsesOrbProjectileLaunch(uint weaponId) =>
+            weaponId != WeaponManager.SecondaryWeaponId;
+
         public Vector3 ApplyShotOriginClearance(Vector3 shotOrigin, uint weaponId)
         {
             // Both hands now fire physical projectiles. Keep either hand's muzzle
@@ -714,7 +749,8 @@ namespace Unity.MP_FPS
         {
             if (!isFirstPerson)
             {
-                bool useThirdPersonRightHand = weaponId == WeaponManager.SecondaryWeaponId;
+                bool useThirdPersonRightHand = m_UsesOrbViewmodel ||
+                    weaponId == WeaponManager.SecondaryWeaponId;
                 var thirdPersonOrigin = useThirdPersonRightHand
                     ? m_ThirdPersonRightHandShotOrigin
                     : m_ThirdPersonLeftHandShotOrigin;
@@ -749,7 +785,8 @@ namespace Unity.MP_FPS
 
         internal bool UsesViewmodelCamera => m_ViewmodelCamera != null;
 
-        internal Task<FirstPersonLaunchPose> CaptureFirstPersonLaunch(uint tick, bool rightHand)
+        internal Task<FirstPersonLaunchPose> CaptureFirstPersonLaunch(uint tick, bool rightHand,
+            Vector3? sampledProjectilePosition = null)
         {
             if (m_FirstPersonLaunches.TryGetValue(tick, out var existing))
                 return existing;
@@ -761,7 +798,18 @@ namespace Unity.MP_FPS
             m_FirstPersonLaunchTicks.Enqueue(tick);
             if (m_FirstPersonLaunchTicks.Count > 16)
                 m_FirstPersonLaunches.Remove(m_FirstPersonLaunchTicks.Dequeue());
-            m_PendingFirstPersonLaunches.Add((hand, completion));
+            if (sampledProjectilePosition is Vector3 projectilePosition && hand)
+            {
+                Vector3 flashPosition = UsesViewmodelCamera && m_PlayerCamera != null
+                    ? m_ViewmodelCamera.ViewportToWorldPoint(m_PlayerCamera.WorldToViewportPoint(projectilePosition))
+                    : projectilePosition;
+                completion.SetResult(new FirstPersonLaunchPose(flashPosition, hand.rotation,
+                    projectilePosition, UsesViewmodelCamera));
+            }
+            else
+            {
+                m_PendingFirstPersonLaunches.Add((hand, completion));
+            }
             return completion.Task;
         }
 
@@ -1055,7 +1103,7 @@ namespace Unity.MP_FPS
 
         private void ConfigureWizardVisuals()
         {
-            m_UsesOrbViewmodel = m_OwnerVisuals.TryGetComponent<WizardOrbViewmodel>(out _);
+            m_UsesOrbViewmodel = m_OwnerVisuals.TryGetComponent(out m_OrbViewmodel);
             m_FirstPersonLeftHandShotOrigin = FindDescendant(m_OwnerVisuals, "WizardLeftHandEffectOrigin");
             m_FirstPersonRightHandShotOrigin = FindDescendant(m_OwnerVisuals, "WizardRightHandEffectOrigin");
             m_ThirdPersonLeftHandShotOrigin = FindDescendant(

@@ -1458,7 +1458,7 @@ public class FirstPersonController : MonoBehaviour
 
             if (orbViewmodel)
             {
-                orbViewmodel.PlayCast();
+                orbViewmodel.ConfirmPrimaryRelease();
             }
             else
             {
@@ -2056,10 +2056,13 @@ public class FirstPersonController : MonoBehaviour
             predictedProjectile.transform.SetPositionAndRotation(spawnPosition, spawnRotation);
 
             var projectile = predictedProjectile.GetComponent<Projectile>();
-            if (firstPersonLaunch != null)
-                projectile.SetFirstPersonLaunch(firstPersonLaunch);
-            else
-                projectile.SetLaunchVisualOrigin(playerGhost.GetVisualShotOrigin(weaponId, true), playerGhost);
+            if (!PlayerGhost.UsesOrbProjectileLaunch(weaponId))
+            {
+                if (firstPersonLaunch != null)
+                    projectile.SetFirstPersonLaunch(firstPersonLaunch);
+                else
+                    projectile.SetLaunchVisualOrigin(playerGhost.GetVisualShotOrigin(weaponId, true), playerGhost);
+            }
             projectile.SetWeaponId(weaponId);
             projectile.SetCardParticleTrails(cardParticleStacks);
             projectile.EnableDefaultTracer(projectileSpeed);

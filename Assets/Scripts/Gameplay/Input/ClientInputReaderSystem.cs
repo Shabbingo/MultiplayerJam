@@ -177,16 +177,32 @@ public partial class ClientInputReaderSystem : SystemBase
                 {
                     PlayerGhost playerGhost = currentLocalPlayerController
                         .GetComponent<PlayerGhost>();
-                    if (playerGhost != null && playerGhost.CameraTarget != null)
+                    bool sampleRelease = false;
+                    if (playerGhost != null && playerGhost.CanSampleOrbRelease &&
+                        WeaponManager.Instance != null)
+                    {
+                        var castState = currentLocalPlayerData;
+                        var weapons = WeaponManager.Instance;
+                        weapons.TryBeginTemporaryWeapon(ref castState, WeaponManager.PrimaryWeaponId, out _);
+                        var profile = weapons.ResolveRuntimeProfile(WeaponManager.PrimaryWeaponId,
+                            in currentLocalModifiers);
+                        sampleRelease = castState.CurrentAmmo > 0 &&
+                            !castState.ControllerState.IsReloadingState &&
+                            castState.WeaponCooldown >= profile.FireInterval &&
+                            currentLocalPlayerController.CanUseWeapon(in castState, WeaponManager.PrimaryWeaponId);
+                        // Keep the empty-magazine request so the existing auto-reload still runs.
+                        playerInput.SetFlag(PlayerInput.InputFlag.Shoot,
+                            sampleRelease || castState.CurrentAmmo <= 0);
+                    }
+                    if (playerInput.Shoot && playerGhost != null && playerGhost.CameraTarget != null)
                     {
                         quaternion launchRotation = playerGhost.CameraTarget.rotation;
                         float3 launchDirection = playerGhost.CameraTarget.forward;
-                        float3 launchPosition = (float3)playerGhost.CameraTarget.position +
-                            math.mul(launchRotation,
-                                playerGhost.GetScaledHandShotOffset(
-                                    WeaponManager.PrimaryWeaponId));
-                        launchPosition = playerGhost.ApplyShotOriginClearance(
-                            launchPosition, WeaponManager.PrimaryWeaponId);
+                        float3 launchPosition = sampleRelease
+                            ? playerGhost.CaptureOrbProjectileLaunchOrigin(playerGhost.CameraTarget.position,
+                                launchRotation, currentLocalPlayerData.LastShotTick)
+                            : playerGhost.ResolveProjectileLaunchOrigin(playerGhost.CameraTarget.position,
+                                launchRotation, WeaponManager.PrimaryWeaponId);
 
                         playerInput.HasProjectileLaunchRequest = 1;
                         playerInput.ProjectileLaunchPosition = launchPosition;

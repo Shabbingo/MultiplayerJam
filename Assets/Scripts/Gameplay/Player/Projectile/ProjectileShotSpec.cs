@@ -61,6 +61,16 @@ namespace Unity.MP_FPS
                 ownerNetworkId, weaponId, pelletIndex);
         }
 
+        public static Vector3 ResolveLaunchDirection(Vector3 launchOrigin,
+            Vector3 targetPoint, Vector3 pelletDirection, float downwardAcceleration)
+        {
+            Vector3 toTarget = targetPoint - launchOrigin;
+            // Never converge backwards if the crosshair is on something closer than the muzzle.
+            return downwardAcceleration > 0f ||
+                Vector3.Dot(toTarget, pelletDirection) <= 0.001f
+                ? pelletDirection : toTarget.normalized;
+        }
+
         public static ProjectileShotSpec Build(Vector3 launchDirection,
             float projectileSpeed, float downwardAcceleration, uint shotTick,
             int ownerNetworkId, uint weaponId, int pelletIndex)

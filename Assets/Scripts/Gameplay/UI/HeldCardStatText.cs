@@ -1,9 +1,10 @@
 using System.Collections.Generic;
 using Unity.MP_FPS.Cards;
+using UnityEngine;
 
 namespace Unity.MP_FPS.UI
 {
-    internal static class HeldCardStatText
+    public static class HeldCardStatText
     {
         public static string Describe(CardModifierDefinition card)
         {
@@ -16,6 +17,118 @@ namespace Unity.MP_FPS.UI
             }
             return string.Join("\n", lines);
         }
+
+        public static string DescribeDraft(CardModifierDefinition card)
+        {
+            if (!string.IsNullOrWhiteSpace(card.DraftTextOverride))
+                return card.DraftTextOverride.Trim();
+
+            var lines = new List<string>();
+            foreach (var effect in card.WorkshopEffects)
+            {
+                if (!effect.Enabled) continue;
+                string stat = DescribeDraft(effect);
+                if (!string.IsNullOrEmpty(stat)) lines.Add(stat);
+            }
+
+            return string.Join("\n", lines);
+        }
+
+        public static string GetDraftType(CardModifierDefinition card)
+        {
+            if (card.DraftTarget == ModifierTarget.LeftHand) return "SPELL";
+            if (card.DraftTarget == ModifierTarget.None) return "NO TARGET";
+            return card.TryGetUtilityEffect(out _) ? "UTILITY" : "SELF";
+        }
+
+        public static Color GetDraftTypeColor(string type) => type switch
+        {
+            "SPELL" => new Color32(139, 214, 255, 255),
+            "UTILITY" => new Color32(226, 182, 255, 255),
+            "SELF" => new Color32(164, 232, 188, 255),
+            _ => new Color32(190, 197, 207, 255)
+        };
+
+        public static Color GetRarityAccent(CardRarity rarity) => rarity switch
+        {
+            CardRarity.Epic => new Color(1f, 0.74f, 0.29f),
+            CardRarity.Rare => new Color(0.76f, 0.43f, 1f),
+            _ => new Color(0.42f, 0.69f, 1f)
+        };
+
+        private static string DescribeDraft(WorkshopEffect e) => e.Kind switch
+        {
+            WorkshopEffectKind.Scatter =>
+                $"+{e.ExtraPellets} pellets\nWider spread" + AmmoTradeoff(e.MagazineDelta),
+            WorkshopEffectKind.GravityPull => "Blasts pull enemies in",
+            WorkshopEffectKind.RapidFire =>
+                StatChange(e.DamageMultiplier, "dmg") + AmmoTradeoff(e.MagazineDelta),
+            WorkshopEffectKind.ReloadTime => StatChange(e.ReloadMultiplier, "reload time"),
+            WorkshopEffectKind.BulletSpeed => StatChange(e.StatMultiplier, "bullet speed"),
+            WorkshopEffectKind.BulletSize => StatChange(e.StatMultiplier, "bullet size"),
+            WorkshopEffectKind.Ammo => $"{Signed(e.MagazineDelta)} bullets",
+            WorkshopEffectKind.ShotsPerSecond => "",
+            WorkshopEffectKind.BulletMass => "Arcing shots",
+            WorkshopEffectKind.Explosive => e.ApplyOnce
+                ? $"{e.BlastRadius:0.##} m blast radius minimum"
+                : $"{Signed(e.BlastRadius)} m blast radius",
+            WorkshopEffectKind.Damage => StatChange(e.StatMultiplier, "dmg"),
+            WorkshopEffectKind.PelletsPerShot => $"+{e.ExtraPellets} pellets",
+            WorkshopEffectKind.Spread => "Wider spread",
+            WorkshopEffectKind.BlastRadiusScale => StatChange(e.StatMultiplier, "blast radius"),
+            WorkshopEffectKind.LinearReloadTime => $"-{Percent(e.StatMultiplier)} reload time",
+            WorkshopEffectKind.Ricochet => $"+{e.BounceCount} bounce",
+            WorkshopEffectKind.GrowthOverDistance => "Shots grow with distance",
+            WorkshopEffectKind.WallPenetration =>
+                $"+{e.PenetrationCount} wall pierced\n{Percent(e.WallDamageRetention)} dmg retained",
+            WorkshopEffectKind.SlowOnHit =>
+                $"{Percent(e.EffectStrength)} slow on hit for {e.DurationSeconds:0.##} s",
+            WorkshopEffectKind.DamageOverTime =>
+                $"{e.EffectStrength:0.##} bleed dmg/s for {e.DurationSeconds:0.##} s",
+            WorkshopEffectKind.LifeSteal => $"{Percent(e.EffectStrength)} life steal",
+            WorkshopEffectKind.TrackPlayers => "Shots track players",
+            WorkshopEffectKind.FollowAim => "Shots follow aim",
+            WorkshopEffectKind.LastRoundDamage => $"+{Percent(e.EffectStrength)} last-shot dmg",
+            WorkshopEffectKind.HealthCostReload => $"Instant reload\nCosts {Percent(e.EffectStrength)} max HP",
+            WorkshopEffectKind.MaximumHealth => $"+{Percent(e.EffectStrength)} max HP",
+            WorkshopEffectKind.ReflectCharges => $"+{e.EffectStrength:0.#} reflect charge",
+            WorkshopEffectKind.SurviveLethalHit => $"+{e.EffectStrength:0.#} lethal-hit save / round",
+            WorkshopEffectKind.ShieldMovementSpeed => $"+{Percent(e.EffectStrength)} speed while shielding",
+            WorkshopEffectKind.HealOnReflect => $"Heal {Percent(e.EffectStrength)} of reflected dmg",
+            WorkshopEffectKind.SwapOnReflect => "Swap with attacker on reflect",
+            WorkshopEffectKind.ShieldDecoys => $"+{e.EffectStrength:0.#} decoy on shield",
+            WorkshopEffectKind.ProjectileAbsorption =>
+                $"Absorb shots within {e.BlastRadius:0.##} m\n+{e.DurationSeconds:0.##} s shield",
+            WorkshopEffectKind.SlowOnReflect =>
+                $"{Percent(e.EffectStrength)} slow on reflect for {e.DurationSeconds:0.##} s",
+            WorkshopEffectKind.LargeSizeCapacity => SizeCapacity("Large", e),
+            WorkshopEffectKind.SmallSizeCapacity => SizeCapacity("Small", e),
+            WorkshopEffectKind.ShrinkShockwave =>
+                $"Shrink blast\n{e.EffectStrength:0.##} dmg within {e.BlastRadius:0.##} m",
+            WorkshopEffectKind.LandingStomp =>
+                $"Large landing stomp\n{e.EffectStrength:0.##} dmg within {e.SecondaryRadius:0.##} m\n" +
+                StatChange(e.StatMultiplier, "large speed"),
+            WorkshopEffectKind.SmallSizeMobility => $"+{Percent(e.EffectStrength)} small move & reload speed",
+            WorkshopEffectKind.SmallSizeDamageTradeoff =>
+                $"+{Percent(e.EffectStrength)} dmg vs larger players\n" +
+                StatChange(e.StatMultiplier, "dmg taken"),
+            WorkshopEffectKind.ActiveCamo => $"Small form\n{e.DurationSeconds:0.##} s camo",
+            WorkshopEffectKind.ForwardCharge => $"Large form\n{e.EffectStrength:0.##} impact dmg",
+            WorkshopEffectKind.MegaJump => $"Large form · works in air\n{e.EffectStrength:0.##}× jump height",
+            WorkshopEffectKind.SmallDash => $"Small form\n{e.EffectStrength:0.##}× speed for {e.DurationSeconds:0.##} s",
+            WorkshopEffectKind.BulletLifetime when e.BaseProjectileLifetime > 0f =>
+                $"Airburst after {e.BaseProjectileLifetime:0.##} s",
+            WorkshopEffectKind.BulletLifetime => StatChange(e.StatMultiplier, "shot lifetime"),
+            _ => ""
+        };
+
+        private static string AmmoTradeoff(int bullets) => bullets == 0 ? "" : $"\n{Signed(bullets)} bullets";
+
+        private static string StatChange(float multiplier, string label) =>
+            $"{Signed((multiplier - 1f) * 100f)}% {label}";
+
+        private static string SizeCapacity(string size, WorkshopEffect e) =>
+            $"{size} form\n+{Percent(e.EffectStrength)} HP\n{Percent(e.StatMultiplier)} dmg reduction";
 
         private static string Describe(WorkshopEffect e) => e.Kind switch
         {

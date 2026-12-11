@@ -12,27 +12,91 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8ea0d67bb85b448c8ea2f83f32a65fb1, type: 3}
   m_Name: Bullet Size Distance
   m_EditorClassIdentifier: Assembly-CSharp::Unity.MP_FPS.Cards.CardModifierDefinition
+  m_IsWorkshopCard: 0
+  m_UsesEffectRecipe: 1
+  m_WorkshopEffects:
+  - Kind: 17
+    Enabled: 1
+    ExtraPellets: 0
+    SpreadDegrees: 0
+    MagazineDelta: 0
+    PullStrength: 0
+    DamageMultiplier: 0
+    IntervalMultiplier: 0
+    ReloadMultiplier: 0
+    StatMultiplier: 0
+    DownwardAcceleration: 0
+    BlastRadius: 0
+    ApplyOnce: 0
+    LinearStacking: 0
+    MinimumMultiplier: 0
+    BounceCount: 0
+    BounceRetention: 0
+    GrowthPerMetre: 0.0075
+    PenetrationCount: 0
+    WallDamageRetention: 0
+    EffectStrength: 0
+    DurationSeconds: 0
+    BaseProjectileLifetime: 0
+    SecondaryRadius: 0
+    Force: 0
+    CooldownSeconds: 0
+    ForwardSpeed: 0
+    PushForce: 0
+    UpForce: 0
+    FrontDot: 0
+    MirageTint: {r: 0, g: 0, b: 0, a: 0}
+    MirageDistortion: 0
+    MirageOpacity: 0
+    MirageWobble: 0
+  - Kind: 26
+    Enabled: 1
+    ExtraPellets: 0
+    SpreadDegrees: 0
+    MagazineDelta: 0
+    PullStrength: 0
+    DamageMultiplier: 0
+    IntervalMultiplier: 0
+    ReloadMultiplier: 0
+    StatMultiplier: 0
+    DownwardAcceleration: 0
+    BlastRadius: 0
+    ApplyOnce: 0
+    LinearStacking: 0
+    MinimumMultiplier: 0
+    BounceCount: 0
+    BounceRetention: 0
+    GrowthPerMetre: 0
+    PenetrationCount: 0
+    WallDamageRetention: 0
+    EffectStrength: 0.1
+    DurationSeconds: 0
+    BaseProjectileLifetime: 0
+    SecondaryRadius: 0
+    Force: 0
+    CooldownSeconds: 0
+    ForwardSpeed: 0
+    PushForce: 0
+    UpForce: 0
+    FrontDot: 0
+    MirageTint: {r: 0, g: 0, b: 0, a: 0}
+    MirageDistortion: 0
+    MirageOpacity: 0
+    MirageWobble: 0
   m_ParticleLayers:
   - Trigger: 0
     Prefab: {fileID: 7652979226704018310, guid: 9224929b4f128f341a317295f4636592, type: 3}
     Offset: {x: 0, y: 0, z: 0}
     Scale: 0.65
     CleanupSeconds: 3
+    MatchAreaRadius: 0
+    AuthoredRadius: 0
   m_CardId: 16
-  m_UsesEffectRecipe: 1
-  m_WorkshopEffects:
-  - Kind: 17
-    Enabled: 1
-    GrowthPerMetre: 0.0075
-  - Kind: 26
-    Enabled: 1
-    EffectStrength: 0.1
-    DurationSeconds: 0
   m_DisplayName: Bullet Size/Distance
-  m_Description: Bullets from the selected hand grow larger and deal more damage over distance.
-    Large shots may clip walls.
-    Also grants +10% maximum health at all sizes per stack.
-  m_Icon: {fileID: 0}
+  m_Description: Bullets from the selected hand grow larger and deal more damage
+    over distance. Large shots may clip walls. Also grants +10% maximum health at
+    all sizes per stack.
+  m_Icon: {fileID: 21300000, guid: 848f1f81f9b54bb46b4f32ba394aaa3a, type: 3}
   m_Rarity: 2
   m_BaseOfferWeight: 1
   m_Category: 2
@@ -53,7 +117,6 @@ MonoBehaviour:
   m_MagazineDeltaPerStack: 0
   m_ProjectileScalePerStack: 0
   m_ProjectileSpeedMultiplierPerStack: 1
-  m_LobUpwardSpeedPerStack: 0
   m_ProjectileGravityPerStack: 0
   m_ProjectileScaleMultiplierPerStack: 1
   m_AoeRadiusAdjustmentPerStack: 0
@@ -62,3 +125,12 @@ MonoBehaviour:
   m_BounceVelocityRetention: 1
   m_DamageReductionPercent: 0
   m_TeleportFreezeSeconds: 0.1
+  m_UtilityCooldownSeconds: 0
+  m_UtilityForwardSpeed: 18
+  m_UtilityPushForce: 12
+  m_UtilityUpForce: 8
+  m_UtilityFrontDot: 0.35
+  m_UtilityMirageTint: {r: 0.35, g: 0.85, b: 1, a: 1}
+  m_UtilityMirageDistortion: 0.012
+  m_UtilityMirageOpacity: 0.78
+  m_UtilityMirageWobble: 0.009

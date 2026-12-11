@@ -5,6 +5,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using Unity.MP_FPS.UI;
 
 namespace Unity.MP_FPS.Cards.EditorTools
 {
@@ -36,7 +37,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
         private bool m_ShowAllTuning;
         private Scene m_PreviewScene;
         private WeaponManager m_PreviewWeaponManager;
-        private int m_PreviewHand;
+        private static readonly string[] DraftTargets = { "Orb", "Caster" };
         private int m_NewEffect;
         private int m_NewPlayerEffect;
         private int m_NewUtilityEffect;
@@ -331,18 +332,20 @@ namespace Unity.MP_FPS.Cards.EditorTools
                 "m_Description", "m_Icon");
             DrawSection("Drafting", "m_Rarity", "m_BaseOfferWeight",
                 "m_Category");
+            DrawDraftTarget();
+            DrawProperty("m_DraftTextOverride", "Short Text Override");
+            EditorGUILayout.LabelField("Leave blank to generate stat lines from the card’s effects.",
+                EditorStyles.wordWrappedMiniLabel);
 
             EditorGUILayout.Space(4f);
             if (m_SelectedCard.IsWorkshopCard || m_SelectedCard.UsesEffectRecipe)
             {
-                DrawProperty("m_AllowedTargets", "Allowed Targets");
                 DrawWorkshopEffects();
             }
             else
             {
                 GUILayout.Label("Built-in Effect", EditorStyles.boldLabel);
                 DrawProperty("m_Kind", "Modifier Kind");
-                DrawProperty("m_AllowedTargets", "Allowed Targets");
                 DrawEffectSummary(m_SelectedCard.Kind);
                 DrawProperty("m_ValuePerStack", GetValueLabel(m_SelectedCard.Kind));
                 DrawRelevantTuning(m_SelectedCard.Kind);
@@ -362,6 +365,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
 
             DrawParticleLayers();
             bool changed = m_SelectedSerializedObject.ApplyModifiedProperties();
+            DrawDraftPreview();
             DrawWeaponPreview();
             EditorGUILayout.EndScrollView();
 
@@ -812,13 +816,57 @@ namespace Unity.MP_FPS.Cards.EditorTools
                 EditorGUILayout.HelpBox(summary, MessageType.Info);
         }
 
+        private void DrawDraftTarget()
+        {
+            var target = m_SelectedSerializedObject.FindProperty("m_AllowedTargets");
+            var allowed = (ModifierTarget)target.intValue;
+            int current = (allowed & ModifierTarget.Self) != 0 ? 1 :
+                (allowed & ModifierTarget.LeftHand) != 0 ? 0 : -1;
+            int next = EditorGUILayout.Popup("Draft Target", current, DraftTargets);
+            if (next != current && next >= 0)
+                target.intValue = (int)(next == 0 ? ModifierTarget.LeftHand : ModifierTarget.Self);
+        }
+
+        private void DrawDraftPreview()
+        {
+            GUILayout.Label("In-game draft preview", EditorStyles.boldLabel);
+            string type = HeldCardStatText.GetDraftType(m_SelectedCard);
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                Color original = GUI.contentColor;
+                GUI.contentColor = HeldCardStatText.GetDraftTypeColor(type);
+                GUILayout.Label(type, EditorStyles.boldLabel);
+                GUI.contentColor = original;
+                if (m_SelectedCard.Icon is { } icon && icon.texture != null)
+                {
+                    Rect preview = GUILayoutUtility.GetRect(56f, 56f, GUILayout.ExpandWidth(false));
+                    Rect source = icon.rect;
+                    GUI.DrawTextureWithTexCoords(preview, icon.texture, new Rect(
+                        source.x / icon.texture.width, source.y / icon.texture.height,
+                        source.width / icon.texture.width, source.height / icon.texture.height));
+                }
+                else
+                {
+                    GUILayout.Label("No sprite assigned", EditorStyles.miniLabel);
+                }
+
+                GUILayout.Label(m_SelectedCard.DisplayName, EditorStyles.boldLabel);
+                string stats = HeldCardStatText.DescribeDraft(m_SelectedCard);
+                if (!string.IsNullOrEmpty(stats))
+                    GUILayout.Label(stats, EditorStyles.wordWrappedLabel);
+                GUI.contentColor = HeldCardStatText.GetRarityAccent(m_SelectedCard.Rarity);
+                GUILayout.Label(m_SelectedCard.Rarity.ToString().ToUpperInvariant(), EditorStyles.boldLabel);
+                GUI.contentColor = original;
+            }
+        }
+
         private void DrawWeaponPreview()
         {
             var kind = m_SelectedCard.Kind;
             bool workshop = m_SelectedCard.IsWorkshopCard;
 
             EditorGUILayout.Space(8f);
-            GUILayout.Label("Weapon preview", EditorStyles.boldLabel);
+            GUILayout.Label("Orb & caster tuning", EditorStyles.boldLabel);
             if (m_PreviewWeaponManager == null && !m_PreviewScene.IsValid())
             {
                 m_PreviewScene = EditorSceneManager.OpenPreviewScene("Assets/Scenes/Persistents.unity");
@@ -835,17 +883,9 @@ namespace Unity.MP_FPS.Cards.EditorTools
                 return;
             }
 
-            bool left = m_SelectedCard.Allows(ModifierTarget.LeftHand);
-            bool right = m_SelectedCard.Allows(ModifierTarget.RightHand);
-            bool self = m_SelectedCard.Allows(ModifierTarget.Self);
-            if (!left && !right && !self)
-                return;
-            if ((left && right) || self)
-                m_PreviewHand = EditorGUILayout.Popup("Hand", m_PreviewHand, new[] { "Left", "Right" });
-            bool useRight = self ? m_PreviewHand == 1 : right && (!left || m_PreviewHand == 1);
-            uint weaponId = useRight ? WeaponManager.SecondaryWeaponId : WeaponManager.PrimaryWeaponId;
-            ModifierTarget target = self ? ModifierTarget.Self :
-                useRight ? ModifierTarget.RightHand : ModifierTarget.LeftHand;
+            ModifierTarget target = m_SelectedCard.DraftTarget;
+            if (target == ModifierTarget.None) return;
+            uint weaponId = WeaponManager.PrimaryWeaponId;
             var stacks = default(PlayerModifierStacks);
             var catalog = m_PreviewWeaponManager.CardModifierCatalog;
             var basePlayer = PlayerEffectResolver.Resolve(in stacks, catalog, m_SelectedCard);
@@ -1272,7 +1312,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
             var serializedCard = new SerializedObject(card);
             serializedCard.FindProperty("m_CardId").intValue = NextCardId();
             serializedCard.FindProperty("m_IsWorkshopCard").boolValue = true;
-            serializedCard.FindProperty("m_AllowedTargets").intValue = (int)(ModifierTarget.LeftHand | ModifierTarget.RightHand);
+            serializedCard.FindProperty("m_AllowedTargets").intValue = (int)ModifierTarget.LeftHand;
             serializedCard.FindProperty("m_DisplayName").stringValue =
                 "New Card";
             serializedCard.ApplyModifiedPropertiesWithoutUndo();
@@ -1401,14 +1441,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
 
         private static Color GetRarityColor(CardRarity rarity)
         {
-            return rarity switch
-            {
-                CardRarity.Rare => new Color(0.25f, 0.65f, 1f),
-                CardRarity.Epic => new Color(0.82f, 0.43f, 1f),
-                _ => EditorGUIUtility.isProSkin
-                    ? new Color(0.72f, 0.74f, 0.78f)
-                    : new Color(0.38f, 0.4f, 0.44f)
-            };
+            return HeldCardStatText.GetRarityAccent(rarity);
         }
 
         private static string GetValueLabel(CardModifierKind kind)

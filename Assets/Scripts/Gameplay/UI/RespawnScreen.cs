@@ -75,7 +75,7 @@ namespace Unity.MP_FPS.UI
         {
             m_RespawnScreen = GetComponent<UIDocument>().rootVisualElement;
             m_RespawnTimerLabel = m_RespawnScreen.Q<Label>("RespawnMessage");
-            m_RespawnContent = m_RespawnScreen.Q<VisualElement>("UIWrapper");
+            m_RespawnContent = m_RespawnScreen.Q<VisualElement>("Container");
             m_LobbyPanel = m_RespawnScreen.Q<VisualElement>("LobbyPanel");
             m_LobbySessionLabel = m_RespawnScreen.Q<Label>("LobbySession");
             m_LobbyPlayerCountLabel = m_RespawnScreen.Q<Label>("LobbyPlayerCount");
@@ -141,12 +141,12 @@ namespace Unity.MP_FPS.UI
                 return;
             }
 
-            bool draftUiOwnsOverlay = roundManager != null &&
-                                       roundManager.IsDrafting;
+            bool roundUiOwnsOverlay = roundManager != null &&
+                                      (roundManager.IsDrafting || roundManager.IsMatchEnded);
             // A late joiner can transition directly from the lobby/waiting UI into
             // a private catch-up draft. Do not let the respawn screen relock the
             // cursor after the draft UI has released it for card selection.
-            HideLobby(!draftUiOwnsOverlay);
+            HideLobby(!roundUiOwnsOverlay);
 
             CachePlayerCameraPose();
             bool isSpectating = UpdateSpectatorCamera();
@@ -193,7 +193,7 @@ namespace Unity.MP_FPS.UI
             // for players who joined or died during the round. Keep their spectator
             // camera active as the background, but suppress this higher-priority
             // "waiting for next round" overlay while the draft UI owns the screen.
-            m_RespawnScreen.style.display = draftUiOwnsOverlay
+            m_RespawnScreen.style.display = roundUiOwnsOverlay
                 ? DisplayStyle.None
                 : DisplayStyle.Flex;
 

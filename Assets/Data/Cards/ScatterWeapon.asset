@@ -18,28 +18,153 @@ MonoBehaviour:
   - Kind: 11
     Enabled: 1
     ExtraPellets: 5
+    SpreadDegrees: 0
+    MagazineDelta: 0
+    PullStrength: 0
+    DamageMultiplier: 0
+    IntervalMultiplier: 0
+    ReloadMultiplier: 0
+    StatMultiplier: 0
+    DownwardAcceleration: 0
+    BlastRadius: 0
+    ApplyOnce: 0
+    LinearStacking: 0
+    MinimumMultiplier: 0
+    BounceCount: 0
+    BounceRetention: 0
+    GrowthPerMetre: 0
+    PenetrationCount: 0
+    WallDamageRetention: 0
+    EffectStrength: 0
+    DurationSeconds: 0
+    BaseProjectileLifetime: 0
+    SecondaryRadius: 0
+    Force: 0
+    CooldownSeconds: 0
+    ForwardSpeed: 0
+    PushForce: 0
+    UpForce: 0
+    FrontDot: 0
+    MirageTint: {r: 0, g: 0, b: 0, a: 0}
+    MirageDistortion: 0
+    MirageOpacity: 0
+    MirageWobble: 0
   - Kind: 12
     Enabled: 1
+    ExtraPellets: 0
     SpreadDegrees: 7.5
+    MagazineDelta: 0
+    PullStrength: 0
+    DamageMultiplier: 0
+    IntervalMultiplier: 0
+    ReloadMultiplier: 0
+    StatMultiplier: 0
+    DownwardAcceleration: 0
+    BlastRadius: 0
+    ApplyOnce: 0
+    LinearStacking: 0
+    MinimumMultiplier: 0
+    BounceCount: 0
+    BounceRetention: 0
+    GrowthPerMetre: 0
+    PenetrationCount: 0
+    WallDamageRetention: 0
+    EffectStrength: 0
+    DurationSeconds: 0
+    BaseProjectileLifetime: 0
+    SecondaryRadius: 0
+    Force: 0
+    CooldownSeconds: 0
+    ForwardSpeed: 0
+    PushForce: 0
+    UpForce: 0
+    FrontDot: 0
+    MirageTint: {r: 0, g: 0, b: 0, a: 0}
+    MirageDistortion: 0
+    MirageOpacity: 0
+    MirageWobble: 0
   - Kind: 6
     Enabled: 1
+    ExtraPellets: 0
+    SpreadDegrees: 0
     MagazineDelta: -1
+    PullStrength: 0
+    DamageMultiplier: 0
+    IntervalMultiplier: 0
+    ReloadMultiplier: 0
+    StatMultiplier: 0
+    DownwardAcceleration: 0
+    BlastRadius: 0
+    ApplyOnce: 0
+    LinearStacking: 0
+    MinimumMultiplier: 0
+    BounceCount: 0
+    BounceRetention: 0
+    GrowthPerMetre: 0
+    PenetrationCount: 0
+    WallDamageRetention: 0
+    EffectStrength: 0
+    DurationSeconds: 0
+    BaseProjectileLifetime: 0
+    SecondaryRadius: 0
+    Force: 0
+    CooldownSeconds: 0
+    ForwardSpeed: 0
+    PushForce: 0
+    UpForce: 0
+    FrontDot: 0
+    MirageTint: {r: 0, g: 0, b: 0, a: 0}
+    MirageDistortion: 0
+    MirageOpacity: 0
+    MirageWobble: 0
   - Kind: 26
     Enabled: 1
+    ExtraPellets: 0
+    SpreadDegrees: 0
+    MagazineDelta: 0
+    PullStrength: 0
+    DamageMultiplier: 0
+    IntervalMultiplier: 0
+    ReloadMultiplier: 0
+    StatMultiplier: 0
+    DownwardAcceleration: 0
+    BlastRadius: 0
+    ApplyOnce: 0
+    LinearStacking: 0
+    MinimumMultiplier: 0
+    BounceCount: 0
+    BounceRetention: 0
+    GrowthPerMetre: 0
+    PenetrationCount: 0
+    WallDamageRetention: 0
     EffectStrength: 0.1
     DurationSeconds: 0
+    BaseProjectileLifetime: 0
+    SecondaryRadius: 0
+    Force: 0
+    CooldownSeconds: 0
+    ForwardSpeed: 0
+    PushForce: 0
+    UpForce: 0
+    FrontDot: 0
+    MirageTint: {r: 0, g: 0, b: 0, a: 0}
+    MirageDistortion: 0
+    MirageOpacity: 0
+    MirageWobble: 0
   m_ParticleLayers:
   - Trigger: 4
     Prefab: {fileID: 4715912098946727167, guid: e10fa0dacdc10ca43bc773d9719093a5, type: 3}
     Offset: {x: 0, y: 0, z: 0}
     Scale: 1
     CleanupSeconds: 3
+    MatchAreaRadius: 0
+    AuthoredRadius: 0
   m_CardId: 8
   m_DisplayName: Scatter Weapon
   m_Description: Adds five pellets per shot, widens projectile spread, and removes
-    one round from the selected weapon's magazine per stack.
-    Also grants +10% maximum health at all sizes per stack.
-  m_Icon: {fileID: 0}
+    one round from the selected weapon's magazine per stack. Also grants +10% maximum
+    health at all sizes per stack.
+  m_Icon: {fileID: 21300000, guid: c6951c20ac93edf40895fbbc6f4959d8, type: 3}
   m_Rarity: 2
   m_BaseOfferWeight: 1
   m_Category: 1

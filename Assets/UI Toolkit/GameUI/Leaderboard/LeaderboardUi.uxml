@@ -27,6 +27,7 @@
                 <ui:Label name="match-timer" class="slim-round"/>
                 <ui:Label text="WINNER: PLAYER" name="match-result" style="font-size: 28px; color: rgb(255, 170, 40); -unity-font-style: bold; -unity-text-align: middle-center; margin-bottom: 8px; display: none;"/>
                 <ui:Label text="NEXT ROUND IN 8" name="match-restart" style="font-size: 16px; color: rgb(255, 255, 255); -unity-text-align: middle-center; margin-bottom: 12px; display: none;"/>
+                <ui:Button text="Restart Match" name="restart-match" class="restart-match-button"/>
                 <ui:VisualElement class="slim-score-header">
                     <ui:Label text="PLAYER" class="slim-player"/>
                     <ui:Label text="W" tooltip="Round wins" class="slim-score"/>
@@ -36,24 +37,39 @@
                 <ui:ListView name="score-items" virtualization-method="FixedHeight" fixed-item-height="30"/>
             </ui:VisualElement>
         </ui:VisualElement>
-        <ui:VisualElement name="draft-panel" class="score-table" style="display: none; width: 920px; margin-top: 14px; padding: 18px;">
-            <ui:Label text="ROUND DRAFT" name="draft-title" style="font-size: 28px; color: rgb(255, 170, 40); -unity-font-style: bold; -unity-text-align: middle-center;"/>
-            <ui:Label text="PLAYER IS CHOOSING" name="draft-player" style="font-size: 20px; color: white; -unity-text-align: middle-center; margin-top: 6px;"/>
-            <ui:Label text="10 SECONDS" name="draft-timer" style="font-size: 17px; color: rgb(180, 220, 255); -unity-text-align: middle-center; margin-top: 4px; margin-bottom: 12px;"/>
-            <ui:VisualElement name="draft-cards" style="flex-direction: row; flex-wrap: wrap; justify-content: center;">
-                <ui:Button text="CARD ONE" name="card-0" style="width: 275px; height: 155px; margin: 4px; font-size: 15px; white-space: normal; color: white; background-color: rgba(35, 55, 75, 0.96);"/>
-                <ui:Button text="CARD TWO" name="card-1" style="width: 275px; height: 155px; margin: 4px; font-size: 15px; white-space: normal; color: white; background-color: rgba(35, 55, 75, 0.96);"/>
-                <ui:Button text="CARD THREE" name="card-2" style="width: 275px; height: 155px; margin: 4px; font-size: 15px; white-space: normal; color: white; background-color: rgba(35, 55, 75, 0.96);"/>
-                <ui:Button text="CARD FOUR" name="card-3" style="width: 275px; height: 155px; margin: 4px; font-size: 15px; white-space: normal; color: white; background-color: rgba(35, 55, 75, 0.96);"/>
-                <ui:Button text="CARD FIVE" name="card-4" style="width: 275px; height: 155px; margin: 4px; font-size: 15px; white-space: normal; color: white; background-color: rgba(35, 55, 75, 0.96);"/>
+        <ui:VisualElement name="draft-panel" class="draft-screen">
+            <ui:Label name="draft-title" class="draft-title"/>
+            <ui:Label name="draft-timer" class="draft-clock"/>
+            <ui:Label name="draft-player" class="draft-subtitle"/>
+            <ui:VisualElement name="draft-selection" class="draft-selection">
+                <ui:VisualElement class="draft-main">
+                    <ui:VisualElement name="draft-cards" class="draft-card-grid">
+                        <ui:Button name="card-0" class="draft-card"/>
+                        <ui:Button name="card-1" class="draft-card"/>
+                        <ui:Button name="card-2" class="draft-card"/>
+                        <ui:Button name="card-3" class="draft-card"/>
+                        <ui:Button name="card-4" class="draft-card"/>
+                    </ui:VisualElement>
+                    <ui:Label name="draft-card-description" class="draft-card-description" picking-mode="Ignore"/>
+                    <ui:Label name="draft-help" class="draft-subtitle"/>
+                    <ui:Button text="Lock In" name="draft-lock" class="draft-lock"/>
+                </ui:VisualElement>
+                <ui:VisualElement class="draft-sidebar">
+                    <ui:Label text="OPPONENTS" class="draft-sidebar-title"/>
+                    <ui:ScrollView name="draft-opponents" class="draft-scroll"/>
+                </ui:VisualElement>
             </ui:VisualElement>
-            <ui:Label text="CHOOSE A CARD, THEN CHOOSE WHERE TO APPLY IT" name="draft-help" style="font-size: 15px; color: rgb(220, 220, 220); -unity-text-align: middle-center; margin-top: 14px;"/>
-            <ui:VisualElement name="draft-targets" style="flex-direction: row; justify-content: center; margin-top: 8px;">
-                <ui:Button text="LEFT HAND" name="target-left" style="width: 180px; margin-right: 10px;"/>
-                <ui:Button text="SELF" name="target-self" style="width: 180px; margin-right: 10px;"/>
-                <ui:Button text="RIGHT HAND" name="target-right" style="width: 180px;"/>
+            <ui:VisualElement name="draft-reveal" class="draft-reveal">
+                <ui:VisualElement name="draft-reveal-grid" class="draft-reveal-grid"/>
+                <ui:VisualElement class="draft-progress-track">
+                    <ui:VisualElement name="draft-progress" class="draft-progress"/>
+                </ui:VisualElement>
             </ui:VisualElement>
-            <ui:Label text="" name="draft-pick-result" style="font-size: 19px; color: rgb(120, 255, 170); -unity-font-style: bold; -unity-text-align: middle-center; margin-top: 12px;"/>
         </ui:VisualElement>
+        <ui:VisualElement name="draft-round-start" class="draft-start" picking-mode="Ignore">
+            <ui:Label text="UPGRADES APPLIED" class="draft-subtitle" picking-mode="Ignore"/>
+            <ui:Label text="ROUND START" class="draft-title" picking-mode="Ignore"/>
+        </ui:VisualElement>
+        <ui:Label name="draft-kill-hit-marker" text="×" class="kill-hit-marker" picking-mode="Ignore"/>
     </ui:VisualElement>
 </ui:UXML>

@@ -48,6 +48,10 @@
 #combat-hit-marker {
     font-size: 40px;
 }
+#combat-hit-marker.kill-hit-marker {
+    color: #ff4848;
+    text-shadow: 0 0 6px #ff3030;
+}
 #combat-reflect-confirmation {
     translate: -50% -110px;
     font-size: 20px;
