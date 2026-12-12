@@ -35,9 +35,6 @@ namespace Unity.MP_FPS
         private bool m_IsVisible;
         private bool m_DisplayTextDirty;
         private bool m_FollowLatest = true;
-        private bool m_CursorOverrideActive;
-        private CursorLockMode m_PreviousCursorLockMode;
-        private bool m_PreviousCursorVisible;
 
         private GUIStyle m_LogStyle;
         private GUIStyle m_HeaderStyle;
@@ -77,7 +74,7 @@ namespace Unity.MP_FPS
         private void OnDisable()
         {
             Application.logMessageReceivedThreaded -= QueueLog;
-            RestoreCursor();
+            SetVisible(false);
         }
 
         private void OnDestroy()
@@ -157,31 +154,10 @@ namespace Unity.MP_FPS
             m_IsVisible = visible;
             if (visible)
             {
-                m_PreviousCursorLockMode = Cursor.lockState;
-                m_PreviousCursorVisible = Cursor.visible;
-                m_CursorOverrideActive = true;
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
                 m_FollowLatest = true;
                 m_FocusCommandField = true;
             }
-            else
-            {
-                RestoreCursor();
-                m_IsVisible = false;
-            }
-        }
-
-        private void RestoreCursor()
-        {
-            if (!m_CursorOverrideActive)
-            {
-                return;
-            }
-
-            Cursor.lockState = m_PreviousCursorLockMode;
-            Cursor.visible = m_PreviousCursorVisible;
-            m_CursorOverrideActive = false;
+            GameSettings.Instance?.RefreshCursor();
         }
 
         private void OnGUI()

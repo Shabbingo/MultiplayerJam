@@ -45,6 +45,7 @@ namespace Unity.MP_FPS
          [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
          static void RuntimeInitializeOnLoad() => Instance = new ConnectionSettings();
 
+         public const string HostClosedMessage = "Host Closed the Game";
          public const string DefaultServerAddress = "127.0.0.1";
          public const ushort DefaultServerPort = 7979;
 

@@ -1,8 +1,20 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
     <Style src="LobbyFirst.uss" />
+    <Style src="OrbMainMenu.uss" />
     <ui:VisualElement class="lf-screen">
         <ui:VisualElement name="HidingBackground" class="lf-scrim" picking-mode="Ignore" />
-        <ui:VisualElement name="MenuShell" class="lf-shell">
+        <ui:VisualElement name="TitleScreen" class="orb-title-screen">
+            <ui:VisualElement name="TitleArtwork" class="orb-title-artwork" picking-mode="Ignore">
+                <ui:Button name="Play" text="Play" class="orb-play" />
+                <ui:VisualElement class="orb-secondary-actions" picking-mode="Ignore">
+                    <ui:Button name="ControlsGuideButton" text="Controls" class="orb-secondary" />
+                    <ui:Button name="Settings" text="Settings" class="orb-secondary" />
+                    <ui:Button name="Quit" text="Quit" class="orb-secondary" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:Label name="TitleDisconnect" class="orb-title-disconnect lf-error" picking-mode="Ignore" />
+        </ui:VisualElement>
+        <ui:VisualElement name="MenuShell" class="lf-shell lf-hidden">
             <ui:VisualElement class="lf-rail">
                 <ui:Label text="SCI-FI&#10;WIZARDS" class="lf-logo" />
                 <ui:Button name="Browse" text="Browse Matches" />
@@ -10,8 +22,7 @@
                 <ui:Button name="Host" text="Host a Match" />
                 <ui:Button name="Direct" text="Direct Connection" />
                 <ui:VisualElement class="lf-spacer" />
-                <ui:Button name="Settings" text="Settings" />
-                <ui:Button name="Quit" text="Quit" />
+                <ui:Button name="LobbyBack" text="Back" />
             </ui:VisualElement>
             <ui:VisualElement class="lf-content">
                 <ui:TextField name="PlayerName" label="Player name" max-length="32" />
@@ -60,6 +71,12 @@
                     <ui:Button name="DirectHost" text="Start Host" class="lf-primary" />
                     <ui:Button name="DirectJoin" text="Connect to Server" />
                 </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement name="HostClosedOverlay" class="lf-overlay lf-hidden">
+            <ui:VisualElement class="lf-settings host-closed-panel">
+                <ui:Label text="Host Closed the Game" class="lf-title" />
+                <ui:Button name="DismissHostClosed" text="OK" class="lf-primary" />
             </ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement name="SettingsOverlay" class="lf-overlay lf-hidden">

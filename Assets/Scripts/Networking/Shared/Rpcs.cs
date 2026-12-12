@@ -167,9 +167,10 @@ namespace Unity.MP_FPS
             ecb.Playback(state.EntityManager);
             ecb.Dispose();
 
-            if (returnToMenu && GameManager.Instance != null)
+            if (returnToMenu)
             {
-                GameManager.Instance.ReturnToMainMenuAsync();
+                GameManager.TraceLeave($"Server disconnect notice received. Host closed={ConnectionSettings.Instance.DisconnectMessage == ConnectionSettings.HostClosedMessage}, game manager present={GameManager.Instance != null}.");
+                GameManager.Instance?.ReturnToMenuAfterDisconnect();
             }
         }
     }

@@ -94,7 +94,6 @@ namespace Unity.MP_FPS
         private readonly Dictionary<int, GuidedAimRay> m_GuidedAimRays = new();
         private readonly Dictionary<Entity, float> m_ForcedFullSizeTimers = new();
         private readonly List<Entity> m_ForcedFullSizeEntitiesScratch = new();
-        private readonly HashSet<Entity> m_PendingSelfGrowthChecks = new();
         private readonly Dictionary<int, HitscanBloomState> m_HitscanBloomByPlayer = new();
         private readonly List<int> m_HitscanBloomPlayersScratch = new();
         private readonly Dictionary<int, float> m_ReflectActiveTimers = new();
@@ -257,7 +256,6 @@ namespace Unity.MP_FPS
             m_GuidedAimRays.Clear();
             m_ForcedFullSizeTimers.Clear();
             m_ForcedFullSizeEntitiesScratch.Clear();
-            m_PendingSelfGrowthChecks.Clear();
             m_HitscanBloomByPlayer.Clear();
             m_ProjectileEmissionByPlayer.Clear();
             m_HitscanBloomPlayersScratch.Clear();
@@ -1218,8 +1216,7 @@ namespace Unity.MP_FPS
                     WeaponManager.Instance?.CardModifierCatalog);
                 bool wasFalling = predictedPlayer.ValueRO.ControllerState.MovementType ==
                                   FirstPersonController.MovementType.Falling;
-                float fallHeightBeforeMove =
-                    predictedPlayer.ValueRO.ControllerState.FallHeight;
+                controllerLink.Controller.ApplySimulationSize(in predictedPlayer.ValueRO);
                 if (math.lengthsq(predictedPlayer.ValueRO.AccumulatedMovement) > 0f)
                 {
                     controllerLink.Controller.ApplyMovementUpdate(ref predictedPlayer.ValueRW.ControllerState,
@@ -1236,44 +1233,38 @@ namespace Unity.MP_FPS
                 bool isStanding = predictedPlayer.ValueRO.ControllerState.MovementType ==
                                   FirstPersonController.MovementType.Standing;
                 bool landedThisUpdate = wasFalling && isStanding;
-                float completedFallHeight = Mathf.Max(fallHeightBeforeMove,
-                    predictedPlayer.ValueRO.ControllerState.FallHeight);
-                bool canStomp = playerEffects.StompStacks > 0 &&
-                                predictedPlayer.ValueRO.SizeState ==
-                                FirstPersonController.LargeSizeState &&
-                                completedFallHeight >= 3f &&
-                                !m_HeavyFootedTriggeredThisAirborne.Contains(entity);
+                bool isLargeWithHeavyFooted = playerEffects.StompStacks > 0 &&
+                    predictedPlayer.ValueRO.SizeState == FirstPersonController.LargeSizeState;
+                bool canStomp = isLargeWithHeavyFooted &&
+                    predictedPlayer.ValueRO.ControllerState.FallHeight > 3f;
 
-                if (canStomp && landedThisUpdate)
+                if (landedThisUpdate)
                 {
-                    TryFindHeavyFootedStompTarget(entity,
-                        out Entity groundedStompTarget);
-                    TriggerHeavyFooted(entity,
-                        ghostOwnerLookup[entity].NetworkId,
-                        in playerEffects, serverTick,
-                        groundedStompTarget);
-                    m_HeavyFootedTriggeredThisAirborne.Add(entity);
+                    // A direct hit can already have dealt stomp damage during this descent.
+                    // Forget it immediately on landing so the very next drop can stomp again.
+                    bool stompedInAir = m_HeavyFootedTriggeredThisAirborne.Remove(entity);
+                    if (canStomp && !stompedInAir)
+                    {
+                        TryFindHeavyFootedStompTarget(entity, out Entity groundedStompTarget);
+                        TriggerHeavyFooted(entity, ghostOwnerLookup[entity].NetworkId,
+                            in playerEffects, serverTick, groundedStompTarget);
+                    }
+
+                    if (canStomp || (isLargeWithHeavyFooted && stompedInAir))
+                        PlayHeavyFootedLanding(controllerLink.Controller,
+                            predictedPlayer.ValueRO.ControllerState.GroundNormal,
+                            playerEffects.StompRadius * GetSizeOutputMultiplier(entity));
                 }
-                else if (canStomp && !isStanding &&
-                         predictedPlayer.ValueRO.ControllerState.MovementType ==
-                         FirstPersonController.MovementType.Falling &&
-                         TryFindHeavyFootedStompTarget(entity,
-                             out Entity stompTarget))
-                {
-                    TriggerHeavyFooted(entity,
-                        ghostOwnerLookup[entity].NetworkId,
-                        in playerEffects, serverTick, stompTarget);
-                    m_HeavyFootedTriggeredThisAirborne.Add(entity);
-                }
-                else if (isStanding && !landedThisUpdate)
+                else if (isStanding)
                 {
                     m_HeavyFootedTriggeredThisAirborne.Remove(entity);
                 }
-
-                if (m_PendingSelfGrowthChecks.Remove(entity) &&
-                    TryInstagibBlockedGrowth(entity, ref predictedPlayer.ValueRW))
+                else if (wasFalling && canStomp && !m_HeavyFootedTriggeredThisAirborne.Contains(entity) &&
+                         TryFindHeavyFootedStompTarget(entity, out Entity stompTarget))
                 {
-                    RecordSelfCrushDeath(entity);
+                    TriggerHeavyFooted(entity, ghostOwnerLookup[entity].NetworkId,
+                        in playerEffects, serverTick, stompTarget);
+                    m_HeavyFootedTriggeredThisAirborne.Add(entity);
                 }
             }
 
@@ -1825,6 +1816,25 @@ namespace Unity.MP_FPS
                 target.ValueRW.AccumulatedMovement += away * 0.2f +
                     new float3(0f, 0.2f, 0f);
             }
+        }
+
+        private static void PlayHeavyFootedLanding(FirstPersonController controller, Vector3 normal,
+            float radius)
+        {
+            var vfxManager = VisualEffectManager.ServerInstance;
+            if (vfxManager == null)
+                return;
+
+            var bounds = controller.CharacterController.bounds;
+            Vector3 feet = new(bounds.center.x, bounds.min.y, bounds.center.z);
+            if (UnityEngine.Physics.Raycast(feet + Vector3.up * 0.25f, Vector3.down, out var ground,
+                    0.85f, HeavyFootedImpact.GroundMask, QueryTriggerInteraction.Ignore))
+            {
+                feet = ground.point;
+                normal = ground.normal;
+            }
+
+            vfxManager.Server_RequestHeavyFootedImpact(feet, normal, radius);
         }
 
         private void TriggerHeavyFooted(Entity sourceEntity, int sourceNetworkId,
@@ -3101,41 +3111,6 @@ namespace Unity.MP_FPS
             player.ControllerState.IsForcedFullSize = true;
             m_ForcedFullSizeTimers[targetEntity] = Mathf.Max(0.1f,
                 resizeEffectDuration);
-        }
-
-        private bool TryHandleSelfGrowthInObstruction(Entity playerEntity,
-            bool wasManuallyShrunk, ref PredictedPlayerGhost player)
-        {
-            if (!wasManuallyShrunk ||
-                player.ControllerState.IsManualShrinkActive ||
-                player.ControllerState.IsForcedFullSize)
-            {
-                return false;
-            }
-
-            if (!TryInstagibBlockedGrowth(playerEntity, ref player))
-            {
-                // Movement is applied later in this tick. Check again afterwards so
-                // jumping into a low frame during the growth tick cannot clip through.
-                m_PendingSelfGrowthChecks.Add(playerEntity);
-                return false;
-            }
-
-            RecordSelfCrushDeath(playerEntity);
-
-            return true;
-        }
-
-        private void RecordSelfCrushDeath(Entity playerEntity)
-        {
-            if (LeaderboardManager.ServerInstance == null || !ghostOwnerLookup.HasComponent(playerEntity))
-            {
-                return;
-            }
-
-            int playerNetworkId = ghostOwnerLookup[playerEntity].NetworkId;
-            LeaderboardManager.ServerInstance.AddDeath(playerNetworkId);
-            Debug.Log($"[Server] Player {playerNetworkId} was crushed while returning to full size.");
         }
 
         private bool TryInstagibBlockedGrowth(Entity playerEntity,

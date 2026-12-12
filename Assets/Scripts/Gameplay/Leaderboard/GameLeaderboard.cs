@@ -128,6 +128,7 @@ namespace Gameplay.Leaderboard
         }
         public float MatchTimeRemaining => 0f;
         public int LocalNetworkId => _localNetworkId;
+        public bool HasReceivedRoundState { get; private set; }
         public bool IsWaitingInLobby => _phase == RoundPhase.WaitingForPlayers;
         public bool BlocksGameplayInput => _phase is RoundPhase.WaitingForPlayers
             or RoundPhase.PreparingRound or RoundPhase.Drafting or RoundPhase.MatchEnded;
@@ -509,6 +510,7 @@ namespace Gameplay.Leaderboard
                 if (stateRpc.DraftTurnRevision < _draftTurnRevision)
                     continue;
                 _phase = (RoundPhase)stateRpc.Phase;
+                HasReceivedRoundState = true;
                 _currentRound = stateRpc.RoundNumber;
                 if (_phase == RoundPhase.PreparingRound)
                 {

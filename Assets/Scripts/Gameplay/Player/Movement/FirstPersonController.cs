@@ -259,7 +259,8 @@ public class FirstPersonController : MonoBehaviour
             LandTrigger = 1 << 7,
             IsManualShrinkActive = 1 << 8,
             ShrinkTogglePressed = 1 << 9,
-            IsForcedFullSize = 1 << 10
+            IsForcedFullSize = 1 << 10,
+            PendingNormalResize = 1 << 11
         }
 
         //WARNING WARNING: Adding more members to this struct might break network serialisation speak to Claire/Andy B
@@ -272,6 +273,23 @@ public class FirstPersonController : MonoBehaviour
         private const int PrimaryAmmoShift = 16;
         private const int SecondaryAmmoShift = 24;
         private const uint PackedAmmoMask = 0xffu;
+
+        // Keep resize intent in the predicted state so reconciliation can replay it.
+        private const int GrowBufferShift = 12;
+        private const uint GrowBufferMask = 0xfu;
+
+        public int PendingGrowCommands
+        {
+            get => (int)((StateFlags >> GrowBufferShift) & GrowBufferMask);
+            set => StateFlags = (StateFlags & ~(GrowBufferMask << GrowBufferShift)) |
+                                (((uint)value & GrowBufferMask) << GrowBufferShift);
+        }
+
+        public bool PendingNormalResize
+        {
+            get => (StateFlags & (uint)StateFlag.PendingNormalResize) != 0;
+            set => SetFlag(StateFlag.PendingNormalResize, value);
+        }
 
         public int PrimaryWeaponAmmo
         {
@@ -677,7 +695,7 @@ public class FirstPersonController : MonoBehaviour
     }
 
     private bool CanMoveCapsuleToAdjustment(Vector3 worldCenter, Vector3 capsuleAxis,
-        float radius, Vector3 adjustment)
+        float radius, Vector3 adjustment, bool requireCompleteResults = false)
     {
         float distance = adjustment.magnitude;
         if (distance <= Mathf.Epsilon)
@@ -694,6 +712,11 @@ public class FirstPersonController : MonoBehaviour
             distance,
             m_ResizeObstructionLayers,
             QueryTriggerInteraction.Ignore);
+
+        if (requireCompleteResults && hitCount == m_ResizeCastResults.Length)
+        {
+            return false;
+        }
 
         for (int i = 0; i < hitCount; i++)
         {
@@ -715,7 +738,8 @@ public class FirstPersonController : MonoBehaviour
             radius);
     }
 
-    private bool HasExternalCapsuleOverlap(Vector3 point0, Vector3 point1, float radius)
+    private bool HasExternalCapsuleOverlap(Vector3 point0, Vector3 point1, float radius,
+        bool requireCompleteResults = false)
     {
         int overlapCount = Physics.OverlapCapsuleNonAlloc(
             point0,
@@ -724,6 +748,11 @@ public class FirstPersonController : MonoBehaviour
             m_ResizeOverlapResults,
             m_ResizeObstructionLayers,
             QueryTriggerInteraction.Ignore);
+
+        if (requireCompleteResults && overlapCount == m_ResizeOverlapResults.Length)
+        {
+            return true;
+        }
 
         for (int i = 0; i < overlapCount; i++)
         {
@@ -740,6 +769,160 @@ public class FirstPersonController : MonoBehaviour
     {
         return candidate != null &&
                (candidate.transform == transform || candidate.transform.IsChildOf(transform));
+    }
+
+    private const int HeldGrowRequest = 15;
+    private const int ToggleGrowBufferCommands = 14;
+    private const float ResizeHeadMargin = 0.025f;
+    private const float ResizeEyeRadius = 0.12f;
+    private const float ResizeNudgeDistance = 0.3f;
+
+    private bool TryGetVoluntaryResizePosition(in ControllerState state, int currentSize,
+        int targetSize, out Vector3 position)
+    {
+        position = state.CurrentPosition;
+        if (m_Controller == null || m_PlayerGhost == null)
+        {
+            return false;
+        }
+
+        Quaternion rotation = state.CurrentRotation;
+        Vector3 currentScale = m_InitialLossyScale * m_PlayerGhost.GetScaleMultiplierForSize(currentSize);
+        Vector3 targetScale = m_InitialLossyScale * m_PlayerGhost.GetScaleMultiplierForSize(targetSize);
+        float localFeet = m_Controller.center.y - m_Controller.height * 0.5f;
+        Vector3 anchoredRoot = position + rotation * (Vector3.up *
+            (localFeet * (currentScale.y - targetScale.y)));
+
+        if (targetSize < currentSize)
+        {
+            position = anchoredRoot;
+            return true;
+        }
+
+        Vector3 targetCenter = anchoredRoot + rotation * Vector3.Scale(m_Controller.center, targetScale);
+        GetResizeCapsule(targetCenter, targetScale, out var targetBottom, out var targetTop,
+            out float targetRadius);
+        Vector3 targetEye = m_PlayerGhost.CameraTarget != null
+            ? anchoredRoot + rotation * Vector3.Scale(
+                transform.InverseTransformPoint(m_PlayerGhost.CameraTarget.position), targetScale)
+            : targetTop;
+        if (IsVoluntaryResizeClear(targetBottom, targetTop, targetEye, targetRadius, Vector3.zero))
+        {
+            position = anchoredRoot;
+            return true;
+        }
+
+        // Only assist a standing player and only over a short, supported path.
+        if (state.MovementType != MovementType.Standing)
+        {
+            return false;
+        }
+
+        Vector3 currentCenter = position + rotation * Vector3.Scale(m_Controller.center, currentScale);
+        GetResizeCapsule(currentCenter, currentScale, out var currentBottom, out var currentTop,
+            out float currentRadius);
+        Vector3 currentFeet = currentCenter - Vector3.up * (m_Controller.height * currentScale.y * 0.5f);
+        Vector3 center = (currentBottom + currentTop) * 0.5f;
+        for (int step = 1; step <= 2; step++)
+        {
+            foreach (var localDirection in s_ClearanceSearchDirections)
+            {
+                Vector3 offset = rotation * localDirection * (ResizeNudgeDistance * step / 2f);
+                if (IsVoluntaryResizeClear(targetBottom, targetTop, targetEye, targetRadius, offset) &&
+                    CanMoveCapsuleToAdjustment(center, currentTop - center, currentRadius, offset, true) &&
+                    HasResizeFloor(currentFeet + offset * 0.5f) &&
+                    HasResizeFloor(currentFeet + offset) &&
+                    HasResizeFloor(targetCenter - Vector3.up *
+                        (m_Controller.height * targetScale.y * 0.5f) + offset))
+                {
+                    position = anchoredRoot + offset;
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private void GetResizeCapsule(Vector3 center, Vector3 scale, out Vector3 bottom,
+        out Vector3 top, out float radius)
+    {
+        radius = m_Controller.radius * Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.z));
+        float halfAxis = Mathf.Max(0f, m_Controller.height * Mathf.Abs(scale.y) * 0.5f - radius);
+        // The controller may rest slightly inside the floor within its skin width.
+        float floorAllowance = Mathf.Min(2f * halfAxis,
+            m_Controller.skinWidth * Mathf.Abs(scale.y) + ResizeHeadMargin);
+        bottom = center + Vector3.up * (-halfAxis + floorAllowance);
+        top = center + Vector3.up * halfAxis;
+    }
+
+    private bool IsVoluntaryResizeClear(Vector3 bottom, Vector3 top, Vector3 eye, float radius,
+        Vector3 offset)
+    {
+        return !HasExternalCapsuleOverlap(bottom + offset,
+                   top + offset + Vector3.up * ResizeHeadMargin, radius, true) &&
+               !HasExternalCapsuleOverlap(top + offset, eye + offset, ResizeEyeRadius, true);
+    }
+
+    internal Vector3 GetClearCameraPosition(Vector3 desired, float radius)
+    {
+        if (m_Controller == null || !m_Controller.enabled)
+        {
+            return desired;
+        }
+
+        Vector3 center = transform.TransformPoint(m_Controller.center);
+        Vector3 delta = desired - center;
+        float distance = delta.magnitude;
+        if (distance <= Mathf.Epsilon)
+        {
+            return center;
+        }
+
+        int hits = Physics.SphereCastNonAlloc(center, radius, delta / distance,
+            m_ResizeCastResults, distance, m_ResizeObstructionLayers,
+            QueryTriggerInteraction.Ignore);
+        if (hits == m_ResizeCastResults.Length)
+        {
+            return center;
+        }
+
+        float clearDistance = distance;
+        for (int i = 0; i < hits; i++)
+        {
+            if (!IsOwnResizeCollider(m_ResizeCastResults[i].collider))
+            {
+                clearDistance = Mathf.Min(clearDistance,
+                    Mathf.Max(0f, m_ResizeCastResults[i].distance - ResizeHeadMargin));
+            }
+        }
+
+        Vector3 eye = center + delta * (clearDistance / distance);
+        return HasExternalCapsuleOverlap(eye, eye, radius, true) ? center : eye;
+    }
+
+    private bool HasResizeFloor(Vector3 feet)
+    {
+        const float floorTolerance = 0.12f;
+        int hits = Physics.RaycastNonAlloc(feet + Vector3.up * floorTolerance, Vector3.down,
+            m_ResizeCastResults, floorTolerance * 2f, m_ResizeObstructionLayers,
+            QueryTriggerInteraction.Ignore);
+        if (hits == m_ResizeCastResults.Length)
+        {
+            return false;
+        }
+
+        float minGroundDot = Mathf.Cos(m_Controller.slopeLimit * Mathf.Deg2Rad);
+        for (int i = 0; i < hits; i++)
+        {
+            if (!IsOwnResizeCollider(m_ResizeCastResults[i].collider) &&
+                m_ResizeCastResults[i].normal.y >= minGroundDot)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public bool CanRestoreHealth(in PredictedPlayerGhost predictedPlayer)
@@ -764,29 +947,87 @@ public class FirstPersonController : MonoBehaviour
 
         int previousSizeState = predictedPlayer.SizeState;
         int requestedSizeState = previousSizeState;
+        ref var state = ref predictedPlayer.ControllerState;
 
         // Toggle mode is carried in the network command so client prediction and
         // the authoritative server always interpret the press the same way.
-        if (input.SelfGrowPressed != input.SelfShrinkPressed)
+        if (state.IsForcedFullSize)
         {
+            state.PendingGrowCommands = 0;
+            state.PendingNormalResize = false;
+        }
+
+        bool newRequest = input.SelfGrowPressed != input.SelfShrinkPressed;
+        if (newRequest)
+        {
+            state.PendingGrowCommands = 0;
+            if (input.SelfShrinkPressed)
+            {
+                state.PendingNormalResize = false;
+            }
             requestedSizeState = ResolveSelfResizeTarget(previousSizeState,
-                input.SelfGrowPressed, input.SelfShrinkPressed,
-                input.ToggleSelfResizeMode);
+                input.SelfGrowPressed, input.SelfShrinkPressed, input.ToggleSelfResizeMode);
+            if (requestedSizeState == LargeSizeState && previousSizeState != LargeSizeState)
+            {
+                state.PendingGrowCommands = input.ToggleSelfResizeMode
+                    ? ToggleGrowBufferCommands
+                    : HeldGrowRequest;
+            }
         }
 
-        // Hold mode retains the original release-to-middle behaviour. Toggle mode
-        // deliberately ignores key-up events.
-        if (!input.ToggleSelfResizeMode &&
-            ((requestedSizeState == LargeSizeState && input.SelfGrowReleased) ||
-             (requestedSizeState == SmallSizeState && input.SelfShrinkReleased)))
+        if (!input.ToggleSelfResizeMode && input.SelfGrowReleased)
         {
-            requestedSizeState = NormalSizeState;
+            state.PendingGrowCommands = 0;
+            if (requestedSizeState == LargeSizeState)
+            {
+                requestedSizeState = NormalSizeState;
+            }
         }
 
-        if (predictedPlayer.SizeState == requestedSizeState)
+        if (!input.ToggleSelfResizeMode && input.SelfShrinkReleased &&
+            (previousSizeState == SmallSizeState || requestedSizeState == SmallSizeState))
+        {
+            state.PendingNormalResize = true;
+            if (requestedSizeState == SmallSizeState)
+            {
+                requestedSizeState = NormalSizeState;
+            }
+        }
+
+        if (!newRequest && requestedSizeState == previousSizeState)
+        {
+            if (state.PendingGrowCommands > 0)
+            {
+                requestedSizeState = LargeSizeState;
+            }
+            else if (state.PendingNormalResize)
+            {
+                requestedSizeState = NormalSizeState;
+            }
+        }
+
+        if (requestedSizeState == previousSizeState)
         {
             return;
         }
+
+        if (!TryGetVoluntaryResizePosition(in state, previousSizeState, requestedSizeState,
+                out var resizedPosition))
+        {
+            if (requestedSizeState == NormalSizeState && previousSizeState == SmallSizeState)
+            {
+                state.PendingNormalResize = true;
+            }
+            if (state.PendingGrowCommands > 0 && state.PendingGrowCommands != HeldGrowRequest)
+            {
+                state.PendingGrowCommands--;
+            }
+            return;
+        }
+
+        state.CurrentPosition = resizedPosition;
+        state.PendingGrowCommands = 0;
+        state.PendingNormalResize = false;
 
         float previousMaximum = Mathf.Max(1f, predictedPlayer.MaxHealth);
         float healthFraction = Mathf.Clamp01(
@@ -1146,11 +1387,25 @@ public class FirstPersonController : MonoBehaviour
         }
     }
 
+    public void ApplySimulationSize(in PredictedPlayerGhost player)
+    {
+        m_PlayerGhost.ApplySimulationScale(in player);
+        if (m_Controller.enabled &&
+            ((Vector3)player.ControllerState.CurrentPosition - transform.position).sqrMagnitude >
+            k_ResetMovementAdjustEpsilon)
+        {
+            ApplyPosImmediate(player.ControllerState);
+        }
+    }
+
     public void ApplyMovementUpdate(ref ControllerState state, in ControllerConsts consts,
         in float3 accumulatedMovement, float deltaTime)
     {
+        float heightBeforeMove = state.CurrentPosition.y;
+        MovementType movementBeforeMove = state.MovementType;
         ApplyMove(ref state, consts, accumulatedMovement, deltaTime);
         GroundedCheck(ref state, consts);
+        UpdateFallHeight(ref state, movementBeforeMove, heightBeforeMove);
 
         // cache latest values for access outside of entity data
         CachedJumpFallSpeed = state.JumpFallSpeed;
@@ -1165,15 +1420,18 @@ public class FirstPersonController : MonoBehaviour
             Debug.Log($"SetMovementType to {(int)type} (from {(int)state.MovementType})");
 #endif
 
-            bool wasUpdatingFallHeight = ShouldUpdateFallHeight(state.MovementType);
+            bool wasAirborne = IsAirborne(state.MovementType);
+            bool wasFalling = state.MovementType == MovementType.Falling;
 
             state.PreviousMovementType = state.MovementType;
             state.MovementType = type;
             state.TimeInState = 0;
 
-            if (!wasUpdatingFallHeight && ShouldUpdateFallHeight(type))
-            {
+            if (!wasAirborne && IsAirborne(type))
                 state.FallHeight = 0f;
+
+            if (!wasFalling && type == MovementType.Falling)
+            {
                 state.FallTimeoutDelta = float.MaxValue;
                 state.Fall = true;
             }
@@ -1189,9 +1447,17 @@ public class FirstPersonController : MonoBehaviour
         }
     }
 
-    private static bool ShouldUpdateFallHeight(MovementType movementType)
+    private static bool IsAirborne(MovementType movementType) =>
+        movementType is MovementType.Jumping or MovementType.Falling;
+
+    private static void UpdateFallHeight(ref ControllerState state, MovementType movementBeforeMove,
+        float heightBeforeMove)
     {
-        return movementType == MovementType.Falling;
+        // Use actual travel, including the step off a ledge and the final landing step.
+        // Clamping at zero measures descent from the highest point of the jump.
+        state.FallHeight = IsAirborne(movementBeforeMove) || IsAirborne(state.MovementType)
+            ? Mathf.Max(0f, state.FallHeight + heightBeforeMove - state.CurrentPosition.y)
+            : 0f;
     }
 
     private struct GroundCollisionVariables
@@ -1829,12 +2095,6 @@ public class FirstPersonController : MonoBehaviour
 
         // apply rotation
         transform.rotation = state.CurrentRotation;
-
-        if (ShouldUpdateFallHeight(state.MovementType))
-        {
-            float fallDist = state.CurrentPosition.y - transform.position.y;
-            state.FallHeight += fallDist;
-        }
 
         HandleFirstPersonFootstepSFX(state);
 

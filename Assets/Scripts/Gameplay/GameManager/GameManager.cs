@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Gameplay.Leaderboard;
 using Unity.Entities;
 using Unity.GhostBridge;
-using Unity.Mathematics;
 using Unity.NetCode;
 using Unity.Services.Multiplayer;
 using UnityEngine;
@@ -24,8 +24,6 @@ namespace Unity.MP_FPS
 
         Task m_LoadingGame;
         CancellationTokenSource m_LoadingGameCancel;
-        Task m_LoadingMainMenu;
-        CancellationTokenSource m_LoadingMainMenuCancel;
 
         public UnityEngine.Audio.AudioMixer AudioMixer;
         public int MaxSoundEmitters;
@@ -86,7 +84,7 @@ namespace Unity.MP_FPS
             }
         }
         
-        async void Start()
+        void Start()
         {
             Application.runInBackground = true; //Prevents dropped connections during multiplayer gameplay
 
@@ -111,25 +109,8 @@ namespace Unity.MP_FPS
                 }
             }
 
-            GameSettings.Instance.MainMenuSceneLoaded = false;
-            if (SceneManager.GetActiveScene().name == "MainMenu")
-            {
-                m_LoadingMainMenuCancel = new CancellationTokenSource();
-                try
-                {
-                    m_LoadingMainMenu = StartMainMenuAsync(m_LoadingMainMenuCancel.Token);
-                    await m_LoadingMainMenu;
-                }
-                catch (OperationCanceledException)
-                {
-                    // Nothing to do when the task is cancelled.
-                }
-                finally
-                {
-                    m_LoadingMainMenuCancel.Dispose();
-                    m_LoadingMainMenuCancel = null;
-                }
-            }
+            GameSettings.Instance.MainMenuSceneLoaded =
+                SceneManager.GetActiveScene().name == MainMenuSceneName;
 
             // Ensures it only ever loads once
             if (!SceneManager.GetSceneByName("Persistents").isLoaded)
@@ -140,20 +121,15 @@ namespace Unity.MP_FPS
 
         public void Update()
         {
+            AdvanceTeardownFrame();
+
             if (m_SoundSystem != null)
             {
                 m_SoundSystem.UpdateSoundSystem(false);
             }
         }
 
-        async Task StartMainMenuAsync(CancellationToken cancellationToken)
-        {
-            DestroyLocalSimulationWorld();
-            var clientWorld = ClientServerBootstrap.CreateClientWorld("ClientWorld");
-            await ScenesLoader.LoadGameplayAsync(null, clientWorld);
-            GameSettings.Instance.MainMenuSceneLoaded = true;
-            cancellationToken.ThrowIfCancellationRequested();
-        }
+        private void LateUpdate() => GameSettings.Instance.RefreshCursor();
 
         /// <summary>
         /// This method start the Gameplay session.
@@ -226,8 +202,9 @@ namespace Unity.MP_FPS
                 // Disposing the token here because the error has been handled and ReturnToMainMenu should not check it.
                 m_LoadingGameCancel.Dispose();
                 m_LoadingGameCancel = null;
-                ConnectionSettings.Instance.ShowDisconnectMessage(
-                    "Could not enter the session. Check your connection or try another match.");
+                if (string.IsNullOrWhiteSpace(ConnectionSettings.Instance.DisconnectMessage))
+                    ConnectionSettings.Instance.ShowDisconnectMessage(
+                        "Could not enter the session. Check your connection or try another match.");
                 ReturnToMainMenuAsync();
                 return;
             }
@@ -251,30 +228,10 @@ namespace Unity.MP_FPS
         {
             ActiveServerMapSceneName = GetValidatedMapScene(
                 GameSettings.Instance.SelectedMapScene);
-            if (m_LoadingMainMenuCancel != null || GameSettings.Instance.MainMenuSceneLoaded)
-            {
-                // Unload already created MainMenu world 
-                if (m_LoadingMainMenuCancel != null)
-                {
-                    m_LoadingMainMenuCancel.Cancel();
-                    try
-                    {
-                        await m_LoadingMainMenu;
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        // We are ignoring the cancelled exception as it is expected.
-                    }
-                }
+            if (GameSettings.Instance.MainMenuSceneLoaded)
+                await DisconnectAndUnloadWorlds();
 
-                //Unload created client world by disconnecting and leaving the current session.
-                if (GameSettings.Instance.MainMenuSceneLoaded)
-                {
-                    await DisconnectAndUnloadWorlds();
-                }
-
-                cancellationToken.ThrowIfCancellationRequested();
-            }
+            cancellationToken.ThrowIfCancellationRequested();
 
             // Connecting to a Multiplayer Session.
             LoadingData.Instance.UpdateLoading(LoadingData.LoadingSteps.InitializeConnection);
@@ -326,7 +283,7 @@ namespace Unity.MP_FPS
 
                 serverDriver.Listen(GameConnection.ListenEndpoint);
                 await ScenesLoader.LoadGameplayAsync(
-                    server, null, ActiveServerMapSceneName);
+                    server, null, ActiveServerMapSceneName, cancellationToken);
             }
 
             //The the client world was created, connect to the server
@@ -336,7 +293,7 @@ namespace Unity.MP_FPS
                 await WaitForPlayerConnectionAsync(cancellationToken);
                 string serverMapScene = await RequestServerMapSceneAsync(
                     client, cancellationToken);
-                await ScenesLoader.LoadGameplayAsync(null, client, serverMapScene);
+                await ScenesLoader.LoadGameplayAsync(null, client, serverMapScene, cancellationToken);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -397,37 +354,31 @@ namespace Unity.MP_FPS
             return GameSceneName;
         }
 
-        /// <summary>
-        /// Wait until the vast majority of ghosts have been spawned.
-        /// If we don't do this, we'll see a bunch of ghosts pop in as the scene loads.
-        /// </summary>
-        /// <param name="world"></param>
-        /// <param name="cancellationToken"></param>
-        /// <returns></returns>
         public static async Task WaitForGhostReplicationAsync(World world, CancellationToken cancellationToken = default)
         {
             LoadingData.Instance.UpdateLoading(LoadingData.LoadingSteps.WorldReplication);
             using var ghostCountQuery = world.EntityManager.CreateEntityQuery(ComponentType.ReadOnly<GhostCount>());
-            var waitedForTicks = 0;
+            float timeoutAt = Time.realtimeSinceStartup + 30f;
             while (true)
             {
-                if (ghostCountQuery.TryGetSingleton<GhostCount>(out var ghostCount))
+                cancellationToken.ThrowIfCancellationRequested();
+                var roundManager = LeaderboardManager.ClientInstance;
+                if (roundManager != null && roundManager.World == world && roundManager.HasReceivedRoundState)
                 {
-                    var synchronizingPercentage = ghostCount.GhostCountOnServer == 0
-                        ? math.saturate(ghostCount.GhostCountReceivedOnClient / (float)ghostCount.GhostCountOnServer)
-                        : waitedForTicks > 60
-                            ? 1f
-                            : 0f; // The server has no ghosts to replicate, so ghost loading is complete.
-
-                    LoadingData.Instance.UpdateLoading(LoadingData.LoadingSteps.WorldReplication, synchronizingPercentage);
-                    if (synchronizingPercentage > 0.99f)
-                    {
-                        return;
-                    }
+                    LoadingData.Instance.UpdateLoading(LoadingData.LoadingSteps.WorldReplication, 1f);
+                    return;
                 }
 
+                if (ghostCountQuery.TryGetSingleton<GhostCount>(out var ghostCount) && ghostCount.GhostCountOnServer > 0)
+                {
+                    LoadingData.Instance.UpdateLoading(LoadingData.LoadingSteps.WorldReplication,
+                        Mathf.Clamp(ghostCount.ReceivedPercent, 0f, 0.99f));
+                }
+
+                if (Time.realtimeSinceStartup >= timeoutAt)
+                    throw new TimeoutException("The client did not receive the host's round state.");
+
                 await Awaitable.NextFrameAsync(cancellationToken);
-                waitedForTicks++;
             }
         }
 

@@ -846,6 +846,16 @@ namespace Unity.MP_FPS
         
         private void LateUpdate()
         {
+            if (Role == MultiplayerRole.ClientOwned && m_PlayerCamera && CameraTarget && m_Controller)
+            {
+                float near = m_PlayerCamera.nearClipPlane;
+                float halfHeight = near * Mathf.Tan(m_PlayerCamera.fieldOfView * Mathf.Deg2Rad * 0.5f);
+                float halfWidth = halfHeight * m_PlayerCamera.aspect;
+                float clearanceRadius = Mathf.Sqrt(near * near + halfHeight * halfHeight + halfWidth * halfWidth);
+                m_PlayerCamera.transform.position =
+                    m_Controller.GetClearCameraPosition(CameraTarget.position, clearanceRadius);
+            }
+
             if (Role == MultiplayerRole.ClientOwned && m_ViewmodelCamera && m_OwnerVisuals.activeSelf)
                 ApplyFirstPersonHandOffset();
             CompleteFirstPersonLaunches();
@@ -862,8 +872,11 @@ namespace Unity.MP_FPS
             // matches vertical angle value in ClientInputReaderSystem
             float normalizedPitch = controllerState.PitchDegrees / 85f;
             
-            m_Animator3P.SetFloat(AimPitchHash, normalizedPitch);
-            UpdateThirdPersonOrb();
+            if (m_Animator3P.isActiveAndEnabled && m_Animator3P.isInitialized)
+            {
+                m_Animator3P.SetFloat(AimPitchHash, normalizedPitch);
+                UpdateThirdPersonOrb();
+            }
             UpdateOrbFire(in predictedPlayerGhost);
 
             // Animator root curves are evaluated after the GhostBridge client
@@ -1733,7 +1746,6 @@ namespace Unity.MP_FPS
                 GameManager.Instance.SoundSystem.SetListenerTransform(audioListener.transform);
             }
 
-            Utils.SetCursorVisible(false);
         }
 
         private static Camera CreateViewmodelCamera(Camera worldCamera)
@@ -2083,7 +2095,17 @@ namespace Unity.MP_FPS
             var targetScaleMultiplier = GetTargetScaleMultiplier(in predictedPlayerGhost);
             m_ManualScaleMultiplier = targetScaleMultiplier;
 
-            var targetScale = m_InitialScale * m_ManualScaleMultiplier;
+            SetRootScale(targetScaleMultiplier);
+        }
+
+        internal void ApplySimulationScale(in PredictedPlayerGhost player)
+        {
+            SetRootScale(GetTargetScaleMultiplier(in player));
+        }
+
+        private void SetRootScale(float multiplier)
+        {
+            var targetScale = m_InitialScale * multiplier;
 
             // Avoid rebuilding the CharacterController's physics shape every frame.
             if ((transform.localScale - targetScale).sqrMagnitude > 0.000001f)
@@ -2106,9 +2128,12 @@ namespace Unity.MP_FPS
                 visual.localScale = scale;
         }
 
-        public float GetTargetScaleMultiplier(in PredictedPlayerGhost predictedPlayerGhost)
+        public float GetTargetScaleMultiplier(in PredictedPlayerGhost predictedPlayerGhost) =>
+            GetScaleMultiplierForSize(predictedPlayerGhost.SizeState);
+
+        internal float GetScaleMultiplierForSize(int sizeState)
         {
-            return predictedPlayerGhost.SizeState switch
+            return sizeState switch
             {
                 FirstPersonController.SmallSizeState => m_MinimumPlayerScale,
                 FirstPersonController.LargeSizeState => m_MaximumPlayerScale,

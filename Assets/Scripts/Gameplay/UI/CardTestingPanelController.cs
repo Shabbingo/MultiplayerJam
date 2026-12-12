@@ -176,7 +176,7 @@ namespace Unity.MP_FPS
             IsOpen = true;
             m_Overlay.pickingMode = PickingMode.Position;
             m_Overlay.AddToClassList("card-test-open");
-            Utils.SetCursorVisible(true);
+            GameSettings.Instance.RefreshCursor();
             RefreshHandPosition();
             m_RefreshTimer = 0f;
             Rebuild();
@@ -192,11 +192,7 @@ namespace Unity.MP_FPS
                 m_Overlay.pickingMode = PickingMode.Ignore;
             }
             m_Overlay?.RemoveFromClassList("card-test-open");
-            if (GameSettings.Instance.GameState == GlobalGameState.InGame &&
-                !GameSettings.Instance.IsPauseMenuOpen)
-            {
-                Utils.SetCursorVisible(false);
-            }
+            GameSettings.Instance.RefreshCursor();
         }
 
         private void OnSearchChanged(ChangeEvent<string> evt)

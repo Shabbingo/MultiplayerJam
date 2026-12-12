@@ -71,10 +71,7 @@ namespace Unity.MP_FPS.UI
         private uint _lastDraftRevision;
         private int _lastActiveDraftPlayerId = int.MinValue;
         private int _lastOfferHash;
-        private bool _cursorReleasedForDraft;
-        private bool _scoreboardOwnsCursor;
         private bool _heldCardDrawerOpen;
-        private bool _scoreboardRestoreLock;
 
         private void Awake()
         {
@@ -262,11 +259,6 @@ namespace Unity.MP_FPS.UI
             CloseHeldCardDrawer();
             GameInput.Actions.UI.ShowLeaderboard.started -= OnShowLeaderboard;
             GameInput.Actions.UI.ShowLeaderboard.canceled -= OnHideLeaderboard;
-            if (_cursorReleasedForDraft)
-            {
-                Utils.SetCursorVisible(false);
-                _cursorReleasedForDraft = false;
-            }
         }
 
         private void OnShowLeaderboard(InputAction.CallbackContext context)
@@ -348,28 +340,18 @@ namespace Unity.MP_FPS.UI
             {
                 UpdateScoreboardCursor(false);
                 CloseHeldCardDrawer();
-                ReleaseGameplayCursor();
                 ShowDraft(manager);
             }
             else if (manager.IsPreparingRound)
             {
-                RestoreGameplayCursor();
                 ShowRoundPreparing(manager);
             }
             else if (manager.IsMatchEnded)
             {
-                if (manager.CanLocalPlayerRestartMatch)
-                {
-                    UpdateScoreboardCursor(false);
-                    ReleaseGameplayCursor();
-                }
-                else
-                    RestoreGameplayCursor();
                 ShowMatchEnded(manager);
             }
             else
             {
-                RestoreGameplayCursor();
                 ShowCombat(showRoundStart);
             }
 
@@ -593,40 +575,7 @@ namespace Unity.MP_FPS.UI
             _rootElement.style.display = _scoreboardHeld || showRoundStart ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
-        private void ReleaseGameplayCursor()
-        {
-            if (UnityEngine.Cursor.lockState != CursorLockMode.None || !UnityEngine.Cursor.visible)
-                Utils.SetCursorVisible(true);
-            _cursorReleasedForDraft = true;
-        }
-
-        private void RestoreGameplayCursor()
-        {
-            if (!_cursorReleasedForDraft) return;
-            Utils.SetCursorVisible(false);
-            _cursorReleasedForDraft = false;
-        }
-
-        private void UpdateScoreboardCursor(bool inspecting)
-        {
-            IsInspectingCards = inspecting;
-            if (inspecting)
-            {
-                if (!_scoreboardOwnsCursor)
-                    _scoreboardRestoreLock = UnityEngine.Cursor.lockState == CursorLockMode.Locked;
-                _scoreboardOwnsCursor = true;
-                if (UnityEngine.Cursor.lockState != CursorLockMode.None || !UnityEngine.Cursor.visible)
-                    Utils.SetCursorVisible(true);
-            }
-            else if (_scoreboardOwnsCursor)
-            {
-                _scoreboardOwnsCursor = false;
-                if (_scoreboardRestoreLock && GameSettings.Instance != null &&
-                    GameSettings.Instance.GameState == GlobalGameState.InGame &&
-                    !GameSettings.Instance.IsPauseMenuOpen && !CardTestingPanelController.IsOpen)
-                    Utils.SetCursorVisible(false);
-            }
-        }
+        private static void UpdateScoreboardCursor(bool inspecting) => IsInspectingCards = inspecting;
 
         private void BindHeldCards(VisualElement icons, ScoreUiPlayerInfo player)
         {

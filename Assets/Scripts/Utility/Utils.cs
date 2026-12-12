@@ -127,10 +127,8 @@ namespace Unity.MP_FPS
 
         public static void SetCursorVisible(bool isVisible)
         {
+            Cursor.lockState = isVisible ? CursorLockMode.None : CursorLockMode.Locked;
             Cursor.visible = isVisible;
-            Cursor.lockState = Cursor.visible
-                ? CursorLockMode.None
-                : CursorLockMode.Locked;            
         }
     }
 }

@@ -29,6 +29,13 @@ namespace Unity.MP_FPS
         public byte SizeTier;
     }
 
+    public struct ClientHeavyFootedImpactRpc : IRpcCommand
+    {
+        public float3 Position;
+        public float3 Normal;
+        public float Radius;
+    }
+
     public struct ClientCardParticlesRpc : IRpcCommand
     {
         public ulong StackLow;
@@ -46,12 +53,18 @@ namespace Unity.MP_FPS
         private Queue<ClientSpawnPlayerExplosionRpc> m_PlayerExplosionQueue = new();
         private Queue<ClientProjectileImpactSoundRpc> m_ProjectileImpactSoundQueue = new();
         private Queue<ClientHitConfirmedRpc> m_HitConfirmationQueue = new();
+        private readonly Queue<ClientHeavyFootedImpactRpc> m_HeavyFootedQueue = new();
+        private readonly List<HeavyFootedImpact> m_HeavyFootedPool = new();
         private readonly Queue<ClientCardParticlesRpc> m_CardParticlesQueue = new();
         private HashSet<ulong> m_PendingHitConfirmationKeys = new();
         public float LastLocalDeflectTime { get; private set; } = float.NegativeInfinity;
         public float LastLocalHitTime { get; private set; } = float.NegativeInfinity;
 
         [SerializeField] private GameObject m_PlayerExplosionPrefab;
+        [SerializeField] private Shader m_HeavyFootedSurface;
+        [SerializeField] private Shader m_HeavyFootedDecal;
+        [SerializeField] private SoundDef m_HeavyFootedSlam;
+        [SerializeField] private Material m_HeavyFootedDust;
         [SerializeField, Tooltip("Non-spatial confirmation played only for the player whose attack hit an opponent.")]
         private SoundDef m_HitMarkerSound;
         [SerializeField, Tooltip("Spatial impact sound for projectiles below the normal size range.")]
@@ -116,6 +129,38 @@ namespace Unity.MP_FPS
             });
         }
 
+        public void Server_RequestHeavyFootedImpact(Vector3 position, Vector3 normal, float radius)
+        {
+            m_HeavyFootedQueue.Enqueue(new ClientHeavyFootedImpactRpc
+            {
+                Position = position,
+                Normal = normal,
+                Radius = radius
+            });
+        }
+
+        private void PlayHeavyFootedImpact(in ClientHeavyFootedImpactRpc impact)
+        {
+            if (!m_HeavyFootedSurface || !m_HeavyFootedDecal)
+                return;
+
+            foreach (var effect in m_HeavyFootedPool)
+            {
+                if (!effect.gameObject.activeSelf)
+                {
+                    effect.Play(impact.Position, impact.Normal, impact.Radius);
+                    return;
+                }
+            }
+
+            var instance = new GameObject("Heavy Footed Impact");
+            instance.transform.SetParent(transform, false);
+            var added = instance.AddComponent<HeavyFootedImpact>();
+            added.Initialize(m_HeavyFootedSurface, m_HeavyFootedDecal, m_HeavyFootedDust);
+            m_HeavyFootedPool.Add(added);
+            added.Play(impact.Position, impact.Normal, impact.Radius);
+        }
+
         public void Server_RequestCardParticles(Cards.CardParticleStacks stacks, Cards.CardParticleTrigger trigger,
             Vector3 position, Vector3 direction, float areaRadius = 0f)
         {
@@ -154,12 +199,22 @@ namespace Unity.MP_FPS
                 GhostGameObject.BroadcastRPC(m_HitConfirmationQueue.Dequeue());
             }
             m_PendingHitConfirmationKeys.Clear();
+            while (m_HeavyFootedQueue.Count > 0)
+                GhostGameObject.BroadcastRPC(m_HeavyFootedQueue.Dequeue());
+
             while (m_CardParticlesQueue.Count > 0)
                 GhostGameObject.BroadcastRPC(m_CardParticlesQueue.Dequeue());
         }
 
         public void UpdateClient(float deltaTime)
         {
+            while (GhostGameObject.ConsumeRPC(out ClientHeavyFootedImpactRpc impact))
+            {
+                PlayHeavyFootedImpact(in impact);
+                if (m_HeavyFootedSlam != null && GameManager.Instance?.SoundSystem != null)
+                    GameManager.Instance.SoundSystem.CreateEmitter(m_HeavyFootedSlam, (Vector3)impact.Position);
+            }
+
             while (GhostGameObject.ConsumeRPC(out ClientCardParticlesRpc particles))
             {
                 Vector3 direction = particles.Direction;

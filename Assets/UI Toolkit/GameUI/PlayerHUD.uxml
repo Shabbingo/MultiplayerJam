@@ -7,6 +7,7 @@
         <ui:VisualElement name="reflect-reticle" picking-mode="Ignore"/>
         <ui:Label name="combat-hit-marker" text="×" picking-mode="Ignore"/>
         <ui:Label name="combat-reflect-confirmation" text="REFLECTED" picking-mode="Ignore"/>
+        <ui:Label name="resize-clearance-status" picking-mode="Ignore"/>
         <ui:Label name="utility-reticle-time" picking-mode="Ignore"/>
     </ui:VisualElement>
     <ui:VisualElement name="hud-top" picking-mode="Ignore">

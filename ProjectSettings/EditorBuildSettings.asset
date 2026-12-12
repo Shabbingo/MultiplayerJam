@@ -32,6 +32,18 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Scott_EngineCore.unity
     guid: a1760ec7a9c40eb41b4feeef0458f5ba
+  - enabled: 1
+    path: Assets/Scenes/ArenaBlockouts/Orb Courtyard (1-4).unity
+    guid: 7f2e050d8eb06e34eb8c715378553725
+  - enabled: 1
+    path: Assets/Scenes/ArenaBlockouts/Orb Courtyard (4-6).unity
+    guid: f15a5737dda59dd4fbe378f44f10d72f
+  - enabled: 1
+    path: Assets/Scenes/ArenaBlockouts/Ring Vault (1-4).unity
+    guid: 8b7d5a503232c8440a001c9ed64ae043
+  - enabled: 1
+    path: Assets/Scenes/ArenaBlockouts/Ring Vault (4-6).unity
+    guid: 1854f2597ba430d4cac9da220d8b9b97
   m_configObjects:
     com.unity.addressableassets: {fileID: 11400000, guid: 8a359052d73013046af0cccc79347d43, type: 2}
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

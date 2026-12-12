@@ -1,5 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
-using Unity.Collections;
 using Unity.Entities;
 using Unity.Scenes;
 using UnityEngine;
@@ -15,13 +17,15 @@ namespace Unity.MP_FPS
         private static string s_LoadedGameplayScene = GameManager.GameSceneName;
 
         public static async Task LoadGameplayAsync(World server, World client,
-            string sceneName = GameManager.GameSceneName)
+            string sceneName = GameManager.GameSceneName, CancellationToken cancellationToken = default)
         {
             await LoadGameplayScenesAsync(sceneName);
+            cancellationToken.ThrowIfCancellationRequested();
+            Scene arena = SceneManager.GetSceneByName(s_LoadedGameplayScene);
             if (server != null)
-                await WaitForAllSubScenesToLoadAsync(server, LoadingData.LoadingSteps.LoadServer);
+                await WaitForArenaSubScenesAsync(server, arena, LoadingData.LoadingSteps.LoadServer, cancellationToken);
             if (client != null)
-                await WaitForAllSubScenesToLoadAsync(client, LoadingData.LoadingSteps.LoadClient);
+                await WaitForArenaSubScenesAsync(client, arena, LoadingData.LoadingSteps.LoadClient, cancellationToken);
         }
 
         public static async Task UnloadGameplayScenesAsync()
@@ -29,12 +33,29 @@ namespace Unity.MP_FPS
             LoadingData.Instance.UpdateLoading(LoadingData.LoadingSteps.UnloadingWorld);
 
             var gameplay = SceneManager.GetSceneByName(s_LoadedGameplayScene);
-            if (gameplay.IsValid() && gameplay != SceneManager.GetActiveScene())
+            var active = SceneManager.GetActiveScene();
+            GameManager.TraceLeave($"Arena unload requested. Arena={s_LoadedGameplayScene}, valid={gameplay.IsValid()}, loaded={gameplay.isLoaded}, active scene={active.name}.");
+            if (!gameplay.IsValid() || !gameplay.isLoaded || gameplay == active)
             {
-                var unloadScene = SceneManager.UnloadSceneAsync(gameplay);
-                UpdateLoadingStateAsync(LoadingData.LoadingSteps.UnloadingGameScene, unloadScene);
-                await unloadScene;
+                GameManager.TraceLeave("Arena unload skipped. Arena is missing, unloaded, or is the active scene.");
+                return;
             }
+
+            LoadingData.Instance.UpdateLoading(LoadingData.LoadingSteps.UnloadingGameScene);
+            var unloadScene = SceneManager.UnloadSceneAsync(gameplay);
+            GameManager.TraceLeave($"Waiting for arena unload callback. Operation created={unloadScene != null}.");
+            if (unloadScene == null)
+            {
+                Debug.LogWarning("[LeaveGame] Unity did not start the arena unload.");
+                return;
+            }
+
+            // Keep teardown independent of Unity's code-reload-scoped Awaitable wrapper.
+            // The scene operation itself continues even if that wrapper is canceled.
+            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            unloadScene.completed += _ => completion.TrySetResult(true);
+            await completion.Task;
+            GameManager.TraceLeave("Arena unload completed.");
         }
 
         static async Task LoadGameplayScenesAsync(string sceneName)
@@ -55,34 +76,49 @@ namespace Unity.MP_FPS
             await sceneLoading;
         }
 
-        static async Task WaitForAllSubScenesToLoadAsync(World world, LoadingData.LoadingSteps step)
+        static async Task WaitForArenaSubScenesAsync(World world, Scene arena,
+            LoadingData.LoadingSteps step, CancellationToken cancellationToken)
         {
-            if (world == null)
-                return;
-
             LoadingData.Instance.UpdateLoading(step);
 
-            using var scenesQuery = world.EntityManager.CreateEntityQuery(ComponentType.ReadOnly<SceneReference>());
-            using var scenesLeftToLoad = scenesQuery.ToEntityListAsync(Allocator.Persistent, out var handle);
-            handle.Complete();
-
-            float count = scenesLeftToLoad.Length;
-            while (scenesLeftToLoad.Length > 0)
+            // Register the selected arena's SubScenes for this world explicitly. In the
+            // Editor, a duplicate authoring reference can skip SubScene.OnEnable.
+            var scenes = new List<Entity>();
+            var sceneGuids = new HashSet<Unity.Entities.Hash128>();
+            foreach (var root in arena.GetRootGameObjects())
             {
-                for (var i = 0; i < scenesLeftToLoad.Length; i++)
+                foreach (var subScene in root.GetComponentsInChildren<SubScene>())
                 {
-                    var sceneEntity = scenesLeftToLoad[i];
-                    if (SceneSystem.IsSceneLoaded(world.Unmanaged, sceneEntity))
-                    {
-                        scenesLeftToLoad.RemoveAt(i);
-                        var numLoaded = count - scenesLeftToLoad.Length;
-                        var loadingProgress = numLoaded / count;
-                        LoadingData.Instance.UpdateLoading(step, loadingProgress);
-                        i--;
-                    }
+                    if (!subScene.isActiveAndEnabled || !subScene.AutoLoadScene ||
+                        !subScene.SceneGUID.IsValid || !sceneGuids.Add(subScene.SceneGUID))
+                        continue;
+
+                    scenes.Add(SceneSystem.LoadSceneAsync(world.Unmanaged, subScene.SceneGUID,
+                        new SceneSystem.LoadParameters { Flags = SceneLoadFlags.BlockOnImport }));
+                }
+            }
+
+            if (scenes.Count == 0)
+                throw new InvalidOperationException($"Arena '{arena.name}' has no gameplay SubScenes.");
+
+            float timeoutAt = Time.realtimeSinceStartup + 30f;
+            int total = scenes.Count;
+            while (scenes.Count > 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                for (int i = scenes.Count - 1; i >= 0; i--)
+                {
+                    if (SceneSystem.IsSceneLoaded(world.Unmanaged, scenes[i]))
+                        scenes.RemoveAt(i);
                 }
 
-                await Awaitable.NextFrameAsync();
+                LoadingData.Instance.UpdateLoading(step, 1f - scenes.Count / (float)total);
+                if (scenes.Count == 0)
+                    return;
+                if (Time.realtimeSinceStartup >= timeoutAt)
+                    throw new TimeoutException($"Gameplay SubScenes for '{arena.name}' did not load in {world.Name}.");
+
+                await Awaitable.NextFrameAsync(cancellationToken);
             }
         }
 

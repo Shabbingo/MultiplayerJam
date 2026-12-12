@@ -38,6 +38,7 @@ namespace Unity.MP_FPS
         private VisualElement[] m_DamageIndicators;
         private bool[] m_ActiveDamageIndicators;
         private Label m_ShrinkAmmoLabel;
+        private Label m_ResizeClearanceStatus;
         private VisualElement m_UtilityAbilityContainer;
         private Label m_UtilityAbilityLabel;
         private VisualElement m_UtilityCooldownDial;
@@ -122,6 +123,7 @@ namespace Unity.MP_FPS
             m_UtilityStatusLabel = m_RootElement.Q<Label>(
                 "utility-status-label");
             m_Reticle = m_RootElement.Q<VisualElement>("player-reticle");
+            m_ResizeClearanceStatus = m_RootElement.Q<Label>("resize-clearance-status");
             m_HealthLabel = m_RootElement.Q<Label>("health-label");
             m_ShieldRow = m_RootElement.Q("shield-row");
             m_RoundLabel = m_RootElement.Q<Label>("hud-round");
@@ -228,6 +230,16 @@ namespace Unity.MP_FPS
             UpdateMatchReadouts(in modifiers);
             UpdateUtilityAbilitySlot(in playerData);
             UpdateDamageIndicator(in playerData);
+
+            var resizeState = playerData.ControllerState;
+            bool growQueued = resizeState.PendingGrowCommands > 0;
+            bool stayingSmall = resizeState.PendingNormalResize;
+            if (m_ResizeClearanceStatus != null)
+            {
+                m_ResizeClearanceStatus.style.display =
+                    growQueued || stayingSmall ? DisplayStyle.Flex : DisplayStyle.None;
+                m_ResizeClearanceStatus.text = growQueued ? "Grow queued · Need more room" : "Staying small · Low clearance";
+            }
 
             // Update Health Bar
             if (m_HealthBar != null)

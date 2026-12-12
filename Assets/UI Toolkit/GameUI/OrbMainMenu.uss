@@ -1,0 +1,98 @@
+.orb-title-screen {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    align-items: center;
+    justify-content: center;
+    background-color: rgb(1, 3, 9);
+}
+
+.orb-title-artwork {
+    flex-shrink: 0;
+    background-image: url("OrbMainMenu.png");
+    background-size: contain;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+
+.lf-screen .orb-title-artwork Button {
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    color: rgb(212, 244, 255);
+    background-color: rgba(0, 0, 0, 0);
+    -unity-font-style: normal;
+}
+
+.lf-screen .orb-title-artwork Button.orb-play {
+    position: absolute;
+    left: 42%;
+    top: 44.25%;
+    width: 16%;
+    height: 28.45%;
+    border-radius: 50%;
+    border-width: 1px;
+    border-color: rgba(132, 218, 255, 0);
+    -unity-text-outline-width: 0.6px;
+    -unity-text-outline-color: rgba(49, 145, 220, 0.6);
+}
+
+.lf-screen .orb-title-artwork Button.orb-play:hover,
+.lf-screen .orb-title-artwork Button.orb-play:focus {
+    color: white;
+    border-color: rgba(148, 228, 255, 0.8);
+    background-color: rgba(48, 157, 242, 0.19);
+}
+
+.lf-screen .orb-title-artwork Button.orb-play:active {
+    background-color: rgba(84, 193, 255, 0.3);
+}
+
+.orb-secondary-actions {
+    position: absolute;
+    left: 31.5%;
+    width: 37%;
+    top: 87%;
+    height: 7%;
+    flex-direction: row;
+}
+
+.lf-screen .orb-title-artwork Button.orb-secondary {
+    flex-grow: 1;
+    flex-basis: 0;
+    border-bottom-width: 1px;
+    border-bottom-color: rgba(148, 228, 255, 0);
+}
+
+.lf-screen .orb-title-artwork Button.orb-secondary:hover,
+.lf-screen .orb-title-artwork Button.orb-secondary:focus {
+    color: white;
+    border-bottom-color: rgba(148, 228, 255, 0.8);
+}
+
+.host-closed-panel {
+    width: 420px;
+    max-width: 90%;
+    height: auto;
+    align-items: center;
+}
+
+.host-closed-panel .lf-title {
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+
+.host-closed-panel Button {
+    min-width: 112px;
+}
+
+.orb-title-disconnect {
+    position: absolute;
+    left: 10%;
+    right: 10%;
+    bottom: 1%;
+    -unity-text-align: middle-center;
+}

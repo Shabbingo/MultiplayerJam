@@ -43,6 +43,7 @@ namespace Unity.MP_FPS
                 {
                     if (evt.State == ConnectionState.State.Disconnected)
                     {
+                        GameManager.TraceLeave($"Transport reported disconnect. Reason={evt.DisconnectReason}, previous state={ConnectionSettings.Instance.GameConnectionState}.");
                         HandleUnexpectedServerDisconnect(GetDisconnectMessage(
                             evt.DisconnectReason,
                             ConnectionSettings.Instance.GameConnectionState == ConnectionState.State.Connected));
@@ -70,7 +71,7 @@ namespace Unity.MP_FPS
                     //If it just lost connection (GameConnectionState is still connected), return to main menu
                     if (ConnectionSettings.Instance.GameConnectionState == ConnectionState.State.Connected)
                     {
-                        HandleUnexpectedServerDisconnect("Server Closed");
+                        HandleUnexpectedServerDisconnect(ConnectionSettings.HostClosedMessage);
                         return;
                     }
 
@@ -110,7 +111,7 @@ namespace Unity.MP_FPS
                 case NetworkStreamDisconnectReason.ApprovalFailure:
                     return "Connection rejected by server";
                 case NetworkStreamDisconnectReason.ClosedByRemote:
-                    return "Server Closed";
+                    return wasConnected ? ConnectionSettings.HostClosedMessage : "Unable to connect to server";
                 default:
                     return wasConnected ? "Connection Lost" : "Unable to connect to server";
             }
@@ -122,6 +123,7 @@ namespace Unity.MP_FPS
                 return;
 
             m_ReturningToMenuAfterDisconnect = true;
+            GameManager.TraceLeave($"Client transport requested menu recovery. Game manager present={GameManager.Instance != null}.");
 
             // Mark the connection offline before starting asynchronous teardown. This
             // prevents this client system from reconnecting while the menu is loading.
@@ -134,7 +136,7 @@ namespace Unity.MP_FPS
 
             if (GameManager.Instance != null)
             {
-                GameManager.Instance.ReturnToMainMenuAsync();
+                GameManager.Instance.ReturnToMenuAfterDisconnect();
             }
             else
             {

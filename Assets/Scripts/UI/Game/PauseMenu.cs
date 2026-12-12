@@ -50,6 +50,7 @@ namespace Unity.MP_FPS
         Slider[] m_VolumeSliders;
         readonly Action[] m_SelectTab = new Action[SettingsTabs.Length];
         bool m_SettingsOpen;
+        ControlsGuide m_ControlsGuide;
 
         void OnEnable()
         {
@@ -100,6 +101,7 @@ namespace Unity.MP_FPS
             RefreshBindings();
 
             m_PauseActions = root.Q("PauseActions");
+            m_ControlsGuide = new ControlsGuide(m_PauseActions, root.Q<Button>("ControlsGuideButton"));
             m_SettingsPanel = root.Q("PauseSettings");
             m_SettingsButton = root.Q<Button>("PauseSettingsButton");
             m_SettingsBack = root.Q<Button>("PauseSettingsBack");
@@ -127,6 +129,8 @@ namespace Unity.MP_FPS
 
         void OnDisable()
         {
+            m_ControlsGuide?.Dispose();
+            m_ControlsGuide = null;
             GameInput.Actions.UI.TogglePauseMenu.performed -= TogglePauseMenuVisibility;
             m_ResumeButton.clicked -= OnResumePressed;
             m_MainMenuButton.clicked -= OnMainMenuPressed;
@@ -155,9 +159,16 @@ namespace Unity.MP_FPS
 
         void TogglePauseMenuVisibility(InputAction.CallbackContext obj)
         {
-            if (m_RebindOperation != null ||
+            if (GameSettings.Instance.GameState != GlobalGameState.InGame ||
+                m_RebindOperation != null ||
                 m_IgnorePauseToggleFrame == Time.frameCount)
             {
+                return;
+            }
+
+            if (GameSettings.Instance.IsPauseMenuOpen && m_ControlsGuide.IsOpen)
+            {
+                m_ControlsGuide.Close();
                 return;
             }
 
@@ -380,7 +391,6 @@ namespace Unity.MP_FPS
         static void OnMainMenuPressed()
         {
             GameManager.Instance.ReturnToMainMenuAsync();
-            Utils.SetCursorVisible(true);            
         }
 
         static void OnQuitPressed() => GameManager.Instance.QuitAsync();

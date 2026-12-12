@@ -44,7 +44,6 @@ namespace Unity.MP_FPS.UI
         private float m_DeathViewDeadline;
         private int m_PreferredKiller = -1;
         private bool m_WatchingDeath;
-        private bool m_WasShowingLobby;
         private readonly List<SpectatorTarget> m_SpectatorTargets = new();
 
         private readonly struct SpectatorTarget
@@ -110,12 +109,6 @@ namespace Unity.MP_FPS.UI
             m_IsRespawning = false;
             if (m_SpectatorAudioListener != null) m_SpectatorAudioListener.enabled = false;
             RespawnCamera.gameObject.SetActive(false);
-            if (m_WasShowingLobby)
-            {
-                UnityEngine.Cursor.lockState = CursorLockMode.None;
-                UnityEngine.Cursor.visible = true;
-                m_WasShowingLobby = false;
-            }
         }
 
         void LateUpdate()
@@ -130,7 +123,7 @@ namespace Unity.MP_FPS.UI
                 m_DeathEntity = Entity.Null;
                 m_PreferredKiller = -1;
                 m_WatchingDeath = false;
-                HideLobby(false);
+                HideLobby();
                 return;
             }
 
@@ -141,13 +134,10 @@ namespace Unity.MP_FPS.UI
                 return;
             }
 
+            HideLobby();
+
             bool roundUiOwnsOverlay = roundManager != null &&
                                       (roundManager.IsDrafting || roundManager.IsMatchEnded);
-            // A late joiner can transition directly from the lobby/waiting UI into
-            // a private catch-up draft. Do not let the respawn screen relock the
-            // cursor after the draft UI has released it for card selection.
-            HideLobby(!roundUiOwnsOverlay);
-
             CachePlayerCameraPose();
             bool isSpectating = UpdateSpectatorCamera();
             if (!ClientRespawnState.IsRespawning && !isSpectating)
@@ -254,12 +244,6 @@ namespace Unity.MP_FPS.UI
                 m_SpectatorAudioListener.enabled = false;
             }
 
-            // Reassert this every frame because the player camera/controller may
-            // otherwise recapture the pointer after the lobby first appears.
-            UnityEngine.Cursor.lockState = CursorLockMode.None;
-            UnityEngine.Cursor.visible = true;
-            m_WasShowingLobby = true;
-
             List<LeaderboardManager.PlayerScoreEntry> players =
                 roundManager.GetScores();
             players.Sort((left, right) =>
@@ -336,7 +320,7 @@ namespace Unity.MP_FPS.UI
                 GameManager.Instance.ReturnToMainMenuAsync();
         }
 
-        private void HideLobby(bool lockCursorForGame)
+        private void HideLobby()
         {
             if (m_LobbyPanel != null)
             {
@@ -345,14 +329,6 @@ namespace Unity.MP_FPS.UI
             if (m_RespawnContent != null)
             {
                 m_RespawnContent.style.display = DisplayStyle.Flex;
-            }
-            if (!m_WasShowingLobby) return;
-
-            m_WasShowingLobby = false;
-            if (lockCursorForGame)
-            {
-                UnityEngine.Cursor.lockState = CursorLockMode.Locked;
-                UnityEngine.Cursor.visible = false;
             }
         }
 

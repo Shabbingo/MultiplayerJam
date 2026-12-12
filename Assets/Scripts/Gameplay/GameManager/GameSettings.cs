@@ -1,4 +1,6 @@
 using System;
+using Gameplay.Leaderboard;
+using Unity.MP_FPS.UI;
 using System.Runtime.CompilerServices;
 using Unity.Properties;
 using UnityEngine;
@@ -99,6 +101,9 @@ namespace Unity.MP_FPS
                 }
 
                 m_GameState = value;
+                if (value != GlobalGameState.InGame)
+                    IsPauseMenuOpen = false;
+                RefreshCursor();
 
                 Notify(MainMenuStylePropertyName);
                 Notify(LoadingScreenStylePropertyName);
@@ -183,6 +188,25 @@ namespace Unity.MP_FPS
         [CreateProperty]
         DisplayStyle InGameUI => m_GameState == GlobalGameState.InGame ? DisplayStyle.Flex : DisplayStyle.None;
 
+        internal bool MenuOwnsPointer =>
+            GameState != GlobalGameState.InGame ||
+            IsPauseMenuOpen ||
+            LeaderboardManager.ClientInstance?.BlocksGameplayInput == true ||
+            LeaderboardUi.IsInspectingCards ||
+            CardTestingPanelController.IsOpen ||
+            InGameLogConsole.IsVisible;
+
+        internal void RefreshCursor()
+        {
+            if (!Application.isFocused)
+                return;
+
+            bool showCursor = MenuOwnsPointer;
+            CursorLockMode lockMode = showCursor ? CursorLockMode.None : CursorLockMode.Locked;
+            if (UnityEngine.Cursor.lockState != lockMode || UnityEngine.Cursor.visible != showCursor)
+                Utils.SetCursorVisible(showCursor);
+        }
+
         bool m_IsPauseMenuOpen = false;
         public bool IsPauseMenuOpen
         {
@@ -195,7 +219,7 @@ namespace Unity.MP_FPS
                 }
 
                 m_IsPauseMenuOpen = value;
-                Utils.SetCursorVisible(value);
+                RefreshCursor();
                 Notify(PauseMenuStylePropertyName);
                 Notify(MobileControlsOpacityPropertyName);
             }

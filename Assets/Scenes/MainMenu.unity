@@ -548,6 +548,10 @@ MonoBehaviour:
   - LachiesMap
   - NetworkTest_Map
   - Scott_EngineCore
+  - Orb Courtyard (1-4)
+  - Orb Courtyard (4-6)
+  - Ring Vault (1-4)
+  - Ring Vault (4-6)
 --- !u!4 &985785698
 Transform:
   m_ObjectHideFlags: 0

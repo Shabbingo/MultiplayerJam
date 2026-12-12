@@ -58,7 +58,7 @@ MonoBehaviour:
     DamageMultiplier: 0
     IntervalMultiplier: 0
     ReloadMultiplier: 0
-    StatMultiplier: 0.45
+    StatMultiplier: 0.72
     DownwardAcceleration: 0
     BlastRadius: 0
     ApplyOnce: 0
@@ -130,6 +130,7 @@ MonoBehaviour:
   m_Description: Reduces firing interval by 50%, reduces bullet damage by 55%, and
     adds six magazine rounds per stack. Also grants +10% maximum health at all sizes
     per stack.
+  m_DraftTextOverride: 
   m_Icon: {fileID: 21300000, guid: 93c8c1df90456f54abd3b4035a586a38, type: 3}
   m_Rarity: 2
   m_BaseOfferWeight: 1

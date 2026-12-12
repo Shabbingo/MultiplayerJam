@@ -603,6 +603,7 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
             
             if (isFinalPredictionTick || predictedPlayer.ValueRO.RequestApplyMovement)
             {
+                controllerLink.Controller.ApplySimulationSize(in predictedPlayer.ValueRO);
                 if (math.lengthsq(predictedPlayer.ValueRO.AccumulatedMovement) > 0f)
                 {
                     controllerLink.Controller.ApplyMovementUpdate(ref predictedPlayer.ValueRW.ControllerState,

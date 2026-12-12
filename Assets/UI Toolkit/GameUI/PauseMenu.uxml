@@ -4,6 +4,7 @@
         <ui:VisualElement name="PauseActions" class="lf-settings pause-panel pause-actions">
             <ui:Label text="PAUSE" class="lf-title pause-title" />
             <ui:Button text="Resume" name="ResumeButton" class="lf-primary" />
+            <ui:Button text="Controls" name="ControlsGuideButton" />
             <ui:Button text="Settings" name="PauseSettingsButton" />
             <ui:Button text="Main Menu" name="MainMenuButton" />
             <ui:Button text="Quit" name="QuitButton" />

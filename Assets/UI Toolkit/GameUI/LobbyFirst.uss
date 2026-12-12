@@ -103,6 +103,56 @@
     color: rgb(147, 233, 255);
     margin-bottom: 22px;
 }
+.lf-spectator-status {
+    position: absolute;
+    bottom: 24px;
+    max-width: 92%;
+}
+
+.lf-spectator-status #RespawnMessage {
+    margin: 0;
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+
+.controls-guide-panel {
+    width: 1320px;
+    max-width: 94%;
+    height: 90%;
+    padding: 12px;
+    align-items: stretch;
+}
+
+.controls-guide-image {
+    flex-grow: 1;
+    min-height: 0;
+    background-image: url("ControlsGuide.png");
+    background-size: contain;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+
+.controls-guide-panel Button {
+    align-self: center;
+    margin-top: 8px;
+}
+
+.controls-guide-loading {
+    padding: 20px;
+    background-color: rgb(7, 9, 29);
+}
+
+.controls-guide-loading .controls-guide-image {
+    width: 100%;
+    max-width: 1320px;
+    margin-bottom: 12px;
+}
+
+.controls-guide-loading .container {
+    flex-shrink: 0;
+    max-width: 100%;
+}
+
 .lf-title {
     font-size: 28px;
     -unity-font-style: bold;

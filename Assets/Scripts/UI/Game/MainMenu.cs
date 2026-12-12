@@ -17,8 +17,11 @@ namespace Unity.MP_FPS.Client
         static readonly List<string> DisplayModes = new() { "Borderless fullscreen", "Windowed" };
 
         VisualElement m_Root;
+        ControlsGuide m_ControlsGuide;
         string m_ContinuationToken;
         int m_BrowseRequest;
+        const float BrowseRefreshInterval = 2f;
+        float m_LastBrowseRequestTime = float.NegativeInfinity;
         bool m_Refreshing;
         Button m_SettingsReturnFocus;
         InputSystem_Actions m_BindingDraft;
@@ -36,12 +39,16 @@ namespace Unity.MP_FPS.Client
                 m_Root = root;
                 SetUpMenu();
             }
-            SelectPage(MenuPages, "Browse");
-            RefreshMatches();
+            GameSettings.Instance.propertyChanged += OnGameSettingsChanged;
+            if (Element<VisualElement>("HostClosedOverlay").ClassListContains("lf-hidden"))
+                ShowLobby(false);
+            ShowHostClosedPopup();
         }
 
         void OnDisable()
         {
+            GameSettings.Instance.propertyChanged -= OnGameSettingsChanged;
+            m_ControlsGuide?.Close();
             ++m_BrowseRequest;
             m_Refreshing = false;
             if (m_Root != null)
@@ -56,6 +63,28 @@ namespace Unity.MP_FPS.Client
             var disconnect = Element<Label>("Disconnect");
             Bind(disconnect, "text", ConnectionSettings.Instance, nameof(ConnectionSettings.DisconnectMessage));
             Bind(disconnect, "style.display", ConnectionSettings.Instance, ConnectionSettings.DisconnectMessageStylePropertyName);
+
+            var titleDisconnect = Element<Label>("TitleDisconnect");
+            Bind(titleDisconnect, "text", ConnectionSettings.Instance, nameof(ConnectionSettings.DisconnectMessage));
+            Bind(titleDisconnect, "style.display", ConnectionSettings.Instance, ConnectionSettings.DisconnectMessageStylePropertyName);
+
+            var title = Element<VisualElement>("TitleScreen");
+            title.RegisterCallback<GeometryChangedEvent>(ResizeTitleArtwork);
+            Action("Play", () => ShowLobby(true));
+            Action("LobbyBack", () => ShowLobby(false));
+            Action("DismissHostClosed", DismissHostClosedPopup);
+            Element<VisualElement>("HostClosedOverlay").RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode != KeyCode.Escape) return;
+                evt.StopPropagation();
+                DismissHostClosedPopup();
+            });
+            Element<VisualElement>("MenuShell").RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode != KeyCode.Escape) return;
+                evt.StopPropagation();
+                ShowLobby(false);
+            });
 
             var player = Element<TextField>("PlayerName");
             player.SetValueWithoutNotify(GameSettings.Instance.PlayerName);
@@ -82,6 +111,8 @@ namespace Unity.MP_FPS.Client
             });
             Action("DirectJoin", () => EnterSession(CreationType.ConnectAndJoin));
             Action("Quit", () => GameManager.Instance.QuitAsync());
+            m_ControlsGuide = new ControlsGuide(title,
+                Element<Button>("ControlsGuideButton"), closeOnEscape: true);
             Action("Settings", () => ShowSettings(true));
             Action("CloseSettings", () => ShowSettings(false));
             Action("Cancel", () => ShowSettings(false));
@@ -106,6 +137,69 @@ namespace Unity.MP_FPS.Client
                     ShowSettings(false);
                 evt.StopPropagation();
             });
+        }
+
+        void OnGameSettingsChanged(object sender, BindablePropertyChangedEventArgs evt)
+        {
+            if (evt.propertyName != GameSettings.MainMenuStylePropertyName) return;
+            if (GameSettings.Instance.GameState == GlobalGameState.InGame)
+                ShowLobby(false);
+            else
+                ShowHostClosedPopup();
+        }
+
+        void ShowHostClosedPopup()
+        {
+            if (GameSettings.Instance.GameState != GlobalGameState.MainMenu ||
+                ConnectionSettings.Instance.DisconnectMessage != ConnectionSettings.HostClosedMessage)
+                return;
+
+            var popup = Element<VisualElement>("HostClosedOverlay");
+            if (!popup.ClassListContains("lf-hidden")) return;
+
+            ShowLobby(true);
+            ConnectionSettings.Instance.ClearDisconnectMessage();
+            Element<VisualElement>("MenuShell").SetEnabled(false);
+            popup.RemoveFromClassList("lf-hidden");
+            Element<Button>("DismissHostClosed").Focus();
+            GameManager.TraceLeave("Lobby opened and host-closed popup shown.");
+        }
+
+        void DismissHostClosedPopup()
+        {
+            Element<VisualElement>("HostClosedOverlay").AddToClassList("lf-hidden");
+            Element<VisualElement>("MenuShell").SetEnabled(true);
+            Element<Button>("Browse").Focus();
+        }
+
+        void ShowLobby(bool open)
+        {
+            Element<VisualElement>("TitleScreen").EnableInClassList("lf-hidden", open);
+            Element<VisualElement>("MenuShell").EnableInClassList("lf-hidden", !open);
+            if (open)
+            {
+                SelectPage(MenuPages, "Browse");
+                Element<Button>("Browse").Focus();
+                RefreshMatches();
+            }
+            else if (GameSettings.Instance.GameState == GlobalGameState.MainMenu)
+            {
+                Element<Button>("Play").Focus();
+            }
+        }
+
+        void ResizeTitleArtwork(GeometryChangedEvent evt)
+        {
+            const float aspect = 16f / 9f;
+            float width = Mathf.Min(evt.newRect.width, evt.newRect.height * aspect);
+            if (width <= 0f) return;
+
+            var artwork = Element<VisualElement>("TitleArtwork");
+            artwork.style.width = width;
+            artwork.style.height = width / aspect;
+            Element<Button>("Play").style.fontSize = Mathf.Max(18f, width * 0.044f);
+            foreach (var button in artwork.Query<Button>(className: "orb-secondary").ToList())
+                button.style.fontSize = Mathf.Max(12f, width * 0.021f);
         }
 
         static void Bind(VisualElement target, string property, object source, string path)
@@ -134,7 +228,10 @@ namespace Unity.MP_FPS.Client
 
         async void RefreshMatches(bool append = false)
         {
-            if (m_Refreshing) return;
+            if (m_Refreshing || Time.unscaledTime < m_LastBrowseRequestTime + BrowseRefreshInterval)
+                return;
+
+            m_LastBrowseRequestTime = Time.unscaledTime;
             m_Refreshing = true;
             int request = ++m_BrowseRequest;
             var refresh = Element<Button>("Refresh");
@@ -143,16 +240,12 @@ namespace Unity.MP_FPS.Client
             var status = Element<Label>("BrowseStatus");
             refresh.SetEnabled(false);
             more.AddToClassList("lf-hidden");
-            if (!append)
-            {
-                results.Clear();
-                m_ContinuationToken = null;
-            }
             status.text = "Finding matches…";
             try
             {
-                var page = await GameConnection.BrowseSessionsAsync(m_ContinuationToken);
+                var page = await GameConnection.BrowseSessionsAsync(append ? m_ContinuationToken : null);
                 if (request != m_BrowseRequest) return;
+                if (!append) results.Clear();
                 foreach (var session in page.Sessions)
                 {
                     var row = new VisualElement();
@@ -252,7 +345,7 @@ namespace Unity.MP_FPS.Client
         void ShowSettings(bool show)
         {
             Element<VisualElement>("SettingsOverlay").EnableInClassList("lf-hidden", !show);
-            Element<VisualElement>("MenuShell").SetEnabled(!show);
+            Element<VisualElement>("TitleScreen").SetEnabled(!show);
             if (!show)
             {
                 m_Rebind?.Cancel();

@@ -9,6 +9,17 @@
     bottom: 0;
     justify-content: center;
 }
+#resize-clearance-status {
+    display: none;
+    position: absolute;
+    top: 50%;
+    margin-top: 58px;
+    -unity-text-align: middle-center;
+    -unity-font-style: bold;
+    font-size: 16px;
+    color: #f5d291;
+    text-shadow: 1px 1px 3px black;
+}
 #player-reticle {
     -unity-background-scale-mode: scale-to-fit;
 }

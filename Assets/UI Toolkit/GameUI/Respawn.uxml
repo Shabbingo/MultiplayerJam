@@ -2,7 +2,7 @@
     <Style src="project://database/Assets/UI%20Toolkit/GameUI/GameUIStyleSheet.uss?fileID=7433441132597879392&amp;guid=35b9b2a65173fdb47ad41dfdb0b5a02a&amp;type=3#GameUIStyleSheet" />
     <Style src="LobbyFirst.uss" />
     <ui:VisualElement name="Canvas" picking-mode="Ignore" class="canvas canvas-transparent-background">
-        <ui:VisualElement name="Container" picking-mode="Ignore" class="container container-in-game">
+        <ui:VisualElement name="Container" picking-mode="Ignore" class="container container-in-game lf-spectator-status">
             <ui:VisualElement name="UIWrapper" picking-mode="Ignore">
                 <ui:VisualElement name="UILayout" picking-mode="Ignore">
                     <ui:Label text="Respawning in X..." name="RespawnMessage" picking-mode="Ignore" />

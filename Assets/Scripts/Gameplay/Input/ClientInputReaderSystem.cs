@@ -1,4 +1,3 @@
-using Gameplay.Leaderboard;
 using Unity.Entities;
 using Unity.MP_FPS;
 using Unity.MP_FPS.Cards;
@@ -83,12 +82,14 @@ public partial class ClientInputReaderSystem : SystemBase
 
                 var playerInput = new PlayerInput();
 
-                if (LeaderboardManager.ClientInstance?.BlocksGameplayInput == true ||
-                    InGameLogConsole.IsVisible ||
-                    Unity.MP_FPS.UI.LeaderboardUi.IsInspectingCards)
+                if (GameSettings.Instance.MenuOwnsPointer)
                 {
                     // Keep mouse input available to UI Toolkit without forwarding it
                     // to gameplay while a full-screen menu owns the pointer.
+                    playerInput.SetFlag(PlayerInput.InputFlag.SelfShrinkReleased, _shrinkInputHeld);
+                    playerInput.SetFlag(PlayerInput.InputFlag.SelfGrowReleased, _growInputHeld);
+                    playerInput.SetFlag(PlayerInput.InputFlag.ToggleSelfResizeMode,
+                        GameSettings.Instance.ToggleSelfResize);
                     _shrinkInputHeld = false;
                     _growInputHeld = false;
                     playerInput.LookYawPitchDegrees = _accumulatedLook;
@@ -99,12 +100,10 @@ public partial class ClientInputReaderSystem : SystemBase
 
                 ProcessGameplayInput(controls, ref playerInput);
 
-                bool gameplayKeysEnabled = !GameSettings.Instance.IsPauseMenuOpen &&
-                                           !CardTestingPanelController.IsOpen;
-                bool shrinkHeld = gameplayKeysEnabled &&
+                bool shrinkHeld =
                     InputSystemManager.GetGameplayAction(controls,
                         InputSystemManager.SelfShrinkActionName).IsPressed();
-                bool growHeld = gameplayKeysEnabled &&
+                bool growHeld =
                     InputSystemManager.GetGameplayAction(controls,
                         InputSystemManager.SelfGrowActionName).IsPressed();
                 bool shrinkPressedThisHold = shrinkHeld && !_shrinkInputHeld;
@@ -245,18 +244,15 @@ public partial class ClientInputReaderSystem : SystemBase
 
     private void ProcessGameplayInput(in InputSystem_Actions controls, ref PlayerInput playerInput)
     {
-        bool gameplayKeysEnabled = !GameSettings.Instance.IsPauseMenuOpen &&
-                                   !CardTestingPanelController.IsOpen;
-        bool reflectPressed = gameplayKeysEnabled &&
+        bool reflectPressed =
             InputSystemManager.GetGameplayAction(controls,
                 InputSystemManager.ReflectActionName).WasPressedThisFrame();
-        bool utilityPressed = gameplayKeysEnabled &&
+        bool utilityPressed =
             InputSystemManager.GetGameplayAction(controls,
                 InputSystemManager.UtilityActionName).WasPressedThisFrame();
 
         playerInput.SetFlag(PlayerInput.InputFlag.Jump, controls.Player.Jump.triggered);
-        bool primaryFireHeld = gameplayKeysEnabled &&
-                               controls.FPS.ShootSingle.IsPressed();
+        bool primaryFireHeld = controls.FPS.ShootSingle.IsPressed();
         playerInput.SetFlag(PlayerInput.InputFlag.Shoot, primaryFireHeld);
         playerInput.SetFlag(PlayerInput.InputFlag.Reload, controls.FPS.Reload.triggered);
         // Legacy secondary-fire flags remain in the network layout so old command
