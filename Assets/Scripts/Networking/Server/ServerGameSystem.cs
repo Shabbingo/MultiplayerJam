@@ -346,6 +346,7 @@ namespace Unity.MP_FPS
                 CharacterIndex = characterIndex
             });
             ecb.AddComponent(connectionEntity, new NetworkStreamInGame());
+            SendRespawnState(ecb, connectionEntity, false, 0f, joinedAsSpectator: true);
         }
 
         [BurstDiscard]
@@ -476,13 +477,14 @@ namespace Unity.MP_FPS
         }
 
         private static void SendRespawnState(EntityCommandBuffer ecb,
-            Entity connectionEntity, bool isRespawning, float duration)
+            Entity connectionEntity, bool isRespawning, float duration, bool joinedAsSpectator = false)
         {
             var rpcEntity = ecb.CreateEntity();
             ecb.AddComponent(rpcEntity, new PlayerRespawnStateRpc
             {
                 IsRespawning = isRespawning ? (byte)1 : (byte)0,
-                Duration = duration
+                Duration = duration,
+                JoinedAsSpectator = joinedAsSpectator ? (byte)1 : (byte)0
             });
             ecb.AddComponent(rpcEntity, new SendRpcCommandRequest
             {

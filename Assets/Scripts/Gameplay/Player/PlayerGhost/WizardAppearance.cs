@@ -43,6 +43,7 @@ namespace Unity.MP_FPS
 
         public WizardTrimColor Trim => m_Trim;
         public WizardClothColor Cloth => m_Cloth;
+        internal Color TrimTint => s_TrimPalette[Mathf.Clamp((int)m_Trim, 0, s_TrimPalette.Length - 1)];
 
         public WizardAppearance(WizardTrimColor trim, WizardClothColor cloth)
         {
@@ -63,7 +64,7 @@ namespace Unity.MP_FPS
             if (!visualRoot)
                 return;
 
-            Color trim = s_TrimPalette[Mathf.Clamp((int)m_Trim, 0, s_TrimPalette.Length - 1)];
+            Color trim = TrimTint;
             Color cloth = s_ClothPalette[Mathf.Clamp((int)m_Cloth, 0, s_ClothPalette.Length - 1)];
             var block = new MaterialPropertyBlock();
             foreach (var renderer in visualRoot.GetComponentsInChildren<Renderer>(true))

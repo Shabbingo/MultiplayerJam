@@ -44,7 +44,7 @@
                 </ui:VisualElement>
                 <ui:VisualElement name="PauseAccessibilityPage" class="pause-section lf-hidden">
                     <ui:Label text="UI scale · WIP" class="lf-wip" />
-                    <ui:Label text="Reduced screen shake · WIP" class="lf-wip" />
+                    <ui:SliderInt name="PauseCameraShake" label="Camera Shake (%)" low-value="0" high-value="100" value="100" show-input-field="true" />
                     <ui:Label text="Reduced flashes · WIP" class="lf-wip" />
                 </ui:VisualElement>
             </ui:ScrollView>

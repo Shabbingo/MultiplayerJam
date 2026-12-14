@@ -358,12 +358,17 @@ namespace Unity.MP_FPS
         {
             LoadingData.Instance.UpdateLoading(LoadingData.LoadingSteps.WorldReplication);
             using var ghostCountQuery = world.EntityManager.CreateEntityQuery(ComponentType.ReadOnly<GhostCount>());
+            using var spectatorAdmission = world.EntityManager.CreateEntityQuery(
+                ComponentType.ReadOnly<NetworkStreamConnection>(), ComponentType.ReadOnly<SpectatorJoinAccepted>());
             float timeoutAt = Time.realtimeSinceStartup + 30f;
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var roundManager = LeaderboardManager.ClientInstance;
-                if (roundManager != null && roundManager.World == world && roundManager.HasReceivedRoundState)
+                // The host accepted this connection without spawning a local mage. Spectate
+                // immediately while the round manager and remote mages continue streaming in.
+                if (!spectatorAdmission.IsEmptyIgnoreFilter ||
+                    (roundManager != null && roundManager.World == world && roundManager.HasReceivedRoundState))
                 {
                     LoadingData.Instance.UpdateLoading(LoadingData.LoadingSteps.WorldReplication, 1f);
                     return;

@@ -486,7 +486,7 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                             runtimeProfile.WallDamageRetention,
                                             runtimeProfile.IsHoming &&
                                                 (runtimeProfile.TracksAim || !runtimeProfile.TracksPlayers),
-                                            shotOutput.GravityWellPullStrength, cardParticleStacks, launch);
+                                            shotOutput.GravityWellPullStrength, cardParticleStacks, launch, localNetworkId);
                                     }
 #if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
                                     if (traceScatter)

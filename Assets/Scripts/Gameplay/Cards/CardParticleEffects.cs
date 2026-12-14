@@ -27,7 +27,8 @@ namespace Unity.MP_FPS.Cards
             for (int i = 0; i < catalog.Cards.Count && i < CatalogCapacity; i++)
             {
                 var card = catalog.Cards[i];
-                if (card == null || card.ParticleLayers.Count == 0) continue;
+                // Keep cards without particle prefabs in the shot snapshot for the ribbon colour.
+                if (card == null) continue;
                 int count = Mathf.Min(3, stacks.GetCardStacks(card, hand) + stacks.GetCardStacks(card, ModifierTarget.Self));
                 if ((count & 1) != 0) result.Low |= 1UL << i;
                 if ((count & 2) != 0) result.High |= 1UL << i;

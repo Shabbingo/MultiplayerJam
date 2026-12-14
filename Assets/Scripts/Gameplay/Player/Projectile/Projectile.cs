@@ -260,6 +260,9 @@ namespace Unity.MP_FPS
                 _showVisualAfterLaunch = false;
                 _launchVisual.gameObject.SetActive(true);
             }
+            if (launching)
+                StartDefaultSpellTrace(position);
+
             if (launching &&
                 _launchVisual.TryGetComponent<TrailRenderer>(out var trail) && trail.enabled)
             {
@@ -390,13 +393,97 @@ namespace Unity.MP_FPS
                    gravityWellPullStrength <= 0f;
         }
 
+        [Header("Default Projectile Trail")]
+        [SerializeField] private Shader _defaultSpellTraceShader;
+        [SerializeField] private DefaultSpellTraceSettings _defaultSpellTraceSettings = new();
+        private DefaultSpellTrace _defaultSpellTrace;
+        private Transform _defaultSpellTraceHead;
+        private bool _defaultSpellTraceEnded;
+        private SpellTraceStyle _defaultSpellTraceStyle;
+        private int _traceCasterId;
+        private ulong _traceCardsLow;
+        private ulong _traceCardsHigh;
+
+        private void OnDisable()
+        {
+            if (_defaultSpellTrace)
+                _defaultSpellTrace.StopFollowing();
+            _defaultSpellTrace = null;
+            _defaultSpellTraceHead = null;
+            _defaultSpellTraceEnded = false;
+        }
+
+        private void StartDefaultSpellTrace(Vector3 origin)
+        {
+            if (_defaultSpellTraceEnded || _defaultSpellTrace || !_defaultSpellTraceHead || !_defaultSpellTraceShader)
+                return;
+
+            _defaultSpellTrace = DefaultSpellTrace.Follow(_defaultSpellTraceShader, _defaultSpellTraceSettings,
+                this, _defaultSpellTraceHead, origin, in _defaultSpellTraceStyle);
+            if (GhostGameObject != null && GhostGameObject.IsGhostLinked())
+                _defaultSpellTrace.BindProjectile(GhostGameObject.Guid);
+        }
+
+        internal Vector3 ClampTraceHead(Vector3 previous, Vector3 position)
+        {
+            Vector3 displacement = position - previous;
+            float distance = displacement.magnitude;
+            if (distance <= 0.001f ||
+                !UnityEngine.Physics.Raycast(previous, displacement / distance, out RaycastHit hit,
+                    distance, _homingObstructionLayerMask, QueryTriggerInteraction.Ignore) ||
+                CanPenetrateGeometry(hit.collider))
+            {
+                return position;
+            }
+
+            return previous + displacement / distance * Mathf.Max(0f, hit.distance - 0.01f);
+        }
+
+        internal void FinishDefaultSpellTrace(Vector3 impact)
+        {
+            _defaultSpellTraceEnded = true;
+            if (_defaultSpellTrace)
+                _defaultSpellTrace.StopFollowing(impact);
+            _defaultSpellTrace = null;
+        }
+
+        internal void SetDefaultTraceStyle(int casterId, in Cards.CardParticleStacks stacks)
+        {
+            if (!_defaultSpellTraceShader || (_traceCasterId == casterId &&
+                _traceCardsLow == stacks.Low && _traceCardsHigh == stacks.High))
+                return;
+
+            _traceCasterId = casterId;
+            _traceCardsLow = stacks.Low;
+            _traceCardsHigh = stacks.High;
+            _defaultSpellTraceStyle = SpellTraceStyle.Resolve(WeaponManager.Instance?.CardModifierCatalog,
+                casterId, in stacks);
+            if (_defaultSpellTrace)
+                _defaultSpellTrace.ApplyStyle(in _defaultSpellTraceStyle);
+        }
+
         private GameObject _cardParticleTrails;
         private Cards.CardParticleStacks _cardParticleStacks;
 
-        internal void EnableDefaultTracer(float speed)
+        internal void EnableDefaultTracer(float speed, Vector3? launchOrigin = null)
         {
             var visuals = transform.Find("Visuals");
             if (!visuals) return;
+            if (_defaultSpellTraceShader)
+            {
+                _defaultSpellTraceHead = visuals;
+                if (visuals.Find("Default Spell Trail") is { } oldParticles)
+                    oldParticles.gameObject.SetActive(false);
+                if (visuals.TryGetComponent<TrailRenderer>(out var oldTrail))
+                {
+                    oldTrail.emitting = false;
+                    oldTrail.enabled = false;
+                }
+                if (!HasPendingVisualLaunch)
+                    StartDefaultSpellTrace(launchOrigin ?? visuals.position);
+                return;
+            }
+
             if (visuals.Find("Default Spell Trail") is { } particleTrail &&
                 particleTrail.TryGetComponent<ParticleSystem>(out var particles))
             {
@@ -486,8 +573,20 @@ namespace Unity.MP_FPS
                         break;
                     }
                 }
-                SetCardParticleTrails(GetCardParticleStacks(in projectileData));
-                EnableDefaultTracer(projectileData.ProjectileSpeed);
+                _remainingWallPenetrations = Mathf.Max(0, projectileData.WallPenetrations);
+                if (_defaultSpellTrace)
+                    _defaultSpellTrace.BindProjectile(GhostGameObject.Guid);
+                var stacks = GetCardParticleStacks(in projectileData);
+                SetDefaultTraceStyle(projectileData.OwnerNetworkId, in stacks);
+                SetCardParticleTrails(stacks);
+                // A remote ghost can first show up a few metres into its flight.
+                // Seed a fresh, unbounced shot from the server's release point.
+                Vector3? traceOrigin = null;
+                if (projectileData.BounceCount == 0 && projectileData.SpawnTick != 0 &&
+                    math.all(math.isfinite(projectileData.TrajectoryOrigin)) &&
+                    math.distancesq(projectileData.TrajectoryOrigin, (float3)transform.position) < 30f * 30f)
+                    traceOrigin = projectileData.TrajectoryOrigin;
+                EnableDefaultTracer(projectileData.ProjectileSpeed, traceOrigin);
             }
             _weaponId = projectileData.WeaponID;
             SetGuidedTarget(projectileData.TargetPosition,
@@ -1283,6 +1382,17 @@ namespace Unity.MP_FPS
                 foundHit = true;
             }
 
+            if (projectileData.TracksPlayers != 0 && movementSystem.TryHitMirrorImage(
+                    projectileData.OwnerNetworkId, transform.position, travelDirection,
+                    Mathf.Min(distanceThisFrame, closestDistance), CurrentCollisionRadius, out var mirrorHit))
+            {
+                if (weaponData.ProjectileHitVfxPrefab != null)
+                    SpawnImpactEffect(weaponData, mirrorHit, -travelDirection, 0f, 0f, CurrentProjectileScale);
+                RequestImpactSound(mirrorHit, weaponData, projectileData);
+                HandleGeometryImpact(mirrorHit);
+                return true;
+            }
+
             if (!foundHit)
             {
                 return false;
@@ -1319,12 +1429,14 @@ namespace Unity.MP_FPS
             return true;
         }
 
+        private bool CanPenetrateGeometry(Collider geometry) =>
+            _remainingWallPenetrations > 0 && geometry != null &&
+            !IsOnLayerInHierarchy(geometry, "Ground") && !HasTagInHierarchy(geometry, UnpenetrableTag);
+
         private bool TryPenetrateGeometry(Collider geometry, Vector3 impactPosition,
             Vector3 travelDirection, bool publishServerState = true)
         {
-            if (_remainingWallPenetrations <= 0 || geometry == null ||
-                IsOnLayerInHierarchy(geometry, "Ground") ||
-                HasTagInHierarchy(geometry, UnpenetrableTag))
+            if (!CanPenetrateGeometry(geometry))
             {
                 return false;
             }
@@ -1628,7 +1740,7 @@ namespace Unity.MP_FPS
 
             RequestCardParticles(in projectileData, Cards.CardParticleTrigger.Impact, impactPosition, impactNormal,
                 GetExplosionRadius(weaponData, projectileData));
-            RequestImpactSound(impactPosition, weaponData, projectileData);
+            RequestImpactSound(impactPosition, weaponData, projectileData, bounced);
             if (HasExplosion(weaponData, projectileData))
             {
                 ApplyAreaOfEffectImpact(impactPosition, weaponData, projectileData, world,
@@ -1729,12 +1841,13 @@ namespace Unity.MP_FPS
                 EmissionPercent = data.CardParticleEmissionPercent };
 
         private void RequestImpactSound(Vector3 impactPosition,
-            WeaponData weaponData, in ProjectileData projectileData)
+            WeaponData weaponData, in ProjectileData projectileData, bool bounced = false)
         {
             if (VisualEffectManager.ServerInstance != null)
             {
                 VisualEffectManager.ServerInstance.Server_RequestProjectileImpactSound(
-                    impactPosition, GetImpactSizeTier(weaponData, projectileData));
+                    impactPosition, GetImpactSizeTier(weaponData, projectileData),
+                    GetExplosionRadius(weaponData, projectileData), bounced ? default : GhostGameObject.Guid);
             }
         }
 

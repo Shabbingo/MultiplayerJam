@@ -1,4 +1,4 @@
-﻿using Unity.Entities;
+using Unity.Entities;
 using Gameplay.Leaderboard;
 using System;
 using System.Collections.Generic;
@@ -128,7 +128,7 @@ namespace Unity.MP_FPS.UI
             }
 
             LeaderboardManager roundManager = LeaderboardManager.ClientInstance;
-            if (roundManager != null && roundManager.IsWaitingInLobby)
+            if (roundManager != null && roundManager.HasReceivedRoundState && roundManager.IsWaitingInLobby)
             {
                 ShowLobby(roundManager);
                 return;
@@ -221,7 +221,9 @@ namespace Unity.MP_FPS.UI
                 }
                 else
                 {
-                    m_RespawnTimerLabel.text = "WAITING FOR NEXT ROUND";
+                    m_RespawnTimerLabel.text = isSpectating
+                        ? "WAITING FOR A MAGE TO SPECTATE"
+                        : "WAITING FOR NEXT ROUND";
                 }
             }
         }
@@ -364,7 +366,8 @@ namespace Unity.MP_FPS.UI
                             m_SpectatedNetworkId = -1;
                             m_DeathEntity = Entity.Null;
                             m_PreferredKiller = -1;
-                            return false;
+                            // Keep the spectator camera until the owned mage and camera have linked.
+                            return playerCameraMissing;
                         }
 
                         if (!entityManager.HasComponent<GhostOwner>(localEntity) ||
@@ -427,11 +430,12 @@ namespace Unity.MP_FPS.UI
             }
 
             Mouse mouse = Mouse.current;
-            if (killerIndex < 0 && mouse?.leftButton.wasPressedThisFrame == true)
+            bool canCycleTargets = !GameSettings.Instance.MenuOwnsPointer;
+            if (canCycleTargets && killerIndex < 0 && mouse?.leftButton.wasPressedThisFrame == true)
             {
                 m_SpectatorIndex = (m_SpectatorIndex + 1) % m_SpectatorTargets.Count;
             }
-            else if (killerIndex < 0 && mouse?.rightButton.wasPressedThisFrame == true)
+            else if (canCycleTargets && killerIndex < 0 && mouse?.rightButton.wasPressedThisFrame == true)
             {
                 m_SpectatorIndex = (m_SpectatorIndex - 1 + m_SpectatorTargets.Count) %
                                    m_SpectatorTargets.Count;
@@ -497,6 +501,7 @@ namespace Unity.MP_FPS.UI
             using EntityQuery playerQuery = entityManager.CreateEntityQuery(
                 ComponentType.ReadOnly<PredictedPlayerGhost>(),
                 ComponentType.ReadOnly<GhostOwner>(),
+                ComponentType.ReadOnly<GhostGameObjectActive>(),
                 ComponentType.ReadOnly<GhostGameObjectLink>());
             using NativeArray<Entity> players = playerQuery.ToEntityArray(Allocator.Temp);
             foreach (Entity playerEntity in players)

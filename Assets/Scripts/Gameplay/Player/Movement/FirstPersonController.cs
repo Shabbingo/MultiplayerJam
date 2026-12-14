@@ -2252,7 +2252,8 @@ public class FirstPersonController : MonoBehaviour
         int wallPenetrations = 0, float wallDamageRetention = 0.4f,
         bool hasHomingTarget = true,
         float gravityWellPullStrength = 0f, Unity.MP_FPS.Cards.CardParticleStacks cardParticleStacks = default,
-        System.Threading.Tasks.Task<PlayerGhost.FirstPersonLaunchPose> firstPersonLaunch = null)
+        System.Threading.Tasks.Task<PlayerGhost.FirstPersonLaunchPose> firstPersonLaunch = null,
+        int casterNetworkId = 0)
     {
         try
         {
@@ -2324,6 +2325,7 @@ public class FirstPersonController : MonoBehaviour
                     projectile.SetLaunchVisualOrigin(playerGhost.GetVisualShotOrigin(weaponId, true), playerGhost);
             }
             projectile.SetWeaponId(weaponId);
+            projectile.SetDefaultTraceStyle(casterNetworkId, in cardParticleStacks);
             projectile.SetCardParticleTrails(cardParticleStacks);
             projectile.EnableDefaultTracer(projectileSpeed);
             projectile.SetDebugPelletIndex(pelletIndex);

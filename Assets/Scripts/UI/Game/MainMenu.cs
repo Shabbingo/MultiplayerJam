@@ -361,6 +361,7 @@ namespace Unity.MP_FPS.Client
             Element<Toggle>("InvertY").value = settings.InvertLookY;
             Element<Toggle>("Resize").value = settings.ToggleSelfResize;
             Element<Slider>("Fov").value = settings.CameraFov;
+            Element<SliderInt>("CameraShake").SetValueWithoutNotify(Mathf.RoundToInt(settings.CameraShakeIntensity * 100f));
             Element<Slider>("Master").value = SoundMixer.soundMasterVol.FloatValue;
             Element<Slider>("Music").value = SoundMixer.soundMusicVol.FloatValue;
             Element<Slider>("Effects").value = SoundMixer.soundSFXVol.FloatValue;
@@ -389,6 +390,7 @@ namespace Unity.MP_FPS.Client
             settings.InvertLookY = Element<Toggle>("InvertY").value;
             settings.ToggleSelfResize = Element<Toggle>("Resize").value;
             settings.CameraFov = Element<Slider>("Fov").value;
+            settings.CameraShakeIntensity = Element<SliderInt>("CameraShake").value / 100f;
             SoundMixer.soundMasterVol.Value = Element<Slider>("Master").value.ToString(CultureInfo.InvariantCulture);
             SoundMixer.soundMusicVol.Value = Element<Slider>("Music").value.ToString(CultureInfo.InvariantCulture);
             SoundMixer.soundSFXVol.Value = Element<Slider>("Effects").value.ToString(CultureInfo.InvariantCulture);

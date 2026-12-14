@@ -32,6 +32,7 @@ namespace Unity.MP_FPS
         Button m_QuitButton;
         Slider m_SensitivitySlider;
         Slider m_CameraFovSlider;
+        SliderInt m_CameraShakeSlider;
         Toggle m_ToggleSelfResize;
         Button m_SelfShrinkBindingButton;
         Button m_SelfGrowBindingButton;
@@ -82,6 +83,10 @@ namespace Unity.MP_FPS
             m_CameraFovSlider = root.Q<Slider>(UIElementNames.CameraFovSlider);
             RefreshCameraFovSlider();
             m_CameraFovSlider.RegisterValueChangedCallback(OnCameraFovChanged);
+
+            m_CameraShakeSlider = root.Q<SliderInt>("PauseCameraShake");
+            RefreshCameraShakeSlider();
+            m_CameraShakeSlider.RegisterValueChangedCallback(OnCameraShakeChanged);
 
             m_ToggleSelfResize = root.Q<Toggle>(UIElementNames.ToggleSelfResize);
             RefreshToggleSelfResize();
@@ -137,6 +142,7 @@ namespace Unity.MP_FPS
             m_QuitButton.clicked -= OnQuitPressed;
             m_SensitivitySlider.UnregisterValueChangedCallback(OnSensitivityChanged);
             m_CameraFovSlider.UnregisterValueChangedCallback(OnCameraFovChanged);
+            m_CameraShakeSlider.UnregisterValueChangedCallback(OnCameraShakeChanged);
             m_ToggleSelfResize.UnregisterValueChangedCallback(OnToggleSelfResizeChanged);
             m_SelfShrinkBindingButton.clicked -= StartSelfShrinkRebind;
             m_SelfGrowBindingButton.clicked -= StartSelfGrowRebind;
@@ -190,6 +196,7 @@ namespace Unity.MP_FPS
         {
             RefreshSensitivitySlider();
             RefreshCameraFovSlider();
+            RefreshCameraShakeSlider();
             RefreshToggleSelfResize();
             RefreshBindings();
             m_InvertY.SetValueWithoutNotify(GameSettings.Instance.InvertLookY);
@@ -263,6 +270,16 @@ namespace Unity.MP_FPS
         {
             GameSettings.Instance.CameraFov = evt.newValue;
             m_CameraFovSlider.label = $"Camera FOV: {GameSettings.Instance.CameraFov:0}";
+        }
+
+        void RefreshCameraShakeSlider()
+        {
+            m_CameraShakeSlider.SetValueWithoutNotify(Mathf.RoundToInt(GameSettings.Instance.CameraShakeIntensity * 100f));
+        }
+
+        void OnCameraShakeChanged(ChangeEvent<int> evt)
+        {
+            GameSettings.Instance.CameraShakeIntensity = evt.newValue / 100f;
         }
 
         void RefreshToggleSelfResize()

@@ -47,6 +47,7 @@ namespace Unity.MP_FPS
         // V2 lowers the supported minimum and intentionally starts existing
         // installs from the new 40-degree baseline once.
         const string k_CameraFovKey = "CameraFovV2";
+        const string k_CameraShakeIntensityKey = "CameraShakeIntensity";
         const float k_MaximumFirstPersonHandOffset = 0.3f;
         Vector3 m_FirstPersonHandOffset;
         const string k_ToggleSelfResizeKey = "ToggleSelfResize";
@@ -63,6 +64,7 @@ namespace Unity.MP_FPS
                 PlayerPrefs.GetFloat(k_MouseSensitivityKey, 1.5f), 0.1f, 5f);
             m_CameraFov = Mathf.Clamp(
                 PlayerPrefs.GetFloat(k_CameraFovKey, 40f), 40f, 110f);
+            m_CameraShakeIntensity = Mathf.Clamp01(PlayerPrefs.GetFloat(k_CameraShakeIntensityKey, 1f));
             m_ToggleSelfResize = PlayerPrefs.GetInt(k_ToggleSelfResizeKey, 1) != 0;
             m_SelectedMapScene = PlayerPrefs.GetString(
                 k_SelectedMapSceneKey, GameManager.GameSceneName);
@@ -351,6 +353,21 @@ namespace Unity.MP_FPS
                 CameraFovSettings.ApplyToActiveCameras(clampedValue);
 
                 Notify();
+            }
+        }
+
+        private float m_CameraShakeIntensity;
+        public float CameraShakeIntensity
+        {
+            get => m_CameraShakeIntensity;
+            set
+            {
+                float intensity = Mathf.Clamp01(value);
+                if (Mathf.Approximately(m_CameraShakeIntensity, intensity))
+                    return;
+
+                m_CameraShakeIntensity = intensity;
+                PlayerPrefs.SetFloat(k_CameraShakeIntensityKey, intensity);
             }
         }
 

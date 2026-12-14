@@ -68,7 +68,6 @@ public partial class ClientInputReaderSystem : SystemBase
             _lastKnownPlayerEntity = Entity.Null;
         }
 
-        bool resizePulseHandled = false;
         foreach (var (input, movementInput) in SystemAPI.Query<RefRW<ClientInput>, RefRW<ClientMovementInput>>())
         {
             input.ValueRW = new ClientInput();
@@ -126,28 +125,6 @@ public partial class ClientInputReaderSystem : SystemBase
                     growReleasedThisHold);
                 playerInput.SetFlag(PlayerInput.InputFlag.ToggleSelfResizeMode,
                     GameSettings.Instance.ToggleSelfResize);
-
-                // Visual feedback uses the same persistent press edge. This ECS
-                // group may update more than once during one rendered frame.
-                if (!resizePulseHandled && currentLocalPlayerController != null)
-                {
-                    int resizeDirection = currentLocalPlayerController
-                        .GetSelfResizeDirection(in currentLocalPlayerData,
-                            growPressedThisHold, shrinkPressedThisHold,
-                            GameSettings.Instance.ToggleSelfResize);
-
-                    // Do not pulse when both stance keys are physically held.
-                    if (shrinkHeld && growHeld)
-                    {
-                        resizeDirection = 0;
-                    }
-
-                    if (resizeDirection != 0)
-                    {
-                        CameraResizePulseEffect.TriggerConfigured(resizeDirection);
-                        resizePulseHandled = true;
-                    }
-                }
 
                 // movement
                 float2 moveVector = controls.Player.Move.ReadValue<Vector2>();

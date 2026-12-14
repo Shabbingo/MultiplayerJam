@@ -119,7 +119,7 @@
                         <ui:VisualElement name="AccessibilityPage" class="lf-hidden">
                             <ui:Label text="Accessibility" class="lf-title" />
                             <ui:Label text="UI scale · WIP" class="lf-wip" />
-                            <ui:Label text="Reduced screen shake · WIP" class="lf-wip" />
+                            <ui:SliderInt name="CameraShake" label="Camera Shake (%)" low-value="0" high-value="100" value="100" show-input-field="true" />
                             <ui:Label text="Reduced flashes · WIP" class="lf-wip" />
                         </ui:VisualElement>
                     </ui:ScrollView>

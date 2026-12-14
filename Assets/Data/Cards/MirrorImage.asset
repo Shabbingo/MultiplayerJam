@@ -86,9 +86,9 @@ MonoBehaviour:
   m_ParticleLayers: []
   m_CardId: 22
   m_DisplayName: Mirror Image
-  m_Description: Activating your shield creates a decoy that replays your recent
-    movement. Each stack creates another decoy. Also grants +10% maximum health at
-    all sizes per stack.
+  m_Description: Reflect creates stationary replicas that copy your casts, aim at
+    nearby enemies, and draw homing spells. Each stack adds another replica and
+    grants +10% maximum health at all sizes.
   m_Icon: {fileID: 21300000, guid: d30c1ed7f9a6df14d93e0f90e3e9a083, type: 3}
   m_Rarity: 2
   m_BaseOfferWeight: 1

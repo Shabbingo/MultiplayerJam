@@ -7,6 +7,7 @@ Shader "MultiplayerJam/Active Camo Mirage"
         _MirageOpacity ("Mirage Opacity", Range(0.05, 1)) = 0.78
         _WobbleStrength ("Surface Wobble", Range(0, 0.04)) = 0.009
         [HideInInspector] _UseSceneColor ("Use Scene Color", Float) = 1
+        [HideInInspector] _FirstPerson ("First-Person Shimmer", Float) = 0
     }
 
     SubShader
@@ -55,6 +56,7 @@ Shader "MultiplayerJam/Active Camo Mirage"
                 float _MirageOpacity;
                 float _WobbleStrength;
                 float _UseSceneColor;
+                float _FirstPerson;
             CBUFFER_END
 
             Varyings Vert(Attributes input)
@@ -86,22 +88,21 @@ Shader "MultiplayerJam/Active Camo Mirage"
                 float2 distortion = float2(ripple,
                     sin(input.positionWS.y * 17.0 + _Time.y * 9.0)) *
                     _DistortionStrength * (0.35 + fresnel);
-                half3 sceneColor = SampleSceneColor(
-                    saturate(screenUV + distortion));
                 half shimmer = 0.15h + fresnel * 0.65h +
                     pow(abs(ripple), 12.0h) * 0.2h;
                 half3 fallbackColor = _MirageTint.rgb *
                     (0.35h + shimmer * 1.25h);
-                half3 refractedColor = lerp(sceneColor,
-                    _MirageTint.rgb, saturate(shimmer * 0.32h));
-                half useSceneColor = step(0.5h, _UseSceneColor);
-                half3 finalColor = lerp(fallbackColor, refractedColor,
-                    useSceneColor);
+                if (_UseSceneColor > 0.5)
+                {
+                    half3 sceneColor = SampleSceneColor(saturate(screenUV + distortion));
+                    half3 refractedColor = lerp(sceneColor, _MirageTint.rgb, saturate(shimmer * 0.32h));
+                    half alpha = _MirageOpacity * (0.72h + fresnel * 0.28h);
+                    return half4(refractedColor, alpha);
+                }
+
                 half fallbackAlpha = 0.24h + fresnel * 0.34h;
-                half refractedAlpha = _MirageOpacity *
-                    (0.72h + fresnel * 0.28h);
-                return half4(finalColor,
-                    lerp(fallbackAlpha, refractedAlpha, useSceneColor));
+                fallbackAlpha += _FirstPerson * _MirageOpacity * (0.07h + fresnel * 0.06h);
+                return half4(fallbackColor, saturate(fallbackAlpha));
             }
             ENDHLSL
         }

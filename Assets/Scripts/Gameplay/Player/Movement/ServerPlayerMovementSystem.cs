@@ -96,6 +96,19 @@ namespace Unity.MP_FPS
         private readonly List<Entity> m_ForcedFullSizeEntitiesScratch = new();
         private readonly Dictionary<int, HitscanBloomState> m_HitscanBloomByPlayer = new();
         private readonly List<int> m_HitscanBloomPlayersScratch = new();
+        private const int MaxMirrorImages = 8;
+        private readonly List<MirrorImage> m_MirrorImages = new();
+
+        private struct MirrorImage
+        {
+            public Entity Owner;
+            public int NetworkId;
+            public int Slot;
+            public Vector3 Centre;
+            public float Radius;
+            public float ExpiresAt;
+        }
+
         private readonly Dictionary<int, float> m_ReflectActiveTimers = new();
         private readonly Dictionary<int, float> m_ReflectSizeMultipliers = new();
         private readonly List<int> m_ReflectPlayersScratch = new();
@@ -260,6 +273,7 @@ namespace Unity.MP_FPS
             m_ProjectileEmissionByPlayer.Clear();
             m_HitscanBloomPlayersScratch.Clear();
             m_ReflectActiveTimers.Clear();
+            m_MirrorImages.Clear();
             m_ReflectSizeMultipliers.Clear();
             m_ReflectPlayersScratch.Clear();
             m_SecondChanceUsesConsumed.Clear();
@@ -447,6 +461,7 @@ namespace Unity.MP_FPS
             }
 
             UpdateReflectChargeTimers(deltaTime);
+            m_MirrorImages.RemoveAll(image => !IsMirrorImageActive(in image));
 
             // Resolve every shield press before processing any player's attack this
             // tick, so protection never depends on ECS entity iteration order.
@@ -807,6 +822,8 @@ namespace Unity.MP_FPS
 
                                 if (weaponData.Type == WeaponType.Hitscan)
                                 {
+                                    CastMirrorHitscan(entity, shooterNetworkId, sourceWeaponId, weaponData,
+                                        shotSignedSizeDelta, aimDirection, shotDirection, pelletIndex, serverTick);
                                     Vector3 hitscanDirection = pelletCount > 1
                                         ? shotDirection
                                         : ApplyHitscanBloom(shotDirection, weaponData,
@@ -964,7 +981,7 @@ namespace Unity.MP_FPS
                                                 $"firstShootTick={firstShootTick}");
                                         }
 #endif
-                                        projectileSpawnList.Add(new ProjectileSpawnData
+                                        var shot = new ProjectileSpawnData
                                         {
                                             Prefab = prefabEntity,
                                             Position = shotOriginPosition,
@@ -1013,7 +1030,10 @@ namespace Unity.MP_FPS
                                                 commandInput.Tick.TickIndexForValidTick,
                                             TrajectoryAgeOffset = 0f,
                                             TrajectoryDistanceOffset = 0f
-                                        });
+                                        };
+                                        projectileSpawnList.Add(shot);
+                                        CastMirrorProjectiles(entity, in shot, aimDirection, shotDirection,
+                                            weaponData, serverTick, ref projectileSpawnList);
                                     }
                                     else
                                     {
@@ -1688,9 +1708,10 @@ namespace Unity.MP_FPS
             float damage = effects.ShockwaveDamage;
             float cooldown = Mathf.Max(0.01f, effects.ShockwaveCooldown);
             m_ConservationCooldownTimers[sourceNetworkId] = cooldown;
+            var origin = m_PlayerGhostLookup[sourceEntity].ControllerState.CurrentPosition;
+            VisualEffectManager.ServerInstance?.Server_RequestCameraBlast(origin, radius);
             ApplyRadialCardImpulse(sourceEntity, sourceNetworkId,
-                m_PlayerGhostLookup[sourceEntity].ControllerState.CurrentPosition,
-                radius, force, radius, damage, hitTick);
+                origin, radius, force, radius, damage, hitTick);
         }
 
         private void TryApplyForwardChargeHit(Entity sourceEntity,
@@ -2141,7 +2162,130 @@ namespace Unity.MP_FPS
             }
             predictedPlayer.ReflectShieldTimeRemaining = reflectDuration;
             predictedPlayer.ReflectCooldownDuration = reflectCooldown;
+            SpawnMirrorImages(playerEntity, playerNetworkId);
         }
+
+        private void SpawnMirrorImages(Entity owner, int networkId)
+        {
+            if (!EntityManager.HasComponent<Cards.PlayerModifierStacks>(owner) ||
+                !EntityManager.HasComponent<PlayerControllerLink>(owner))
+                return;
+
+            var modifiers = EntityManager.GetComponentData<Cards.PlayerModifierStacks>(owner);
+            var effects = Cards.PlayerEffectResolver.Resolve(in modifiers, WeaponManager.Instance?.CardModifierCatalog);
+            var vfx = VisualEffectManager.ServerInstance;
+            var capsule = EntityManager.GetComponentObject<PlayerControllerLink>(owner)?.Controller?.CharacterController;
+            int count = Mathf.Min(MaxMirrorImages, effects.ShieldDecoys);
+            if (count <= 0 || effects.DecoyDuration <= 0f || !capsule || vfx == null)
+                return;
+
+            var bounds = capsule.bounds;
+            Vector3 centre = bounds.center;
+            Vector3 feet = new(centre.x, bounds.min.y, centre.z);
+            float radius = Mathf.Max(0.16f, Mathf.Min(bounds.extents.x, bounds.extents.z));
+            int groundMask = HeavyFootedImpact.GroundMask;
+            int occupiedSlots = 0;
+            foreach (var live in m_MirrorImages)
+                if (live.Owner == owner) occupiedSlots |= 1 << live.Slot;
+
+            // Search alternate angles so a wall on one side does not suppress a replica.
+            const float goldenAngle = 2.399963f;
+            for (int i = 0, spawned = 0; i < 16 && spawned < count && occupiedSlots != 0xff; i++)
+            {
+                float angle = 1.05f + i * goldenAngle;
+                Vector3 direction = new(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+                float spacing = Mathf.Max(0.85f, radius * 3f);
+                if (UnityEngine.Physics.Raycast(centre, direction, spacing + radius, groundMask,
+                        QueryTriggerInteraction.Ignore))
+                    continue;
+
+                Vector3 spawnFeet = feet + direction * spacing;
+                if (!UnityEngine.Physics.Raycast(spawnFeet + Vector3.up * 0.5f, Vector3.down,
+                        out var surface, 1.15f, groundMask, QueryTriggerInteraction.Ignore) || surface.normal.y < 0.55f)
+                    continue;
+
+                float height = bounds.size.y;
+                Vector3 bottom = surface.point + Vector3.up * (radius + 0.06f);
+                Vector3 top = surface.point + Vector3.up * Mathf.Max(radius + 0.06f, height - radius);
+                if (UnityEngine.Physics.CheckCapsule(bottom, top, radius, groundMask, QueryTriggerInteraction.Ignore))
+                    continue;
+
+                Vector3 target = surface.point + Vector3.up * bounds.extents.y;
+                if (m_MirrorImages.Exists(other => (other.Centre - target).sqrMagnitude < radius * radius * 4f))
+                    continue;
+
+                int slot = 0;
+                while ((occupiedSlots & (1 << slot)) != 0) slot++;
+                occupiedSlots |= 1 << slot;
+                spawned++;
+                m_MirrorImages.Add(new MirrorImage { Owner = owner, NetworkId = networkId, Slot = slot,
+                    Centre = target, Radius = radius, ExpiresAt = UnityEngine.Time.time + effects.DecoyDuration });
+                vfx.Server_RequestMirrorImage(new ClientMirrorImageRpc { OwnerNetworkId = networkId,
+                    Slot = slot, Position = surface.point, Duration = effects.DecoyDuration });
+            }
+        }
+
+        private bool IsMirrorImageActive(in MirrorImage image) => UnityEngine.Time.time < image.ExpiresAt &&
+            EntityManager.Exists(image.Owner) && EntityManager.HasComponent<PredictedPlayerGhost>(image.Owner) &&
+            EntityManager.GetComponentData<PredictedPlayerGhost>(image.Owner).CurrentHealth > 0f;
+
+        private void CastMirrorProjectiles(Entity owner, in ProjectileSpawnData shot,
+            Vector3 ownerAim, Vector3 ownerPelletDirection, WeaponData weapon,
+            uint tick, ref NativeList<ProjectileSpawnData> projectiles)
+        {
+            foreach (var image in m_MirrorImages)
+            {
+                if (image.Owner != owner || !IsMirrorImageActive(in image) ||
+                    !TryFindOpponentAimPoint(image.NetworkId, image.Centre,
+                        Mathf.Max(100f, weapon.GuidedTargetRange), null, out var target, out _))
+                    continue;
+
+                Vector3 direction = (target - image.Centre).normalized;
+                if (direction.sqrMagnitude < 0.001f)
+                    continue;
+
+                var replica = shot;
+                replica.Position = image.Centre + direction * Mathf.Min(image.Radius, 0.32f);
+                Vector3 launchDirection = ProjectileShotBuilder.ResolveLaunchDirection(replica.Position, target,
+                    direction, Mathf.Max(0f, -shot.TrajectoryAcceleration.y));
+                launchDirection = Quaternion.FromToRotation(ownerAim, launchDirection) * ownerPelletDirection;
+                replica.Rotation = Quaternion.LookRotation(launchDirection);
+                replica.TargetPosition = target;
+                replica.PelletIndex += (image.Slot + 1) * 1024;
+                replica.TracksAim = 0;
+                replica.HasHomingTarget = replica.IsHoming;
+                replica.TrajectoryOrigin = replica.Position;
+                replica.TrajectoryInitialVelocity = (float3)launchDirection * math.length(shot.TrajectoryInitialVelocity);
+                replica.TrajectoryStartTick = tick;
+                projectiles.Add(replica);
+                if (shot.PelletIndex == 0)
+                    RequestMirrorCast(in image, target, shot.WeaponId);
+            }
+        }
+
+        private void CastMirrorHitscan(Entity owner, int networkId, uint weaponId, WeaponData weapon,
+            float damage, Vector3 ownerAim, Vector3 ownerPelletDirection, int pelletIndex, uint tick)
+        {
+            foreach (var image in m_MirrorImages)
+            {
+                if (image.Owner != owner || !IsMirrorImageActive(in image) ||
+                    !TryFindOpponentAimPoint(networkId, image.Centre, weapon.HitscanRange,
+                        null, out var target, out _))
+                    continue;
+
+                if (pelletIndex == 0)
+                    RequestMirrorCast(in image, target, weaponId);
+                Vector3 direction = Quaternion.FromToRotation(ownerAim, (target - image.Centre).normalized) * ownerPelletDirection;
+                if (TryGetClosestHitscanCollision(image.Centre, direction, weapon.HitscanRange, networkId, tick,
+                        0, out var hit) && hit.PlayerEntity != Entity.Null)
+                    ApplyIncomingWeaponDamage(hit.PlayerEntity, networkId, damage, weapon.ResizeEffect,
+                        weapon.ResizeEffectDuration, 0f, 0f, 0f, 0f, 0f, tick, m_PlayerGhostLookup, ghostOwnerLookup);
+            }
+        }
+
+        private static void RequestMirrorCast(in MirrorImage image, Vector3 target, uint weaponId) =>
+            VisualEffectManager.ServerInstance?.Server_RequestMirrorImage(new ClientMirrorImageRpc
+            { OwnerNetworkId = image.NetworkId, Slot = image.Slot, Position = target, WeaponId = weaponId });
 
         private void UpdateReflectChargeTimers(float deltaTime)
         {
@@ -2964,8 +3108,9 @@ namespace Unity.MP_FPS
                 targetPoint = aimRay.Origin + aimRay.Direction * range;
             }
 
-            if (applyHomingAssist && TryFindOpponentAimPoint(ownerNetworkId, projectilePosition,
-                    range, aimRay, out Vector3 mage, out float assistWeight))
+            if (applyHomingAssist && (TryGetMirrorAimPoint(ownerNetworkId, projectilePosition, range,
+                    aimRay, out Vector3 mage, out float assistWeight) ||
+                TryFindOpponentAimPoint(ownerNetworkId, projectilePosition, range, aimRay, out mage, out assistWeight)))
             {
                 Vector3 toAim = targetPoint - projectilePosition;
                 Vector3 toMage = mage - projectilePosition;
@@ -2983,8 +3128,64 @@ namespace Unity.MP_FPS
 
         public bool TryGetNearestOpponentAimPoint(int ownerNetworkId,
             Vector3 projectilePosition, float range, out Vector3 targetPoint)
-            => TryFindOpponentAimPoint(ownerNetworkId, projectilePosition, range, null,
-                out targetPoint, out _);
+            => TryGetMirrorAimPoint(ownerNetworkId, projectilePosition, range, null, out targetPoint, out _) ||
+                TryFindOpponentAimPoint(ownerNetworkId, projectilePosition, range, null, out targetPoint, out _);
+
+        private bool TryGetMirrorAimPoint(int networkId, Vector3 origin, float range, GuidedAimRay? aim,
+            out Vector3 target, out float weight)
+        {
+            target = default;
+            weight = 0f;
+            bool found = false;
+            float best = range * range;
+            foreach (var image in m_MirrorImages)
+            {
+                Vector3 offset = image.Centre - origin;
+                float distanceSq = offset.sqrMagnitude;
+                if (image.NetworkId == networkId || distanceSq >= best || !IsMirrorImageActive(in image))
+                    continue;
+
+                float candidateWeight = aim.HasValue
+                    ? GetGuidedAssistWeight(aim.Value.Direction, image.Centre - aim.Value.Origin) : 1f;
+                if (candidateWeight <= 0f || UnityEngine.Physics.Linecast(origin, image.Centre,
+                    s_ShootableLayerMask, QueryTriggerInteraction.Ignore))
+                    continue;
+
+                weight = candidateWeight;
+                target = image.Centre;
+                best = distanceSq;
+                found = true;
+            }
+            return found;
+        }
+
+        internal bool TryHitMirrorImage(int networkId, Vector3 start, Vector3 direction, float maxDistance,
+            float projectileRadius, out Vector3 hit)
+        {
+            hit = default;
+            bool found = false;
+            foreach (var image in m_MirrorImages)
+            {
+                if (image.NetworkId == networkId || !IsMirrorImageActive(in image))
+                    continue;
+
+                Vector3 offset = image.Centre - start;
+                float travel = Vector3.Dot(offset, direction);
+                float radius = image.Radius + projectileRadius;
+                float chord = radius * radius - (offset.sqrMagnitude - travel * travel);
+                if (chord < 0f || travel + Mathf.Sqrt(chord) < 0f)
+                    continue;
+
+                float contact = Mathf.Max(0f, travel - Mathf.Sqrt(chord));
+                if (contact >= maxDistance)
+                    continue;
+
+                maxDistance = contact;
+                hit = start + direction * contact;
+                found = true;
+            }
+            return found;
+        }
 
         private bool TryFindOpponentAimPoint(int ownerNetworkId, Vector3 projectilePosition,
             float range, GuidedAimRay? assistAim, out Vector3 targetPoint, out float assistWeight)

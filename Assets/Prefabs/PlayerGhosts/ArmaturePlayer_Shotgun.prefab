@@ -424,6 +424,7 @@ MonoBehaviour:
   m_ActiveCamoDistortion: 0.012
   m_ActiveCamoOpacity: 0.78
   m_ActiveCamoWobble: 0.009
+  m_ActiveCamoMirageShader: {fileID: 4800000, guid: 20000000000000000000000000000002, type: 3}
   m_SmallUtilityAbility: 1
   m_NormalUtilityAbility: 1
   m_LargeUtilityAbility: 1

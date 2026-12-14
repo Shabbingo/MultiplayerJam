@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using System;
@@ -27,6 +27,23 @@ namespace Unity.MP_FPS
     {
         public float3 Position;
         public byte SizeTier;
+        public float ExplosionRadius;
+        public Unity.Entities.Hash128 FinishedProjectile;
+    }
+
+    public struct ClientMirrorImageRpc : IRpcCommand
+    {
+        public int OwnerNetworkId;
+        public int Slot;
+        public float3 Position;
+        public float Duration;
+        public uint WeaponId;
+    }
+
+    public struct ClientCameraBlastRpc : IRpcCommand
+    {
+        public float3 Position;
+        public float Radius;
     }
 
     public struct ClientHeavyFootedImpactRpc : IRpcCommand
@@ -54,6 +71,8 @@ namespace Unity.MP_FPS
         private Queue<ClientProjectileImpactSoundRpc> m_ProjectileImpactSoundQueue = new();
         private Queue<ClientHitConfirmedRpc> m_HitConfirmationQueue = new();
         private readonly Queue<ClientHeavyFootedImpactRpc> m_HeavyFootedQueue = new();
+        private readonly Queue<ClientMirrorImageRpc> m_MirrorImageQueue = new();
+        private readonly Queue<ClientCameraBlastRpc> m_CameraBlastQueue = new();
         private readonly List<HeavyFootedImpact> m_HeavyFootedPool = new();
         private readonly Queue<ClientCardParticlesRpc> m_CardParticlesQueue = new();
         private HashSet<ulong> m_PendingHitConfirmationKeys = new();
@@ -120,13 +139,22 @@ namespace Unity.MP_FPS
         }
 
         public void Server_RequestProjectileImpactSound(Vector3 position,
-            byte sizeTier)
+            byte sizeTier, float explosionRadius, Unity.Entities.Hash128 finishedProjectile)
         {
             m_ProjectileImpactSoundQueue.Enqueue(new ClientProjectileImpactSoundRpc
             {
                 Position = position,
-                SizeTier = sizeTier
+                SizeTier = sizeTier,
+                ExplosionRadius = explosionRadius,
+                FinishedProjectile = finishedProjectile
             });
+        }
+
+        internal void Server_RequestMirrorImage(in ClientMirrorImageRpc image) => m_MirrorImageQueue.Enqueue(image);
+
+        public void Server_RequestCameraBlast(Vector3 position, float radius)
+        {
+            m_CameraBlastQueue.Enqueue(new ClientCameraBlastRpc { Position = position, Radius = radius });
         }
 
         public void Server_RequestHeavyFootedImpact(Vector3 position, Vector3 normal, float radius)
@@ -199,6 +227,12 @@ namespace Unity.MP_FPS
                 GhostGameObject.BroadcastRPC(m_HitConfirmationQueue.Dequeue());
             }
             m_PendingHitConfirmationKeys.Clear();
+            while (m_MirrorImageQueue.Count > 0)
+                GhostGameObject.BroadcastRPC(m_MirrorImageQueue.Dequeue());
+
+            while (m_CameraBlastQueue.Count > 0)
+                GhostGameObject.BroadcastRPC(m_CameraBlastQueue.Dequeue());
+
             while (m_HeavyFootedQueue.Count > 0)
                 GhostGameObject.BroadcastRPC(m_HeavyFootedQueue.Dequeue());
 
@@ -208,12 +242,32 @@ namespace Unity.MP_FPS
 
         public void UpdateClient(float deltaTime)
         {
+            while (GhostGameObject.ConsumeRPC(out ClientMirrorImageRpc image))
+            {
+                if (!PlayerGhostManager.TryGetInstanceByRole(MultiplayerRole.ClientAll, out var manager) ||
+                    !manager.TryGetPlayersByRole(MultiplayerRole.ClientAll, out var players))
+                    continue;
+
+                foreach (var player in players)
+                {
+                    if (player.GhostGameObject.Owner != image.OwnerNetworkId)
+                        continue;
+
+                    player.PresentMirrorImage(in image);
+                    break;
+                }
+            }
+
             while (GhostGameObject.ConsumeRPC(out ClientHeavyFootedImpactRpc impact))
             {
                 PlayHeavyFootedImpact(in impact);
+                GameplayCameraShake.Blast(impact.Position, impact.Radius + 6f, 0.84f);
                 if (m_HeavyFootedSlam != null && GameManager.Instance?.SoundSystem != null)
                     GameManager.Instance.SoundSystem.CreateEmitter(m_HeavyFootedSlam, (Vector3)impact.Position);
             }
+
+            while (GhostGameObject.ConsumeRPC(out ClientCameraBlastRpc blast))
+                GameplayCameraShake.Blast(blast.Position, blast.Radius + 4f, 0.64f);
 
             while (GhostGameObject.ConsumeRPC(out ClientCardParticlesRpc particles))
             {
@@ -250,6 +304,7 @@ namespace Unity.MP_FPS
 
             while (GhostGameObject.ConsumeRPC(out ClientSpawnPlayerExplosionRpc explosionRpc))
             {
+                GameplayCameraShake.Blast(explosionRpc.Position, 9f, 0.68f);
                 if (m_PlayerExplosionPrefab != null)
                 {
                     Instantiate(m_PlayerExplosionPrefab, (Vector3)explosionRpc.Position,
@@ -259,6 +314,21 @@ namespace Unity.MP_FPS
 
             while (GhostGameObject.ConsumeRPC(out ClientProjectileImpactSoundRpc impactSoundRpc))
             {
+                if (impactSoundRpc.FinishedProjectile.IsValid)
+                {
+                    if (GhostGameObject.TryFindWorldGhost(impactSoundRpc.FinishedProjectile, out var projectileGhost) &&
+                        projectileGhost.TryGetComponent(out Projectile projectile))
+                        projectile.FinishDefaultSpellTrace(impactSoundRpc.Position);
+                    else
+                        DefaultSpellTrace.FinishDespawnedProjectile(impactSoundRpc.FinishedProjectile, impactSoundRpc.Position);
+                }
+
+                float blastRadius = impactSoundRpc.ExplosionRadius;
+                float shakeRange = blastRadius > 0f ? blastRadius + 4f : 4f;
+                float shakeStrength = blastRadius > 0f
+                    ? Mathf.Clamp(0.36f + blastRadius * 0.075f, 0.36f, 0.9f)
+                    : 0.13f + impactSoundRpc.SizeTier * 0.07f;
+                GameplayCameraShake.Blast(impactSoundRpc.Position, shakeRange, shakeStrength);
                 SoundDef impactSound = m_MediumProjectileImpactSound;
                 if (impactSoundRpc.SizeTier == 0)
                 {

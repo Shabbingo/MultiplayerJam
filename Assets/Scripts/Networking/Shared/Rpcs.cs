@@ -31,7 +31,7 @@ namespace Unity.MP_FPS
     {
         // Increment this when gameplay/network rules change in a way that should
         // prevent older builds from joining, even if their NetCode schema matches.
-        public const int GameProtocolVersion = 2;
+        public const int GameProtocolVersion = 3;
     }
 
     /// <summary>
@@ -79,14 +79,17 @@ namespace Unity.MP_FPS
     }
 
     /// <summary>
-    /// Server-to-client notification for the local respawn overlay. This is
-    /// targeted at the connection that died so other players are unaffected.
+    /// Server-to-client notification for the local respawn or late-join spectator UI.
     /// </summary>
     public struct PlayerRespawnStateRpc : IRpcCommand
     {
         public byte IsRespawning;
         public float Duration;
+        public byte JoinedAsSpectator;
     }
+
+    // Stored on the receiving connection so a reconnect or world change clears it.
+    internal struct SpectatorJoinAccepted : IComponentData { }
 
     public static class ClientRespawnState
     {
@@ -126,13 +129,20 @@ namespace Unity.MP_FPS
         public void OnUpdate(ref SystemState state)
         {
             var ecb = new EntityCommandBuffer(Allocator.Temp);
-            foreach (var (rpc, entity) in
-                     SystemAPI.Query<RefRO<PlayerRespawnStateRpc>>()
-                         .WithAll<ReceiveRpcCommandRequest>()
+            foreach (var (rpc, receive, entity) in
+                     SystemAPI.Query<RefRO<PlayerRespawnStateRpc>, RefRO<ReceiveRpcCommandRequest>>()
                          .WithEntityAccess())
             {
-                ClientRespawnState.Set(rpc.ValueRO.IsRespawning != 0,
-                    rpc.ValueRO.Duration);
+                if (rpc.ValueRO.JoinedAsSpectator != 0)
+                {
+                    Entity connection = receive.ValueRO.SourceConnection;
+                    if (state.EntityManager.Exists(connection))
+                        ecb.AddComponent<SpectatorJoinAccepted>(connection);
+                }
+                else
+                {
+                    ClientRespawnState.Set(rpc.ValueRO.IsRespawning != 0, rpc.ValueRO.Duration);
+                }
                 ecb.DestroyEntity(entity);
             }
 

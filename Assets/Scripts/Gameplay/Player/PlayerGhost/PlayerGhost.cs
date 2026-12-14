@@ -93,6 +93,7 @@ namespace Unity.MP_FPS
         [SerializeField, Range(0f, 0.04f),
          Tooltip("Animated surface wobble in metres for Active Camo.")]
         private float m_ActiveCamoWobble = 0.009f;
+        [SerializeField] private Shader m_ActiveCamoMirageShader;
         [SerializeField] private UtilityAbility m_SmallUtilityAbility =
             UtilityAbility.PingScan;
         [SerializeField] private UtilityAbility m_NormalUtilityAbility =
@@ -155,6 +156,20 @@ namespace Unity.MP_FPS
          Tooltip("Minimum guided-projectile origin height above the player's feet. Keep this above the projectile's 0.2 radius so tiny players do not spawn it in the floor.")]
         private float m_MinimumGuidedProjectileSpawnHeight = 0.25f;
 
+        [Header("First-Person Arm Motion")]
+        [SerializeField, Min(0f), Tooltip("Maximum rightward lag when strafing left, in viewmodel metres.")]
+        private float m_ArmLagWhenStrafingLeft = 0.065f;
+        [SerializeField, Min(0f), Tooltip("Maximum leftward lag when strafing right, in viewmodel metres.")]
+        private float m_ArmLagWhenStrafingRight = 0.065f;
+        [SerializeField, Min(0f), Tooltip("Maximum backward lag when moving forward, in viewmodel metres.")]
+        private float m_ArmLagWhenMovingForward = 0.075f;
+        [SerializeField, Min(0f), Tooltip("Maximum forward lag when moving backward, in viewmodel metres.")]
+        private float m_ArmLagWhenMovingBackward = 0.065f;
+        [SerializeField, Min(0f), Tooltip("Maximum downward lag when rising during a jump, in viewmodel metres.")]
+        private float m_ArmLagWhenRising = 0.11f;
+        [SerializeField, Min(0f), Tooltip("Maximum upward float when falling, in viewmodel metres.")]
+        private float m_ArmLagWhenFalling = 0.10f;
+
         [Header("Manual Aiming Setup")]
         [SerializeField] private Animator m_Animator3P;
         [SerializeField] private GameObject m_ThirdPersonOrb;
@@ -184,6 +199,10 @@ namespace Unity.MP_FPS
         [field: SerializeField] public GameObject MainCameraPrefab { get; private set; }
 
         private Camera m_PlayerCamera;
+        private GameplayCameraShake m_CameraShake;
+        private Vector3 m_LastFootstepPosition;
+        private float m_FootstepTravel;
+        private bool m_TrackingLargeFootsteps;
         private Camera m_ViewmodelCamera;
         private bool m_DeathPresentationStarted;
         private static readonly int DeathVariantHash = Animator.StringToHash("DeathVariant");
@@ -242,6 +261,12 @@ namespace Unity.MP_FPS
         private float m_PreparedOrbReleaseTime = float.NegativeInfinity;
         private Vector3 m_PreparedOrbReleasePoint;
         private Vector3 m_FirstPersonViewmodelBasePosition;
+        private Quaternion m_FirstPersonViewmodelBaseRotation;
+        private Vector3 m_FirstPersonMotionLag;
+        private Vector3 m_FirstPersonMotionDamping;
+        private FirstPersonResizeMotion m_FirstPersonResizeMotion;
+        private Vector3 m_ResizeHandOffset;
+        private float m_ResizeViewmodelHeightOffset;
         private readonly Dictionary<uint, Task<FirstPersonLaunchPose>> m_FirstPersonLaunches = new();
         private readonly Queue<uint> m_FirstPersonLaunchTicks = new();
         private readonly List<(Transform Hand, TaskCompletionSource<FirstPersonLaunchPose> Completion)>
@@ -272,25 +297,24 @@ namespace Unity.MP_FPS
         private readonly List<OvershieldRendererPair> m_GraceShieldRenderers = new();
         private readonly List<OvershieldRendererPair> m_PingSilhouetteRenderers = new();
         private readonly List<OvershieldRendererPair> m_ActiveCamoRenderers = new();
-        private readonly List<MirrorSnapshot> m_MirrorHistory = new();
+        private readonly List<FirstPersonCamoRenderer> m_FirstPersonCamoRenderers = new();
         private readonly List<MirrorDecoy> m_MirrorDecoys = new();
-        private bool m_WasReflectShieldActive;
         private bool m_WasActiveCamoActive;
-        private float m_LastMirrorSnapshotTime = float.MinValue;
-
-        private struct MirrorSnapshot
-        {
-            public float Time;
-            public Vector3 Position;
-            public Quaternion Rotation;
-            public Vector3 Scale;
-        }
 
         private sealed class MirrorDecoy
         {
             public GameObject Instance;
-            public float MovementDelay;
+            public Animator Animator;
+            public int Slot;
+            public Vector3 Position;
             public float ExpiresAt;
+        }
+
+        private sealed class FirstPersonCamoRenderer
+        {
+            public Renderer Renderer;
+            public Material[] OriginalMaterials;
+            public Material[] MirageMaterials;
         }
 
         private sealed class OvershieldRendererPair
@@ -852,12 +876,42 @@ namespace Unity.MP_FPS
                 float halfHeight = near * Mathf.Tan(m_PlayerCamera.fieldOfView * Mathf.Deg2Rad * 0.5f);
                 float halfWidth = halfHeight * m_PlayerCamera.aspect;
                 float clearanceRadius = Mathf.Sqrt(near * near + halfHeight * halfHeight + halfWidth * halfWidth);
-                m_PlayerCamera.transform.position =
-                    m_Controller.GetClearCameraPosition(CameraTarget.position, clearanceRadius);
+                Vector3 desired = CameraTarget.position;
+                m_ResizeViewmodelHeightOffset = 0f;
+                if (GameSettings.Instance?.MenuOwnsPointer == false)
+                {
+                    float eyeHeight = desired.y - m_Controller.CharacterController.bounds.min.y;
+                    float resizeOffset = m_FirstPersonResizeMotion.Advance(m_ManualScaleMultiplier,
+                        eyeHeight, Time.deltaTime, out m_ResizeHandOffset);
+                    if (!Mathf.Approximately(resizeOffset, 0f))
+                    {
+                        Vector3 safeEye = m_Controller.GetClearCameraPosition(
+                            desired + Vector3.up * resizeOffset, clearanceRadius);
+                        m_ResizeViewmodelHeightOffset = Mathf.Clamp(safeEye.y - desired.y,
+                            Mathf.Min(0f, resizeOffset), Mathf.Max(0f, resizeOffset));
+                        desired = safeEye;
+                    }
+                }
+                else
+                {
+                    m_FirstPersonResizeMotion = default;
+                    m_ResizeHandOffset = Vector3.zero;
+                }
+                if (m_CameraShake != null)
+                {
+                    m_CameraShake.Sample(CameraTarget, Time.unscaledDeltaTime, out var shakeOffset, out var shakeRotation);
+                    desired += shakeOffset;
+                    m_PlayerCamera.transform.localRotation = shakeRotation;
+                }
+                m_PlayerCamera.transform.position = m_Controller.GetClearCameraPosition(desired, clearanceRadius);
             }
 
             if (Role == MultiplayerRole.ClientOwned && m_ViewmodelCamera && m_OwnerVisuals.activeSelf)
+            {
+                if (TryReadGhostComponentData<PredictedPlayerGhost>(out var viewmodelPlayer))
+                    UpdateFirstPersonMotion(in viewmodelPlayer, Time.deltaTime);
                 ApplyFirstPersonHandOffset();
+            }
             CompleteFirstPersonLaunches();
 
             // This logic is for visual clients only
@@ -868,6 +922,7 @@ namespace Unity.MP_FPS
 
             var predictedPlayerGhost = ReadGhostComponentData<PredictedPlayerGhost>();
             var controllerState = predictedPlayerGhost.ControllerState;
+            UpdateLargeFootsteps(in predictedPlayerGhost);
             
             // matches vertical angle value in ClientInputReaderSystem
             float normalizedPitch = controllerState.PitchDegrees / 85f;
@@ -891,6 +946,35 @@ namespace Unity.MP_FPS
             }
             if (m_ResizeEffects)
                 m_ResizeEffects.Tick(Time.deltaTime, m_ShowResizeEchoes);
+        }
+
+        private void UpdateLargeFootsteps(in PredictedPlayerGhost player)
+        {
+            if (Role != MultiplayerRole.ClientProxy || player.CurrentHealth <= 0f ||
+                player.SizeState != LargeSizeState || player.ControllerState.MovementType != MovementType.Standing)
+            {
+                m_TrackingLargeFootsteps = false;
+                return;
+            }
+
+            Vector3 position = transform.position;
+            Vector3 delta = position - m_LastFootstepPosition;
+            m_LastFootstepPosition = position;
+            delta.y = 0f;
+            const float stride = 2.35f;
+            if (!m_TrackingLargeFootsteps || delta.sqrMagnitude > stride * stride)
+            {
+                m_TrackingLargeFootsteps = true;
+                m_FootstepTravel = stride * 0.56f;
+                return;
+            }
+
+            m_FootstepTravel += delta.magnitude;
+            if (m_FootstepTravel >= stride)
+            {
+                m_FootstepTravel -= stride;
+                GameplayCameraShake.LargeFootstep(position);
+            }
         }
 
         private void GroundWizardVisual(in ControllerState state)
@@ -1019,7 +1103,7 @@ namespace Unity.MP_FPS
                 CreateReflectGlow();
                 CreateGraceShieldSilhouette();
                 CreatePingSilhouette();
-                CreateActiveCamoMirage();
+                CreateActiveCamoMirage(isClientOwned, GetUtilityCard(UtilityAbility.ActiveCamo));
             }
 
             if (Role != MultiplayerRole.Server &&
@@ -1390,9 +1474,11 @@ namespace Unity.MP_FPS
             }
         }
 
-        private void CreateActiveCamoMirage()
+        private void CreateActiveCamoMirage(bool firstPerson, Cards.CardModifierDefinition activeCamoCard)
         {
-            Shader camoShader = Shader.Find("MultiplayerJam/Active Camo Mirage");
+            Shader camoShader = m_ActiveCamoMirageShader != null
+                ? m_ActiveCamoMirageShader
+                : Shader.Find("MultiplayerJam/Active Camo Mirage");
             if (camoShader == null)
             {
                 Debug.LogWarning("Active Camo mirage shader could not be found.");
@@ -1403,8 +1489,6 @@ namespace Unity.MP_FPS
             {
                 name = "Runtime Active Camo Mirage Material"
             };
-            Cards.CardModifierDefinition activeCamoCard = GetUtilityCard(
-                UtilityAbility.ActiveCamo);
             m_ActiveCamoMirageMaterial.SetColor("_MirageTint",
                 activeCamoCard?.UtilityMirageTint ?? m_ActiveCamoMirageTint);
             m_ActiveCamoMirageMaterial.SetFloat("_DistortionStrength",
@@ -1418,9 +1502,25 @@ namespace Unity.MP_FPS
                 .currentRenderPipeline as
                 UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
             m_ActiveCamoMirageMaterial.SetFloat("_UseSceneColor",
-                pipelineAsset != null && pipelineAsset.supportsCameraOpaqueTexture
+                !firstPerson && pipelineAsset != null && pipelineAsset.supportsCameraOpaqueTexture
                     ? 1f
                     : 0f);
+            m_ActiveCamoMirageMaterial.SetFloat("_FirstPerson", firstPerson ? 1f : 0f);
+
+            if (firstPerson)
+            {
+                // URP overlay cameras do not copy opaque colour. Use the same animated
+                // mirage material with its scene-colour-independent shimmer in this pass.
+                foreach (var renderer in m_OwnerVisuals.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (renderer is not (MeshRenderer or SkinnedMeshRenderer) ||
+                        IsGraceShieldShell(renderer) || IsPingSilhouetteShell(renderer))
+                        continue;
+
+                    m_FirstPersonCamoRenderers.Add(new FirstPersonCamoRenderer { Renderer = renderer });
+                }
+                return;
+            }
 
             if (m_OtherPlayerVisuals == null)
             {
@@ -1482,6 +1582,9 @@ namespace Unity.MP_FPS
         private void UpdateActiveCamoMirage(bool active)
         {
             bool stateChanged = active != m_WasActiveCamoActive;
+            if (stateChanged)
+                UpdateFirstPersonCamoMaterials(active);
+
             foreach (OvershieldRendererPair pair in m_ActiveCamoRenderers)
             {
                 if (pair.Source == null || pair.Shell == null)
@@ -1511,6 +1614,32 @@ namespace Unity.MP_FPS
             }
 
             m_WasActiveCamoActive = active;
+        }
+
+        private void UpdateFirstPersonCamoMaterials(bool active)
+        {
+            foreach (var entry in m_FirstPersonCamoRenderers)
+            {
+                if (!entry.Renderer)
+                    continue;
+
+                if (active)
+                {
+                    entry.OriginalMaterials = entry.Renderer.sharedMaterials;
+                    if (entry.MirageMaterials == null || entry.MirageMaterials.Length != entry.OriginalMaterials.Length)
+                    {
+                        entry.MirageMaterials = new Material[entry.OriginalMaterials.Length];
+                        for (int i = 0; i < entry.MirageMaterials.Length; i++)
+                            entry.MirageMaterials[i] = m_ActiveCamoMirageMaterial;
+                    }
+                    entry.Renderer.sharedMaterials = entry.MirageMaterials;
+                }
+                else if (entry.OriginalMaterials != null)
+                {
+                    entry.Renderer.sharedMaterials = entry.OriginalMaterials;
+                    entry.OriginalMaterials = null;
+                }
+            }
         }
 
         private bool IsGraceShieldShell(Renderer candidate)
@@ -1731,10 +1860,12 @@ namespace Unity.MP_FPS
             mainCameraInstance.name = $"MainCamera_{PlayerIndex}";
 
             m_PlayerCamera = mainCameraInstance.GetComponent<Camera>();
+            m_CameraShake = mainCameraInstance.AddComponent<GameplayCameraShake>();
             if (m_FirstPersonLeftHandShotOrigin && m_FirstPersonRightHandShotOrigin)
             {
                 m_ViewmodelCamera = CreateViewmodelCamera(m_PlayerCamera);
                 m_FirstPersonViewmodelBasePosition = m_OwnerVisuals.transform.localPosition;
+                m_FirstPersonViewmodelBaseRotation = m_OwnerVisuals.transform.localRotation;
                 ApplyFirstPersonHandOffset();
             }
             if (GameSettings.Instance != null)
@@ -1770,13 +1901,48 @@ namespace Unity.MP_FPS
             return camera;
         }
 
+        private void UpdateFirstPersonMotion(in PredictedPlayerGhost player, float deltaTime)
+        {
+            var state = player.ControllerState;
+            bool airborne = state.MovementType is MovementType.Jumping or MovementType.Falling;
+            Vector3 velocity = state.HorizontalVelocity + state.ChargeVelocity + player.RecoilVelocity;
+            Vector3 localVelocity = Quaternion.Inverse(CameraTarget.rotation) * new Vector3(velocity.x, 0f, velocity.z);
+            float verticalSpeed = airborne ? state.JumpFallSpeed : 0f;
+            Vector3 target = new(
+                GetArmLag(localVelocity.x * 0.009f, 0.065f, 0.065f,
+                    m_ArmLagWhenStrafingLeft, m_ArmLagWhenStrafingRight),
+                GetArmLag(verticalSpeed * 0.013f, 0.10f, 0.11f,
+                    m_ArmLagWhenFalling, m_ArmLagWhenRising),
+                GetArmLag(localVelocity.z * 0.009f, 0.065f, 0.075f,
+                    m_ArmLagWhenMovingBackward, m_ArmLagWhenMovingForward));
+            m_FirstPersonMotionLag = Vector3.SmoothDamp(m_FirstPersonMotionLag, target,
+                ref m_FirstPersonMotionDamping, airborne ? 0.19f : 0.115f, Mathf.Infinity, deltaTime);
+        }
+
+        private static float GetArmLag(float movement, float backwardLimit, float forwardLimit,
+            float backwardMotionLag, float forwardMotionLag)
+        {
+            return movement < 0f
+                ? Mathf.Clamp01(-movement / backwardLimit) * backwardMotionLag
+                : -Mathf.Clamp01(movement / forwardLimit) * forwardMotionLag;
+        }
+
         private void ApplyFirstPersonHandOffset()
         {
             var visual = m_OwnerVisuals.transform;
-            float scaleRatio = GetVisualScaleRatio();
-            var position = (m_FirstPersonViewmodelBasePosition + GameSettings.Instance.FirstPersonHandOffset) *
-                scaleRatio;
-            var scale = m_FirstPersonBaseScale * scaleRatio;
+            // The hands follow the camera height during the resize. The rig uses its authored
+            // scale in first person so world-model interpolation cannot briefly magnify the hands.
+            Vector3 position = m_FirstPersonViewmodelBasePosition + GameSettings.Instance.FirstPersonHandOffset;
+            Vector3 scale = m_FirstPersonBaseScale;
+            Quaternion viewToParent = Quaternion.Inverse(visual.parent.rotation) * CameraTarget.rotation;
+            position += viewToParent * (m_FirstPersonMotionLag + m_ResizeHandOffset);
+            if (!Mathf.Approximately(m_ResizeViewmodelHeightOffset, 0f))
+                position += visual.parent.InverseTransformVector(Vector3.up * m_ResizeViewmodelHeightOffset);
+            Quaternion tilt = Quaternion.Euler(m_FirstPersonMotionLag.y * 29f,
+                m_FirstPersonMotionLag.x * 20f, -m_FirstPersonMotionLag.x * 36f);
+            Quaternion rotation = viewToParent * tilt * Quaternion.Inverse(viewToParent) * m_FirstPersonViewmodelBaseRotation;
+            if (visual.localRotation != rotation)
+                visual.localRotation = rotation;
             if (visual.localPosition != position)
                 visual.localPosition = position;
             if (visual.localScale != scale)
@@ -1801,8 +1967,7 @@ namespace Unity.MP_FPS
             ApplyPlayerScale(in predictedPlayerGhost);
             if (predictedPlayerGhost.WasKilledByOpponent(GhostGameObject.Owner))
                 BeginDeathPresentation(predictedPlayerGhost.DeathVariant);
-            bool activeCamo = Role == MultiplayerRole.ClientProxy &&
-                predictedPlayerGhost.CurrentHealth > 0f &&
+            bool activeCamo = predictedPlayerGhost.CurrentHealth > 0f &&
                 predictedPlayerGhost.UtilityEffectTimeRemaining > 0f &&
                 (UtilityAbility)predictedPlayerGhost.ActiveUtilityAbility ==
                     UtilityAbility.ActiveCamo;
@@ -1851,7 +2016,6 @@ namespace Unity.MP_FPS
                 m_ReflectShieldRenderer.enabled = reflectShieldActive;
             }
 
-            RecordMirrorSnapshot();
             Cards.PlayerModifierStacks modifiers =
                 TryReadGhostComponentData<Cards.PlayerModifierStacks>(
                     out var replicatedModifiers)
@@ -1866,19 +2030,13 @@ namespace Unity.MP_FPS
                         ? m_NullFieldShieldColour
                         : m_ReflectShieldColour);
             }
-            if (reflectShieldActive && !m_WasReflectShieldActive &&
-                shieldEffects.ShieldDecoys > 0)
-            {
-                SpawnMirrorDecoys(shieldEffects.ShieldDecoys, shieldEffects.DecoyDuration);
-            }
-            UpdateMirrorDecoys();
-            m_WasReflectShieldActive = reflectShieldActive;
+            UpdateMirrorDecoys(predictedPlayerGhost.CurrentHealth > 0f);
 
             var controllerState = predictedPlayerGhost.ControllerState;
             if (Role == MultiplayerRole.ClientOwned && CameraTarget &&
                 m_PlayerCamera && m_PlayerCamera.isActiveAndEnabled)
             {
-                var cameraAngles = m_PlayerCamera.transform.eulerAngles;
+                var cameraAngles = CameraTarget.eulerAngles;
                 CameraTarget.rotation = Quaternion.Euler(controllerState.PitchDegrees,
                     cameraAngles.y, cameraAngles.z);
             }
@@ -1902,68 +2060,51 @@ namespace Unity.MP_FPS
             m_OtherPlayerVisuals.transform.localRotation = Quaternion.identity;
         }
 
-        private void RecordMirrorSnapshot()
+        internal void PresentMirrorImage(in ClientMirrorImageRpc image)
         {
-            float now = Time.time;
-            if (now - m_LastMirrorSnapshotTime < 0.025f ||
-                m_OtherPlayerVisuals == null)
+            if (image.Duration > 0f)
             {
-                return;
-            }
+                if (!m_OtherPlayerVisuals)
+                    return;
 
-            m_LastMirrorSnapshotTime = now;
-            Transform visualTransform = m_OtherPlayerVisuals.transform;
-            m_MirrorHistory.Add(new MirrorSnapshot
-            {
-                Time = now,
-                Position = visualTransform.position,
-                Rotation = visualTransform.rotation,
-                Scale = visualTransform.lossyScale
-            });
-
-            const float historyDuration = 3f;
-            float oldestAllowed = now - historyDuration;
-            int removeCount = 0;
-            while (removeCount < m_MirrorHistory.Count - 1 &&
-                   m_MirrorHistory[removeCount].Time < oldestAllowed)
-            {
-                removeCount++;
-            }
-            if (removeCount > 0)
-            {
-                m_MirrorHistory.RemoveRange(0, removeCount);
-            }
-        }
-
-        private void SpawnMirrorDecoys(int stackCount, float lifetime)
-        {
-            if (m_OtherPlayerVisuals == null || stackCount <= 0)
-            {
-                return;
-            }
-
-            float maximumDelay = Mathf.Min(2.4f,
-                0.16f * Mathf.Max(1, stackCount));
-            float now = Time.time;
-            for (int i = 0; i < stackCount; i++)
-            {
+                var source = m_OtherPlayerVisuals.transform;
                 var clone = Instantiate(m_OtherPlayerVisuals);
-                clone.name = $"Mirror Image {i + 1}";
-                clone.transform.SetParent(null, true);
-                PrepareMirrorVisual(clone, i, stackCount);
+                clone.name = $"Mirror Image {image.Slot + 1}";
+                PrepareMirrorVisual(clone, image.Slot, 8);
+                clone.transform.localScale = source.lossyScale;
+                Vector3 position = image.Position;
+                position.y += source.position.y - Controller.CharacterController.bounds.min.y;
+                clone.transform.SetPositionAndRotation(position, source.rotation);
                 clone.SetActive(true);
-
-                float delay = stackCount == 1
-                    ? 0.18f
-                    : Mathf.Lerp(0.12f, maximumDelay,
-                        i / (float)(stackCount - 1));
-                ApplyMirrorSnapshot(clone.transform, now - delay);
-                m_MirrorDecoys.Add(new MirrorDecoy
+                var animator = clone.GetComponentInChildren<Animator>();
+                if (animator)
                 {
-                    Instance = clone,
-                    MovementDelay = delay,
-                    ExpiresAt = now + lifetime
-                });
+                    animator.applyRootMotion = false;
+                    animator.Rebind();
+                }
+                m_MirrorDecoys.Add(new MirrorDecoy { Instance = clone, Animator = animator,
+                    Slot = image.Slot, Position = position, ExpiresAt = Time.time + image.Duration });
+                return;
+            }
+
+            foreach (var decoy in m_MirrorDecoys)
+            {
+                if (decoy.Slot != image.Slot || !decoy.Instance || Time.time >= decoy.ExpiresAt)
+                    continue;
+
+                Vector3 direction = (Vector3)image.Position - decoy.Position;
+                Vector3 horizontal = Vector3.ProjectOnPlane(direction, Vector3.up);
+                if (horizontal.sqrMagnitude > 0.001f)
+                    decoy.Instance.transform.rotation = Quaternion.LookRotation(horizontal);
+                if (decoy.Animator && decoy.Animator.isInitialized)
+                {
+                    decoy.Animator.SetFloat(AimPitchHash, -Vector3.SignedAngle(direction, horizontal,
+                        decoy.Instance.transform.right) / 85f);
+                    decoy.Animator.ResetTrigger("Shoot");
+                    decoy.Animator.SetTrigger("Shoot");
+                }
+                VisualEffectManager.PlayWeaponFireSound(image.WeaponId, decoy.Position, 0.55f);
+                break;
             }
         }
 
@@ -2014,67 +2155,21 @@ namespace Unity.MP_FPS
             }
         }
 
-        private void UpdateMirrorDecoys()
+        private void UpdateMirrorDecoys(bool ownerAlive)
         {
             float now = Time.time;
             for (int i = m_MirrorDecoys.Count - 1; i >= 0; i--)
             {
-                MirrorDecoy decoy = m_MirrorDecoys[i];
-                if (decoy.Instance == null || now >= decoy.ExpiresAt)
+                var decoy = m_MirrorDecoys[i];
+                if (!ownerAlive || !decoy.Instance || now >= decoy.ExpiresAt)
                 {
-                    if (decoy.Instance != null)
-                    {
-                        Destroy(decoy.Instance);
-                    }
+                    if (decoy.Instance) Destroy(decoy.Instance);
                     m_MirrorDecoys.RemoveAt(i);
                     continue;
                 }
 
-                ApplyMirrorSnapshot(decoy.Instance.transform,
-                    now - decoy.MovementDelay);
+                decoy.Instance.transform.position = decoy.Position;
             }
-        }
-
-        private void ApplyMirrorSnapshot(Transform target, float sampleTime)
-        {
-            if (target == null || m_MirrorHistory.Count == 0)
-            {
-                return;
-            }
-
-            int newerIndex = 0;
-            while (newerIndex < m_MirrorHistory.Count &&
-                   m_MirrorHistory[newerIndex].Time < sampleTime)
-            {
-                newerIndex++;
-            }
-
-            if (newerIndex <= 0)
-            {
-                ApplyMirrorSnapshot(target, m_MirrorHistory[0]);
-                return;
-            }
-            if (newerIndex >= m_MirrorHistory.Count)
-            {
-                ApplyMirrorSnapshot(target,
-                    m_MirrorHistory[m_MirrorHistory.Count - 1]);
-                return;
-            }
-
-            MirrorSnapshot older = m_MirrorHistory[newerIndex - 1];
-            MirrorSnapshot newer = m_MirrorHistory[newerIndex];
-            float t = Mathf.InverseLerp(older.Time, newer.Time, sampleTime);
-            target.SetPositionAndRotation(
-                Vector3.Lerp(older.Position, newer.Position, t),
-                Quaternion.Slerp(older.Rotation, newer.Rotation, t));
-            target.localScale = Vector3.Lerp(older.Scale, newer.Scale, t);
-        }
-
-        private static void ApplyMirrorSnapshot(Transform target,
-            in MirrorSnapshot snapshot)
-        {
-            target.SetPositionAndRotation(snapshot.Position, snapshot.Rotation);
-            target.localScale = snapshot.Scale;
         }
 
         private void ClearMirrorDecoys()
@@ -2087,7 +2182,6 @@ namespace Unity.MP_FPS
                 }
             }
             m_MirrorDecoys.Clear();
-            m_MirrorHistory.Clear();
         }
 
         private void ApplyPlayerScale(in PredictedPlayerGhost predictedPlayerGhost)

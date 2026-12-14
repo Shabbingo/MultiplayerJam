@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.MP_FPS;
 using Unity.NetCode;
 using Unity.Transforms;
 using UnityEngine;
@@ -270,7 +271,8 @@ public partial class GhostGameObjectLifetimeSystem : ClientServerSingletonSystem
         if (m_NumDeferredGhosts > 0)
         {
             int numExpectedManagers = ManagerGhostsSpawner.TryGetInstance(out var managerSpawner) ? managerSpawner.ManagersToSpawn.Count : 0;
-            int numExpectedLocalPlayers = isClient ? 1 : 0;
+            bool isAdmittedSpectator = isClient && SystemAPI.HasComponent<SpectatorJoinAccepted>(
+                SystemAPI.GetSingletonEntity<NetworkId>());
 
             var deferredGhostsQuery = SystemAPI.QueryBuilder()
                 .WithAll<GhostGameObjectGuid, GhostGameObjectLink, GhostGameObjectDeferredActivation>().Build();
@@ -307,9 +309,9 @@ public partial class GhostGameObjectLifetimeSystem : ClientServerSingletonSystem
                 } else { // isClient
                     if (ghostGuid.ServerLinked) {
                         bool isLocalPlayer = role == MultiplayerRole.ClientOwned && SystemAPI.HasComponent<PredictedPlayerGhost>(entity);
-                        allowedToActivate = isManager || 
-                                            (m_NumManagersCreated >= numExpectedManagers && isLocalPlayer) || 
-                                            (m_NumManagersCreated >= numExpectedManagers && m_NumLocalPlayersCreated >= numExpectedLocalPlayers);
+                        allowedToActivate = isManager ||
+                            (m_NumManagersCreated >= numExpectedManagers &&
+                             (isLocalPlayer || isAdmittedSpectator || m_NumLocalPlayersCreated > 0));
                     }
                 }
 
