@@ -216,7 +216,7 @@ namespace Unity.MP_FPS
             while (m_ClientShelters.Cast(origin, direction, distance, 0f, out var hit, shieldDistance))
             {
                 shieldDistance = hit.Distance;
-                if (!hit.IsWall || penetrations <= 0)
+                if (penetrations <= 0)
                     return true;
                 penetrations--;
             }

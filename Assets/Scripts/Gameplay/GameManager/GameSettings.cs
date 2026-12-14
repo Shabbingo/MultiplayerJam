@@ -32,6 +32,21 @@ namespace Unity.MP_FPS
         IsDead,
     }
    
+    public struct CustomGameRules
+    {
+        public int LivesPerRound;
+        public int RoundsToWin;
+        public float HealthMultiplier;
+        public float DamageMultiplier;
+        public float ShieldHealthMultiplier;
+        public bool Teams;
+
+        public static CustomGameRules Default => new CustomGameRules
+        {
+            LivesPerRound = 1, HealthMultiplier = 1f, DamageMultiplier = 1f, ShieldHealthMultiplier = 1f
+        };
+    }
+
     public class GameSettings : INotifyBindablePropertyChanged
     {
         public static GameSettings Instance { get; private set; } = null!;
@@ -43,6 +58,8 @@ namespace Unity.MP_FPS
         static void RuntimeInitializeOnLoad() => Instance = new GameSettings();
 
         public const int MaxPlayerNameCharacters = 16;
+        public CustomGameRules HostRules { get; set; } = CustomGameRules.Default;
+
         const string k_PlayerNameKey = "PlayerName";
         const string k_PlayerCharacterKey = "PlayerCharacer";
         const string k_ConnectionModeKey = "ConnectionMode";

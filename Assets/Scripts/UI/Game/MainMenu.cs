@@ -103,6 +103,16 @@ namespace Unity.MP_FPS.Client
             Action("Browse", () => { SelectPage(MenuPages, "Browse"); RefreshMatches(); });
             Action("JoinCode", () => SelectPage(MenuPages, "JoinCode"));
             Action("Host", OpenHostSetup);
+            Action("HostCustomRules", OpenCustomGameRules);
+            Action("DirectCustomRules", OpenCustomGameRules);
+            Action("CancelCustomRules", CloseCustomGameRules);
+            Element<VisualElement>("CustomGameOverlay").RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode != KeyCode.Escape) return;
+                evt.StopPropagation();
+                CloseCustomGameRules();
+            });
+            Action("ApplyCustomRules", ApplyCustomGameRules);
             Action("HostBack", () => SelectPage(MenuPages, "Browse"));
             Action("BrowseHost", OpenHostSetup);
             Action("Direct", () => SelectPage(MenuPages, "Direct"));
@@ -308,6 +318,44 @@ namespace Unity.MP_FPS.Client
             arena.value = manager.GetValidatedMapScene(GameSettings.Instance.SelectedMapScene);
             SelectPage(MenuPages, "Host");
         }
+
+        void OpenCustomGameRules()
+        {
+            var rules = GameSettings.Instance.HostRules;
+            Element<IntegerField>("CustomLives").SetValueWithoutNotify(rules.LivesPerRound);
+            int defaultWins = WeaponManager.Instance?.RoundCardRules?.RoundWinsToWin ?? 5;
+            Element<IntegerField>("CustomWins").SetValueWithoutNotify(rules.RoundsToWin > 0 ? rules.RoundsToWin : defaultWins);
+            Element<FloatField>("CustomHealth").SetValueWithoutNotify(rules.HealthMultiplier);
+            Element<FloatField>("CustomDamage").SetValueWithoutNotify(rules.DamageMultiplier);
+            Element<FloatField>("CustomShield").SetValueWithoutNotify(rules.ShieldHealthMultiplier);
+            Element<Toggle>("CustomTeams").SetValueWithoutNotify(rules.Teams);
+            Element<VisualElement>("CustomGameOverlay").RemoveFromClassList("lf-hidden");
+            Element<IntegerField>("CustomLives").Focus();
+        }
+
+        void ApplyCustomGameRules()
+        {
+            GameSettings.Instance.HostRules = new CustomGameRules
+            {
+                LivesPerRound = Mathf.Clamp(Element<IntegerField>("CustomLives").value, 1, 20),
+                RoundsToWin = Mathf.Clamp(Element<IntegerField>("CustomWins").value, 1, 30),
+                HealthMultiplier = ClampGameMultiplier(Element<FloatField>("CustomHealth").value, 0.1f),
+                DamageMultiplier = ClampGameMultiplier(Element<FloatField>("CustomDamage").value, 0.1f),
+                ShieldHealthMultiplier = ClampGameMultiplier(Element<FloatField>("CustomShield").value, 0f),
+                Teams = Element<Toggle>("CustomTeams").value
+            };
+            CloseCustomGameRules();
+        }
+
+        void CloseCustomGameRules()
+        {
+            Element<VisualElement>("CustomGameOverlay").AddToClassList("lf-hidden");
+            bool direct = !Element<VisualElement>("DirectPage").ClassListContains("lf-hidden");
+            Element<Button>(direct ? "DirectCustomRules" : "HostCustomRules").Focus();
+        }
+
+        private static float ClampGameMultiplier(float value, float minimum) =>
+            float.IsNaN(value) ? 1f : Mathf.Clamp(value, minimum, 10f);
 
         void SaveHostRules()
         {

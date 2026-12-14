@@ -14,10 +14,13 @@
     "com.unity.multiplayer.playmode": "2.0.2",
     "com.unity.netcode": "6.5.0",
     "com.unity.physics": "6.5.0",
+    "com.unity.pipeline": "1.0.1",
     "com.unity.render-pipelines.universal": "17.5.0",
+    "com.unity.sdk.linux-x86_64": "1.1.1",
     "com.unity.services.multiplayer": "2.2.4",
     "com.unity.test-framework": "1.7.0",
     "com.unity.timeline": "1.8.12",
+    "com.unity.toolchain.win-x86_64-linux": "1.1.1",
     "com.unity.ugui": "2.5.0",
     "com.unity.visualeffectgraph": "17.5.0",
     "com.unity.modules.accessibility": "1.0.0",
@@ -53,7 +56,6 @@
     "com.unity.modules.vehicles": "1.0.0",
     "com.unity.modules.video": "1.0.0",
     "com.unity.modules.wind": "1.0.0",
-    "com.unity.modules.xr": "1.0.0",
-    "com.unity.pipeline": "1.0.1"
+    "com.unity.modules.xr": "1.0.0"
   }
 }

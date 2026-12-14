@@ -33,6 +33,9 @@ MonoBehaviour:
     BounceCount: 0
     BounceRetention: 0
     GrowthPerMetre: 0
+    DamageFalloffStart: 0
+    DamageFalloffEnd: 0
+    DamageFalloffMinimumPercent: 0
     PenetrationCount: 0
     WallDamageRetention: 0
     EffectStrength: 0
@@ -71,6 +74,9 @@ MonoBehaviour:
     BounceCount: 0
     BounceRetention: 0
     GrowthPerMetre: 0
+    DamageFalloffStart: 0
+    DamageFalloffEnd: 0
+    DamageFalloffMinimumPercent: 0
     PenetrationCount: 0
     WallDamageRetention: 0
     EffectStrength: 0
@@ -109,6 +115,9 @@ MonoBehaviour:
     BounceCount: 0
     BounceRetention: 0
     GrowthPerMetre: 0
+    DamageFalloffStart: 0
+    DamageFalloffEnd: 0
+    DamageFalloffMinimumPercent: 0
     PenetrationCount: 0
     WallDamageRetention: 0
     EffectStrength: 0
@@ -147,6 +156,9 @@ MonoBehaviour:
     BounceCount: 0
     BounceRetention: 0
     GrowthPerMetre: 0
+    DamageFalloffStart: 0
+    DamageFalloffEnd: 0
+    DamageFalloffMinimumPercent: 0
     PenetrationCount: 0
     WallDamageRetention: 0
     EffectStrength: 0.1
@@ -185,6 +197,50 @@ MonoBehaviour:
     BounceCount: 1
     BounceRetention: 0.8
     GrowthPerMetre: 0.0075
+    DamageFalloffStart: 0
+    DamageFalloffEnd: 0
+    DamageFalloffMinimumPercent: 0
+    PenetrationCount: 1
+    WallDamageRetention: 0.5
+    EffectStrength: 0.35
+    DurationSeconds: 2
+    BaseProjectileLifetime: 0
+    SecondaryRadius: 1
+    Force: 30
+    CooldownSeconds: 0
+    ForwardSpeed: 18
+    PushForce: 12
+    UpForce: 8
+    FrontDot: 0.35
+    MirageTint: {r: 0.35, g: 0.85, b: 1, a: 1}
+    MirageDistortion: 0.012
+    MirageOpacity: 0.78
+    MirageWobble: 0.009
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
+  - Kind: 48
+    Enabled: 1
+    ExtraPellets: 5
+    SpreadDegrees: 7.5
+    MagazineDelta: 6
+    PullStrength: 6
+    DamageMultiplier: 0.45
+    IntervalMultiplier: 0.5
+    ReloadMultiplier: 1.2
+    StatMultiplier: 1.2
+    DownwardAcceleration: 16
+    BlastRadius: 1.5
+    ApplyOnce: 0
+    LinearStacking: 0
+    MinimumMultiplier: 0.25
+    BounceCount: 1
+    BounceRetention: 0.8
+    GrowthPerMetre: 0.0075
+    DamageFalloffStart: 2
+    DamageFalloffEnd: 10
+    DamageFalloffMinimumPercent: 75
     PenetrationCount: 1
     WallDamageRetention: 0.5
     EffectStrength: 0.35

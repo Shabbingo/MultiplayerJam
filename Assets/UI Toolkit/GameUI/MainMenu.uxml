@@ -59,6 +59,7 @@
                     <ui:DropdownField name="Arena" label="Arena" />
                     <ui:Label text="Arena preview · WIP" class="lf-wip" />
                     <ui:DropdownField name="Visibility" label="Visibility" />
+                    <ui:Button name="HostCustomRules" text="Custom Game Settings" />
                     <ui:Label name="HostStatus" class="lf-error" />
                     <ui:VisualElement class="lf-toolbar">
                         <ui:Button name="HostBack" text="Back" />
@@ -68,8 +69,28 @@
                 </ui:VisualElement>
                 <ui:VisualElement name="DirectPage" class="lf-page lf-hidden">
                     <ui:Label text="Direct Connection" class="lf-title" />
+                    <ui:Button name="DirectCustomRules" text="Custom Game Settings" />
                     <ui:Button name="DirectHost" text="Start Host" class="lf-primary" />
                     <ui:Button name="DirectJoin" text="Connect to Server" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement name="CustomGameOverlay" class="lf-overlay lf-hidden">
+            <ui:VisualElement class="lf-settings">
+                <ui:Label text="Custom Game Settings" class="lf-title lf-settings-header" />
+                <ui:ScrollView class="lf-page lf-settings-scroll">
+                    <ui:IntegerField name="CustomLives" label="Lives per round" is-delayed="true" />
+                    <ui:IntegerField name="CustomWins" label="Rounds to win" is-delayed="true" />
+                    <ui:FloatField name="CustomHealth" label="Player base health multiplier" is-delayed="true" />
+                    <ui:FloatField name="CustomDamage" label="Base damage multiplier" is-delayed="true" />
+                    <ui:FloatField name="CustomShield" label="Shield health multiplier" is-delayed="true" />
+                    <ui:Toggle name="CustomTeams" label="Teams" />
+                    <ui:Label text="Teams splits players into two balanced sides with friendly fire off." class="lf-notice" />
+                </ui:ScrollView>
+                <ui:VisualElement class="lf-toolbar lf-settings-footer">
+                    <ui:VisualElement class="lf-spacer" />
+                    <ui:Button name="CancelCustomRules" text="Cancel" />
+                    <ui:Button name="ApplyCustomRules" text="Apply" class="lf-primary" />
                 </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>

@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 
 using UnityEngine.Serialization;
 
@@ -99,10 +99,6 @@ namespace Unity.MP_FPS
         [Min(0f)]
         [Tooltip("How quickly the missile approaches Projectile Speed. Use 0 for constant launch speed.")]
         public float GuidedAcceleration = 40f;
-
-        [Min(0f)]
-        [Tooltip("Upward velocity applied at launch before guidance curves toward the raycast target.")]
-        public float GuidedLaunchUpwardSpeed = 6f;
 
         [Min(1f)]
         [Tooltip("Maximum distance used by the targeting raycast.")]

@@ -1033,10 +1033,11 @@ public class FirstPersonController : MonoBehaviour
         float healthFraction = Mathf.Clamp01(
             predictedPlayer.CurrentHealth / previousMaximum);
         float newMaximum = GetMaximumHealthForSizeState(
-            requestedSizeState, in modifiers);
+            requestedSizeState, in modifiers, predictedPlayer.BaseHealthMultiplier);
 
         predictedPlayer.SizeState = requestedSizeState;
-        predictedPlayer.NormalSizeHealth = Mathf.Max(1f, m_NormalMaxHealth);
+        predictedPlayer.NormalSizeHealth = Mathf.Max(1f, m_NormalMaxHealth) *
+            (predictedPlayer.BaseHealthMultiplier > 0f ? predictedPlayer.BaseHealthMultiplier : 1f);
         predictedPlayer.MaxHealth = newMaximum;
         // Preserve health percentage across stances. A damaged player can safely
         // enter the 30-health small stance, while repeated resizing cannot improve
@@ -1116,7 +1117,7 @@ public class FirstPersonController : MonoBehaviour
     }
 
     public float GetMaximumHealthForSizeState(int sizeState,
-        in Unity.MP_FPS.Cards.PlayerModifierStacks modifiers)
+        in Unity.MP_FPS.Cards.PlayerModifierStacks modifiers, float baseMultiplier = 1f)
     {
         float baseMaximum = sizeState switch
         {
@@ -1132,7 +1133,8 @@ public class FirstPersonController : MonoBehaviour
             LargeSizeState => effects.LargeHealthBonus,
             _ => 0f
         };
-        return baseMaximum * (1f + capacityBonus) * (1f + effects.HealthBonus);
+        return baseMaximum * (baseMultiplier > 0f ? baseMultiplier : 1f) *
+            (1f + capacityBonus) * (1f + effects.HealthBonus);
     }
 
     private void ApplyAirShrinkPull(ref PredictedPlayerGhost predictedPlayer)

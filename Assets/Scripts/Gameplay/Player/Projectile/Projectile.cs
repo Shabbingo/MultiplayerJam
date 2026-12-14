@@ -77,6 +77,7 @@ namespace Unity.MP_FPS
             [GhostField] public float BleedDuration;
             [GhostField] public float LifeStealPercent;
             [GhostField] public float GrowthPerMetre;
+            [GhostField] public float3 DamageFalloff;
             [GhostField] public float BounceVelocityRetention;
             [GhostField] public int WallPenetrations;
             [GhostField] public float WallDamageRetention;
@@ -433,9 +434,9 @@ namespace Unity.MP_FPS
 
             Vector3 direction = displacement / distance;
             float end = distance;
-            if (UnityEngine.Physics.Raycast(previous, direction, out RaycastHit hit,
-                    distance, _homingObstructionLayerMask, QueryTriggerInteraction.Ignore) &&
-                !CanPenetrateGeometry(hit.collider))
+            if (ShieldWallCollider.TryCast(previous, direction, distance, _homingObstructionLayerMask,
+                    _castResults, out RaycastHit hit) &&
+                !CanPenetrateGeometry(hit.collider, hit.normal))
                 end = hit.distance;
 
             if (VisualEffectManager.ClientInstance is { } effects &&
@@ -755,10 +756,6 @@ namespace Unity.MP_FPS
                 ? _runtimeProjectileSpeed
                 : weaponData.ProjectileSpeed;
             _velocity = transform.forward * launchSpeed;
-            if (_runtimeHoming)
-            {
-                _velocity += Vector3.up * weaponData.GuidedLaunchUpwardSpeed;
-            }
 
             _motionInitialized = true;
         }
@@ -807,12 +804,8 @@ namespace Unity.MP_FPS
             float obstructionDistance = Mathf.Max(0f,
                 targetDistance - BounceSurfaceOffset);
             return obstructionDistance <= 0f ||
-                   !UnityEngine.Physics.Raycast(
-                       transform.position,
-                       toTarget / targetDistance,
-                       obstructionDistance,
-                       _homingObstructionLayerMask,
-                       QueryTriggerInteraction.Ignore);
+                   !ShieldWallCollider.TryCast(transform.position, toTarget / targetDistance,
+                       obstructionDistance, _homingObstructionLayerMask, _castResults, out _);
         }
 
         private void Move(Vector3 displacement)
@@ -1015,14 +1008,9 @@ namespace Unity.MP_FPS
             if (_collisionGraceTimer <= 0f && _runtimeMaxBounces > 0 &&
                 _bounceCount < _runtimeMaxBounces &&
                 displacement.sqrMagnitude > 0.000001f &&
-                UnityEngine.Physics.SphereCast(
-                    transform.position,
-                    CurrentCollisionRadius,
-                    displacement.normalized,
-                    out RaycastHit hit,
-                    displacement.magnitude,
-                    LayerMask.GetMask("Ground", "Default"),
-                    QueryTriggerInteraction.Ignore) &&
+                ShieldWallCollider.TryCast(transform.position, displacement.normalized,
+                    displacement.magnitude, _homingObstructionLayerMask, _castResults,
+                    out RaycastHit hit, CurrentCollisionRadius) &&
                 !IsPlayerCollider(hit.collider) && !hit.collider.TryGetComponent<ShieldWallCollider>(out _))
             {
                 float previousElapsed = Mathf.Max(0f,
@@ -1254,17 +1242,12 @@ namespace Unity.MP_FPS
                  _runtimeMaxBounces > 0) &&
                 _collisionGraceTimer <= 0f &&
                 displacement.sqrMagnitude > 0.000001f &&
-                UnityEngine.Physics.SphereCast(
-                    transform.position,
-                    CurrentCollisionRadius,
-                    displacement.normalized,
-                    out RaycastHit hit,
-                    displacement.magnitude,
-                    LayerMask.GetMask("Ground", "Default"),
-                    QueryTriggerInteraction.Ignore))
+                ShieldWallCollider.TryCast(transform.position, displacement.normalized,
+                    displacement.magnitude, _homingObstructionLayerMask, _castResults,
+                    out RaycastHit hit, CurrentCollisionRadius))
             {
                 if (TryPenetrateGeometry(hit.collider, hit.point,
-                        displacement.normalized, false))
+                        displacement.normalized, hit.normal, false))
                 {
                     return;
                 }
@@ -1344,7 +1327,7 @@ namespace Unity.MP_FPS
                 var impactPosition = overlappingGeometry.ClosestPoint(transform.position);
                 Vector3 impactNormal = (transform.position - impactPosition).normalized;
                 if (TryPenetrateGeometry(overlappingGeometry, impactPosition,
-                        travelDirection))
+                        travelDirection, impactNormal))
                 {
                     return true;
                 }
@@ -1394,11 +1377,10 @@ namespace Unity.MP_FPS
             if (movementSystem.Shelters.Cast(transform.position, travelDirection,
                     Mathf.Min(distanceThisFrame, closestDistance), CurrentCollisionRadius, out var shelterHit))
             {
-                float damage = GetSignedSizeDelta(weaponData, projectileData);
-                var barrier = shelterHit.IsWall ? shelterHit.Shelter.Barrier.GetComponent<Collider>() : null;
-                Vector3 exit = transform.position + travelDirection * (shelterHit.ExitDistance + BounceSurfaceOffset);
-                bool penetrated = barrier && TryPenetrateGeometry(barrier, shelterHit.Point, travelDirection,
-                    exitPosition: exit);
+                float damage = GetSignedSizeDelta(weaponData, projectileData, shelterHit.Point);
+                float exitDistance = shelterHit.IsWall ? shelterHit.ExitDistance : shelterHit.Distance;
+                Vector3 exit = transform.position + travelDirection * (exitDistance + BounceSurfaceOffset);
+                bool penetrated = TrySpendPenetration(exit, true);
                 movementSystem.DamageShelter(in shelterHit, damage, penetrated);
                 if (penetrated)
                 {
@@ -1431,7 +1413,7 @@ namespace Unity.MP_FPS
 
             if (!IsPlayerCollider(closestHit.collider) &&
                 TryPenetrateGeometry(closestHit.collider, closestHit.point,
-                    travelDirection))
+                    travelDirection, closestHit.normal))
             {
                 return true;
             }
@@ -1460,14 +1442,18 @@ namespace Unity.MP_FPS
             return true;
         }
 
-        private bool CanPenetrateGeometry(Collider geometry) =>
-            _remainingWallPenetrations > 0 && geometry != null &&
-            !IsOnLayerInHierarchy(geometry, "Ground") && !HasTagInHierarchy(geometry, UnpenetrableTag);
+        internal static bool IsPierceableMapSurface(Collider geometry, Vector3 normal) =>
+            geometry != null && !HasTagInHierarchy(geometry, UnpenetrableTag) &&
+            (!IsOnLayerInHierarchy(geometry, "Ground") ||
+             (normal.sqrMagnitude > 0.001f && Mathf.Abs(normal.y) < 0.5f));
+
+        private bool CanPenetrateGeometry(Collider geometry, Vector3 normal) =>
+            _remainingWallPenetrations > 0 && IsPierceableMapSurface(geometry, normal);
 
         private bool TryPenetrateGeometry(Collider geometry, Vector3 impactPosition,
-            Vector3 travelDirection, bool publishServerState = true, Vector3? exitPosition = null)
+            Vector3 travelDirection, Vector3 normal, bool publishServerState = true)
         {
-            if (!CanPenetrateGeometry(geometry))
+            if (!CanPenetrateGeometry(geometry, normal))
             {
                 return false;
             }
@@ -1475,18 +1461,23 @@ namespace Unity.MP_FPS
             Vector3 direction = travelDirection.sqrMagnitude > 0.0001f
                 ? travelDirection.normalized
                 : transform.forward;
-            Vector3 extents = geometry.bounds.extents;
-            float projectedThickness = 2f *
-                (Mathf.Abs(direction.x) * extents.x +
-                 Mathf.Abs(direction.y) * extents.y +
-                 Mathf.Abs(direction.z) * extents.z);
-            float collisionRadius = CurrentCollisionRadius;
-            float clearance = Mathf.Max(collisionRadius * 2f,
-                projectedThickness + collisionRadius + BounceSurfaceOffset);
-            transform.position = exitPosition ?? impactPosition + direction * clearance;
+            float searchDistance = geometry.bounds.size.magnitude + CurrentCollisionRadius + BounceSurfaceOffset;
+            var reverseRay = new Ray(impactPosition + direction * searchDistance, -direction);
+            if (!geometry.Raycast(reverseRay, out RaycastHit exitHit, searchDistance + BounceSurfaceOffset))
+                return false;
+
+            Vector3 clearance = exitHit.normal * (CurrentCollisionRadius + BounceSurfaceOffset);
+            return TrySpendPenetration(exitHit.point + clearance, publishServerState);
+        }
+
+        private bool TrySpendPenetration(Vector3 exit, bool publishServerState)
+        {
+            if (_remainingWallPenetrations <= 0)
+                return false;
+
+            _distanceTravelled += Vector3.Distance(transform.position, exit);
+            transform.position = exit;
             _remainingWallPenetrations--;
-            if (!exitPosition.HasValue)
-                _collisionGraceTimer = BounceCollisionGrace;
 
             if (publishServerState && GhostGameObject != null &&
                 GhostGameObject.IsGhostLinked())
@@ -1836,7 +1827,7 @@ namespace Unity.MP_FPS
                 impactPosition,
                 GetExplosionRadius(weaponData, projectileData),
                 projectileData.OwnerNetworkId,
-                GetSignedSizeDelta(weaponData, projectileData),
+                GetSignedSizeDelta(weaponData, projectileData, impactPosition),
                 Mathf.Abs(projectileData.BleedDamagePerSecond) > 0f
                     ? PlayerResizeEffect.None
                     : weaponData.ResizeEffect,
@@ -1925,7 +1916,7 @@ namespace Unity.MP_FPS
                     world.GetExistingSystemManaged<ServerPlayerMovementSystem>()
                         .ApplyIncomingWeaponDamage(hitGhostObject.LinkedEntity,
                             shooterNetworkId,
-                            GetSignedSizeDelta(weaponData, projectileData),
+                            GetSignedSizeDelta(weaponData, projectileData, impactPosition),
                             Mathf.Abs(projectileData.BleedDamagePerSecond) > 0f
                                 ? PlayerResizeEffect.None
                                 : weaponData.ResizeEffect,
@@ -1963,9 +1954,12 @@ namespace Unity.MP_FPS
         }
 
         private float GetSignedSizeDelta(WeaponData weaponData,
-            in ProjectileData projectileData)
+            in ProjectileData projectileData, Vector3? impactPosition = null)
         {
-            float baseDelta = projectileData.SignedSizeDelta;
+            float distance = _distanceTravelled + (impactPosition.HasValue
+                ? Vector3.Distance(transform.position, impactPosition.Value) : 0f);
+            float baseDelta = projectileData.SignedSizeDelta *
+                Cards.WeaponModifierResolver.EvaluateDamageFalloff(projectileData.DamageFalloff, distance);
             return _growsOverDistance
                 ? baseDelta * (1f + _distanceTravelled * _growthPerMetre)
                 : baseDelta;

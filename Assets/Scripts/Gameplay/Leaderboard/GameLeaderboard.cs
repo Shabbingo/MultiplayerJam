@@ -23,6 +23,11 @@ namespace Gameplay.Leaderboard
 
         private RoundPhase _phase = RoundPhase.WaitingForPlayers;
         private int _currentRound;
+        private int _syncedRoundsToWin;
+        private byte _roundWinnerTeam;
+        private readonly int[] _teamRoundWins = new int[3];
+        private readonly Dictionary<int, int> _roundDeaths = new();
+        private readonly HashSet<int> _reportedWeaponDeaths = new();
         private bool _matchEnded;
         private FixedString64Bytes _winnerName;
         private int _roundWinnerNetworkId = -1;
@@ -89,7 +94,34 @@ namespace Gameplay.Leaderboard
                                         _activeDraftNetworkId == _localNetworkId;
         public RoundPhase Phase => _phase;
         public int CurrentRound => _currentRound;
-        public int RoundWinsToWin => GetRules().RoundWinsToWin;
+        public int RoundWinsToWin
+        {
+            get
+            {
+                int configured = this == ServerInstance ? (GameSettings.Instance?.HostRules.RoundsToWin ?? 0)
+                    : _syncedRoundsToWin;
+                return configured > 0 ? configured : GetRules().RoundWinsToWin;
+            }
+        }
+
+        internal bool AreTeammates(int first, int second)
+        {
+            if (first == second || GameSettings.Instance?.HostRules.Teams != true ||
+                !GhostGameObject.IsGhostLinked())
+                return false;
+
+            var scores = GhostGameObject.GetGhostDynamicBuffer<PlayerScoreEntry>();
+            byte team = FindTeam(scores, first);
+            return team != 0 && team == FindTeam(scores, second);
+        }
+
+        private static byte FindTeam(DynamicBuffer<PlayerScoreEntry> scores, int id)
+        {
+            foreach (var entry in scores)
+                if (entry.NetworkId == id)
+                    return entry.Team;
+            return 0;
+        }
         public int OfferPointBudget => GetRules().OfferPointBudget;
         public int CurrentOfferPointTotal
         {
@@ -209,6 +241,7 @@ namespace Gameplay.Leaderboard
         public struct PlayerScoreEntry : IBufferElementData
         {
             [GhostField] public int NetworkId;
+            [GhostField] public byte Team;
             [GhostField] public FixedString64Bytes PlayerName;
             [GhostField] public int Kills;
             [GhostField] public int Deaths;
@@ -330,6 +363,8 @@ namespace Gameplay.Leaderboard
             }
 
             _eliminatedThisRound.Remove(networkId);
+            _roundDeaths.Remove(networkId);
+            _reportedWeaponDeaths.Remove(networkId);
             _finishingOrder.Remove(networkId);
             _draftOrder.RemoveAll(entry => entry.NetworkId == networkId);
             _draftOffers.Remove(networkId);
@@ -337,7 +372,9 @@ namespace Gameplay.Leaderboard
             _pausedDraftOffers.Remove(networkId);
             _pausedLockedPicks.Remove(networkId);
             _lateJoinersAwaitingCatchUp.Remove(networkId);
-            _waitingForNextRound.Remove(networkId);
+            bool wasWaiting = _waitingForNextRound.Remove(networkId);
+            if (!wasWaiting && _phase == RoundPhase.Combat && buffer.Length > 0)
+                TryFinishRound(buffer, -1);
         }
 
         public void AddKill(int killer, int victim)
@@ -350,6 +387,7 @@ namespace Gameplay.Leaderboard
             }
 
             var buffer = GhostGameObject.GetGhostDynamicBuffer<PlayerScoreEntry>();
+            if (!_reportedWeaponDeaths.Add(victim)) return;
             IncrementKills(buffer, killer);
             IncrementDeaths(buffer, victim);
             AnnounceKillFeed(killer, victim);
@@ -358,6 +396,7 @@ namespace Gameplay.Leaderboard
 
         public void AddDeath(int networkId)
         {
+            if (_reportedWeaponDeaths.Remove(networkId)) return;
             if (Role != MultiplayerRole.Server || GhostGameObject == null ||
                 !GhostGameObject.IsGhostLinked() || _phase != RoundPhase.Combat ||
                 _eliminatedThisRound.Contains(networkId))
@@ -522,6 +561,7 @@ namespace Gameplay.Leaderboard
                 _phase = (RoundPhase)stateRpc.Phase;
                 HasReceivedRoundState = true;
                 _currentRound = stateRpc.RoundNumber;
+                _syncedRoundsToWin = stateRpc.RoundsToWin;
                 if (_phase == RoundPhase.PreparingRound)
                 {
                     _roundStartTimer = stateRpc.SecondsRemaining;
@@ -706,10 +746,13 @@ namespace Gameplay.Leaderboard
                 }
 
                 if (exists) continue;
+                byte team = SelectTeam(buffer);
                 buffer.Add(new PlayerScoreEntry
                 {
                     NetworkId = networkId,
-                    PlayerName = playerName
+                    PlayerName = playerName,
+                    Team = team,
+                    RoundWins = _teamRoundWins[team]
                 });
                 if (_phase is RoundPhase.Combat or RoundPhase.Drafting)
                 {
@@ -728,6 +771,20 @@ namespace Gameplay.Leaderboard
                 AnnouncePlayerJoined(playerName);
                 Debug.Log($"[Server] Added player {networkId} ({playerName}) to the round match.");
             }
+        }
+
+        private static byte SelectTeam(DynamicBuffer<PlayerScoreEntry> scores)
+        {
+            if (GameSettings.Instance?.HostRules.Teams != true)
+                return 0;
+
+            int red = 0, blue = 0;
+            foreach (var player in scores)
+            {
+                if (player.Team == 1) red++;
+                else if (player.Team == 2) blue++;
+            }
+            return red <= blue ? (byte)1 : (byte)2;
         }
 
         private bool TryStartLobbyMatch(int requesterNetworkId,
@@ -752,6 +809,8 @@ namespace Gameplay.Leaderboard
             if (_matchDraftSeed == 0) _matchDraftSeed = 1;
             _draftOfferSequence = 0;
             _currentRound = 1;
+            Array.Clear(_teamRoundWins, 0, _teamRoundWins.Length);
+            _roundWinnerTeam = 0;
             _phase = RoundPhase.Drafting;
             _matchEnded = false;
             _winnerName = default;
@@ -759,6 +818,8 @@ namespace Gameplay.Leaderboard
             _respawnAllAfterOpeningDraft = respawnAllAfterDraft;
             _activeDraftNetworkId = -1;
             _eliminatedThisRound.Clear();
+            _roundDeaths.Clear();
+            _reportedWeaponDeaths.Clear();
             _finishingOrder.Clear();
             _lateJoinersAwaitingCatchUp.Clear();
             _draftOffers.Clear();
@@ -798,6 +859,7 @@ namespace Gameplay.Leaderboard
                 RoundNumber = _currentRound,
                 SecondsRemaining = secondsRemaining,
                 CardTestingAllowed = ServerAllowsCardTesting ? (byte)1 : (byte)0,
+                RoundsToWin = RoundWinsToWin,
                 DraftTurnRevision = _draftTurnRevision
             });
         }
@@ -842,19 +904,30 @@ namespace Gameplay.Leaderboard
                     contestantCount++;
             }
             if (contestantCount < 2) return;
+            _roundDeaths.TryGetValue(victim, out int deaths);
+            _roundDeaths[victim] = ++deaths;
+            if (deaths < (GameSettings.Instance?.HostRules.LivesPerRound ?? 1))
+                return;
             if (!_eliminatedThisRound.Add(victim)) return;
             _finishingOrder.Add(victim);
+            TryFinishRound(buffer, preferredWinner);
+        }
+
+        private void TryFinishRound(DynamicBuffer<PlayerScoreEntry> buffer, int preferredWinner)
+        {
             int aliveCount = 0;
             int survivorId = -1;
+            int survivingTeams = 0;
             for (int i = 0; i < buffer.Length; i++)
             {
                 if (_waitingForNextRound.Contains(buffer[i].NetworkId)) continue;
                 if (_eliminatedThisRound.Contains(buffer[i].NetworkId)) continue;
                 aliveCount++;
                 survivorId = buffer[i].NetworkId;
+                if (buffer[i].Team != 0) survivingTeams |= 1 << buffer[i].Team;
             }
 
-            if (aliveCount > 1) return;
+            if (aliveCount > 1 && survivingTeams != 2 && survivingTeams != 4) return;
             if (aliveCount == 0 && preferredWinner >= 0) survivorId = preferredWinner;
             EndRound(buffer, survivorId);
         }
@@ -867,20 +940,23 @@ namespace Gameplay.Leaderboard
                 _finishingOrder.Add(winnerId);
 
             _roundWinnerNetworkId = winnerId;
-            _winnerName = FindPlayerName(buffer, winnerId, "No winner");
-            int winnerRoundWins = 0;
+            _roundWinnerTeam = FindTeam(buffer, winnerId);
+            _winnerName = _roundWinnerTeam == 1 ? new FixedString64Bytes("Red Team")
+                : _roundWinnerTeam == 2 ? new FixedString64Bytes("Blue Team")
+                : FindPlayerName(buffer, winnerId, "No winner");
+            int winnerRoundWins = _roundWinnerTeam != 0 ? ++_teamRoundWins[_roundWinnerTeam] : 0;
             for (int i = 0; i < buffer.Length; i++)
             {
-                if (buffer[i].NetworkId != winnerId) continue;
                 var entry = buffer[i];
-                entry.RoundWins++;
+                if (_roundWinnerTeam != 0 ? entry.Team != _roundWinnerTeam : entry.NetworkId != winnerId)
+                    continue;
+                entry.RoundWins = _roundWinnerTeam != 0 ? winnerRoundWins : entry.RoundWins + 1;
                 buffer[i] = entry;
                 winnerRoundWins = entry.RoundWins;
-                break;
             }
 
             _preparePlayersPending = true;
-            if (winnerRoundWins >= GetRules().RoundWinsToWin)
+            if (winnerRoundWins >= RoundWinsToWin)
             {
                 _phase = RoundPhase.MatchEnded;
                 _matchEnded = true;
@@ -893,7 +969,8 @@ namespace Gameplay.Leaderboard
             _draftOrder.Clear();
             foreach (int networkId in _finishingOrder)
             {
-                if (networkId != winnerId && !_waitingForNextRound.Contains(networkId))
+                if (networkId != winnerId && !_waitingForNextRound.Contains(networkId) &&
+                    (_roundWinnerTeam == 0 || FindTeam(buffer, networkId) != _roundWinnerTeam))
                 {
                     _draftOrder.Add(new DraftTurnEntry
                     {
@@ -1092,7 +1169,8 @@ namespace Gameplay.Leaderboard
                     IsOpeningDraft = _isOpeningDraft ? (byte)1 : (byte)0,
                     IsCatchUpDraft = _isCatchUpDraft ? (byte)1 : (byte)0,
                     CatchUpPicksRemaining = _isCatchUpDraft ? _lateJoinersAwaitingCatchUp.GetValueOrDefault(id) : 0,
-                    IsRoundWinner = !_isOpeningDraft && id == _roundWinnerNetworkId
+                    IsRoundWinner = !_isOpeningDraft && (id == _roundWinnerNetworkId ||
+                        (_roundWinnerTeam != 0 && AreTeammates(id, _roundWinnerNetworkId)))
                         ? (byte)1 : (byte)0,
                     Locked = _lockedPicks.ContainsKey(id) ? (byte)1 : (byte)0,
                     ReadyCount = _lockedPicks.Count,
@@ -1225,6 +1303,8 @@ namespace Gameplay.Leaderboard
             _activeDraftNetworkId = -1;
             _draftOffers.Clear();
             _eliminatedThisRound.Clear();
+            _roundDeaths.Clear();
+            _reportedWeaponDeaths.Clear();
             _finishingOrder.Clear();
             _draftOrder.Clear();
             _waitingForNextRound.Clear();
@@ -1627,6 +1707,7 @@ namespace Gameplay.Leaderboard
     public struct RoundStateSyncRpc : IRpcCommand
     {
         public byte CardTestingAllowed;
+        public int RoundsToWin;
         public uint DraftTurnRevision;
         public byte Phase;
         public int RoundNumber;

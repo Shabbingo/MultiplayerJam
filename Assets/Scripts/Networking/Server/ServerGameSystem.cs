@@ -259,7 +259,9 @@ namespace Unity.MP_FPS
                 : 30;
             var playerEffects = PlayerEffectResolver.Resolve(in modifiers,
                 WeaponManager.Instance.CardModifierCatalog);
-            float normalMaximumHealth = FirstPersonController.DefaultNormalMaxHealth *
+            var rules = GameSettings.Instance?.HostRules ?? CustomGameRules.Default;
+            float shieldMaximum = GraceShieldState.DefaultMaximum * rules.ShieldHealthMultiplier;
+            float normalMaximumHealth = FirstPersonController.DefaultNormalMaxHealth * rules.HealthMultiplier *
                 (1f + playerEffects.HealthBonus);
             var initialControllerState = new FirstPersonController.ControllerState();
             initialControllerState.PrimaryWeaponAmmo = magazineSize;
@@ -275,6 +277,7 @@ namespace Unity.MP_FPS
                 InputIndex = 0,
                 MaxHealth = normalMaximumHealth,
                 NormalSizeHealth = normalMaximumHealth,
+                BaseHealthMultiplier = rules.HealthMultiplier,
                 CurrentHealth = normalMaximumHealth,
                 SizeState = FirstPersonController.NormalSizeState,
                 ControllerState = initialControllerState,
@@ -285,14 +288,14 @@ namespace Unity.MP_FPS
                     : 0f,
                 MaxReflectCharges = 1 + playerEffects.ExtraReflectCharges,
                 ReflectCharges = 1 + playerEffects.ExtraReflectCharges,
-                GraceShieldAmount = GraceShieldState.DefaultMaximum,
-                GraceShieldMaximum = GraceShieldState.DefaultMaximum,
+                GraceShieldAmount = shieldMaximum,
+                GraceShieldMaximum = shieldMaximum,
                 GraceShieldRechargeDelayRemaining = 0f
             });
             ecb.AddComponent(playerEntity, new GraceShieldState
             {
-                Amount = GraceShieldState.DefaultMaximum,
-                Maximum = GraceShieldState.DefaultMaximum,
+                Amount = shieldMaximum,
+                Maximum = shieldMaximum,
                 RechargeDelayRemaining = 0f
             });
             ecb.AddComponent(playerEntity, new PlayerCharacterInitialized());
@@ -438,6 +441,9 @@ namespace Unity.MP_FPS
             foreach (var (pendingRespawn, connection, entity) in
                      SystemAPI.Query<RefRW<PendingRespawn>, RefRO<NetworkId>>().WithEntityAccess())
             {
+                if (LeaderboardManager.ServerInstance?.Phase is RoundPhase.Drafting or RoundPhase.MatchEnded)
+                    continue;
+
                 pendingRespawn.ValueRW.RespawnTimer -= SystemAPI.Time.DeltaTime;
 
                 if (pendingRespawn.ValueRO.RespawnTimer <= 0f)

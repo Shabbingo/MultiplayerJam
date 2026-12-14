@@ -146,7 +146,9 @@ namespace Unity.MP_FPS.UI
                 var player = _items[i];
                 bool local = IsLocalPlayer(player);
                 element.Q<VisualElement>("row").EnableInClassList("slim-score-row--local", local);
-                element.Q<Label>("name").text = local ? "YOU" : player.PlayerName;
+                string displayName = local ? "YOU" : player.PlayerName;
+                element.Q<Label>("name").text = player.Team == 0 ? displayName :
+                    $"{(player.Team == 1 ? "Red" : "Blue")} · {displayName}";
                 element.Q<Label>("wins").text = player.RoundWins.ToString();
                 element.Q<Label>("kills").text = player.Kills.ToString();
                 element.Q<Label>("deaths").text = player.Deaths.ToString();
@@ -721,7 +723,7 @@ namespace Unity.MP_FPS.UI
             {
                 _items.Add(new ScoreUiPlayerInfo(score.NetworkId,
                     score.PlayerName.ToString(), score.Kills, score.Deaths,
-                    score.RoundWins, score.HeldCards));
+                    score.RoundWins, score.HeldCards) { Team = score.Team });
             }
             float rowsHeight = Mathf.Clamp(_items.Count * _listView.fixedItemHeight, _listView.fixedItemHeight, 240f);
             _listView.style.height = rowsHeight;
@@ -734,6 +736,7 @@ namespace Unity.MP_FPS.UI
     public class ScoreUiPlayerInfo
     {
         public int PlayerId;
+        public byte Team;
         public string PlayerName;
         public int Kills;
         public int Deaths;

@@ -307,6 +307,7 @@ namespace Unity.MP_FPS
             public Animator Animator;
             public int Slot;
             public Vector3 Position;
+            public float FootOffset;
             public float ExpiresAt;
         }
 
@@ -2070,7 +2071,7 @@ namespace Unity.MP_FPS
                 var source = m_OtherPlayerVisuals.transform;
                 var clone = Instantiate(m_OtherPlayerVisuals);
                 clone.name = $"Mirror Image {image.Slot + 1}";
-                PrepareMirrorVisual(clone, image.Slot, 8);
+                PrepareMirrorVisual(clone, m_OtherPlayerVisuals);
                 clone.transform.localScale = source.lossyScale;
                 Vector3 position = image.Position;
                 position.y += source.position.y - Controller.CharacterController.bounds.min.y;
@@ -2083,7 +2084,8 @@ namespace Unity.MP_FPS
                     animator.Rebind();
                 }
                 m_MirrorDecoys.Add(new MirrorDecoy { Instance = clone, Animator = animator,
-                    Slot = image.Slot, Position = position, ExpiresAt = Time.time + image.Duration });
+                    Slot = image.Slot, Position = position, FootOffset = position.y - image.Position.y,
+                    ExpiresAt = Time.time + image.Duration });
                 return;
             }
 
@@ -2092,7 +2094,13 @@ namespace Unity.MP_FPS
                 if (decoy.Slot != image.Slot || !decoy.Instance || Time.time >= decoy.ExpiresAt)
                     continue;
 
-                Vector3 direction = (Vector3)image.Position - decoy.Position;
+                if (image.Duration < 0f)
+                {
+                    decoy.Position = (Vector3)image.Position + Vector3.up * decoy.FootOffset;
+                    break;
+                }
+
+                Vector3 direction = (Vector3)image.Position - decoy.Instance.transform.position;
                 Vector3 horizontal = Vector3.ProjectOnPlane(direction, Vector3.up);
                 if (horizontal.sqrMagnitude > 0.001f)
                     decoy.Instance.transform.rotation = Quaternion.LookRotation(horizontal);
@@ -2108,8 +2116,7 @@ namespace Unity.MP_FPS
             }
         }
 
-        private static void PrepareMirrorVisual(GameObject clone, int index,
-            int count)
+        private static void PrepareMirrorVisual(GameObject clone, GameObject source)
         {
             foreach (var behaviour in clone.GetComponentsInChildren<MonoBehaviour>(true))
             {
@@ -2124,33 +2131,17 @@ namespace Unity.MP_FPS
                 audioSource.enabled = false;
             }
 
-            float hue = Mathf.Repeat(0.5f + index /
-                (float)Mathf.Max(1, count) * 0.18f, 1f);
-            Color tint = Color.HSVToRGB(hue, 0.65f, 1f);
-            tint.a = 0.5f;
-            var propertyBlock = new MaterialPropertyBlock();
-            foreach (var visualRenderer in clone.GetComponentsInChildren<Renderer>(true))
+            var originals = source.GetComponentsInChildren<Renderer>(true);
+            var replicas = clone.GetComponentsInChildren<Renderer>(true);
+            var properties = new MaterialPropertyBlock();
+            for (int i = 0; i < replicas.Length && i < originals.Length; i++)
             {
-                visualRenderer.shadowCastingMode =
-                    UnityEngine.Rendering.ShadowCastingMode.Off;
-                visualRenderer.receiveShadows = false;
-                var materials = visualRenderer.sharedMaterials;
-                for (int materialIndex = 0; materialIndex < materials.Length;
-                     materialIndex++)
+                originals[i].GetPropertyBlock(properties);
+                replicas[i].SetPropertyBlock(properties);
+                for (int slot = 0; slot < originals[i].sharedMaterials.Length; slot++)
                 {
-                    Material material = materials[materialIndex];
-                    if (material == null) continue;
-                    visualRenderer.GetPropertyBlock(propertyBlock, materialIndex);
-                    if (material.HasProperty(s_BaseColorProperty))
-                    {
-                        propertyBlock.SetColor(s_BaseColorProperty, tint);
-                    }
-                    if (material.HasProperty(s_ColorProperty))
-                    {
-                        propertyBlock.SetColor(s_ColorProperty, tint);
-                    }
-                    visualRenderer.SetPropertyBlock(propertyBlock, materialIndex);
-                    propertyBlock.Clear();
+                    originals[i].GetPropertyBlock(properties, slot);
+                    replicas[i].SetPropertyBlock(properties, slot);
                 }
             }
         }
@@ -2168,7 +2159,20 @@ namespace Unity.MP_FPS
                     continue;
                 }
 
-                decoy.Instance.transform.position = decoy.Position;
+                Transform visual = decoy.Instance.transform;
+                Vector3 previous = visual.position;
+                visual.position = Vector3.Lerp(previous, decoy.Position, 1f - Mathf.Exp(-18f * Time.deltaTime));
+                Vector3 horizontal = Vector3.ProjectOnPlane(visual.position - previous, Vector3.up);
+                bool moving = horizontal.sqrMagnitude > 0.000004f;
+                if (moving)
+                    visual.rotation = Quaternion.Slerp(visual.rotation, Quaternion.LookRotation(horizontal),
+                        1f - Mathf.Exp(-14f * Time.deltaTime));
+                if (decoy.Animator && decoy.Animator.isInitialized)
+                {
+                    decoy.Animator.SetFloat("Speed", moving ? 1f : 0f, 0.12f, Time.deltaTime);
+                    decoy.Animator.SetFloat("SpeedStrafe", 0f);
+                    decoy.Animator.SetFloat("MovementPlaybackSpeed", 1f);
+                }
             }
         }
 

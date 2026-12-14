@@ -144,6 +144,7 @@ namespace Unity.MP_FPS.Cards
         public readonly float ProjectileScale;
         public readonly bool GrowsOverDistance;
         public readonly float GrowthPerMetre;
+        public readonly float3 DamageFalloff;
         public readonly float BounceVelocityRetention;
         public readonly int WallPenetrations;
         public readonly float WallDamageRetention;
@@ -192,7 +193,7 @@ namespace Unity.MP_FPS.Cards
             float wallDamageRetention, float gravityWellPullStrength,
             float lastWordDamageMultiplier,
             float projectileDownwardAcceleration, float healthCostReloadFraction = -1f,
-            float projectileLifetime = 0f)
+            float projectileLifetime = 0f, float3 damageFalloff = default)
         {
             SourceProfile = sourceProfile;
             Hand = hand;
@@ -222,6 +223,7 @@ namespace Unity.MP_FPS.Cards
             ProjectileScale = projectileScale;
             GrowsOverDistance = growsOverDistance;
             GrowthPerMetre = growthPerMetre;
+            DamageFalloff = damageFalloff;
             BounceVelocityRetention = bounceVelocityRetention;
             WallPenetrations = wallPenetrations;
             WallDamageRetention = wallDamageRetention;
@@ -272,6 +274,7 @@ namespace Unity.MP_FPS.Cards
             float baseBlastBonus = 0f;
             bool workshopGrowth = false;
             float extraGrowth = 0f;
+            float3 damageFalloff = default;
             int extraPenetrations = 0;
             float wallRetention = 1f;
             bool workshopSlow = false;
@@ -389,6 +392,17 @@ namespace Unity.MP_FPS.Cards
                             extraBounces += count * Mathf.Clamp(effect.BounceCount, 0, 32);
                             bounceRetention = Mathf.Min(bounceRetention, Mathf.Clamp01(effect.BounceRetention));
                             break;
+                        case WorkshopEffectKind.DamageFalloffOverDistance:
+                        {
+                            float start = Mathf.Max(0f, effect.DamageFalloffStart);
+                            float end = Mathf.Max(start + 0.01f, effect.DamageFalloffEnd);
+                            float minimum = Mathf.Pow(Mathf.Clamp01(effect.DamageFalloffMinimumPercent / 100f), applications);
+                            damageFalloff = damageFalloff.y <= 0f
+                                ? new float3(start, end, minimum)
+                                : new float3(Mathf.Min(damageFalloff.x, start),
+                                    Mathf.Min(damageFalloff.y, end), damageFalloff.z * minimum);
+                            break;
+                        }
                         case WorkshopEffectKind.GrowthOverDistance:
                             workshopGrowth = true;
                             extraGrowth += count * Mathf.Max(0f, effect.GrowthPerMetre);
@@ -632,8 +646,13 @@ namespace Unity.MP_FPS.Cards
                     tuning.LastWordDamagePerStack) + lastRoundDamageBonus,
                 projectileDownwardAcceleration + extraDownwardAcceleration,
                 float.IsPositiveInfinity(healthCostReload) ? -1f : healthCostReload,
-                (float.IsPositiveInfinity(baseLifetimeOverride) ? source.ProjectileFuseTime : baseLifetimeOverride) * lifetimeMultiplier);
+                (float.IsPositiveInfinity(baseLifetimeOverride) ? source.ProjectileFuseTime : baseLifetimeOverride) * lifetimeMultiplier, damageFalloff);
         }
+
+        public static float EvaluateDamageFalloff(float3 falloff, float distance) =>
+            falloff.y > falloff.x
+                ? Mathf.Lerp(1f, falloff.z, Mathf.InverseLerp(falloff.x, falloff.y, distance))
+                : 1f;
 
         private static float ResolveWorkshopMultiplier(WorkshopEffect effect, int count, float minimum)
         {

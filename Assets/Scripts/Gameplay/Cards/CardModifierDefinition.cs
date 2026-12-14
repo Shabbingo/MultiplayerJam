@@ -134,7 +134,8 @@ namespace Unity.MP_FPS.Cards
         SmallDash = 44,
         BulletLifetime = 45,
         DeployableBubble = 46,
-        DeployableWall = 47
+        DeployableWall = 47,
+        DamageFalloffOverDistance = 48
     }
 
     [System.Serializable]
@@ -158,6 +159,9 @@ namespace Unity.MP_FPS.Cards
         public int BounceCount;
         public float BounceRetention;
         public float GrowthPerMetre;
+        [Min(0f)] public float DamageFalloffStart;
+        [Min(0f)] public float DamageFalloffEnd;
+        [Range(0f, 100f)] public float DamageFalloffMinimumPercent;
         public int PenetrationCount;
         public float WallDamageRetention;
         public float EffectStrength;

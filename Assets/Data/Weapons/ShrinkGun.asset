@@ -74,7 +74,6 @@ MonoBehaviour:
   IsGuidedProjectile: 0
   GuidedTurnSpeed: 150
   GuidedAcceleration: 35
-  GuidedLaunchUpwardSpeed: 8
   GuidedTargetRange: 250
   ProjectileBounces: 0
   FirstBounceVelocityRetention: 0.65

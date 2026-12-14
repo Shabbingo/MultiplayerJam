@@ -67,6 +67,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
         private static readonly WorkshopEffectKind[] EffectLibrary =
         {
             WorkshopEffectKind.BulletSpeed, WorkshopEffectKind.BulletSize, WorkshopEffectKind.BulletLifetime,
+            WorkshopEffectKind.DamageFalloffOverDistance,
             WorkshopEffectKind.Ammo, WorkshopEffectKind.ShotsPerSecond,
             WorkshopEffectKind.BulletMass, WorkshopEffectKind.Explosive,
             WorkshopEffectKind.Damage, WorkshopEffectKind.PelletsPerShot,
@@ -80,6 +81,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
             WorkshopEffectKind.LastRoundDamage, WorkshopEffectKind.HealthCostReload
         };
         private static readonly string[] EffectLibraryLabels = EffectLibrary.Select(effect =>
+            effect == WorkshopEffectKind.DamageFalloffOverDistance ? "Damage Falloff Over Distance" :
             effect == WorkshopEffectKind.ShotsPerSecond ? "Shots Per Second" :
             System.Text.RegularExpressions.Regex.Replace(effect.ToString(), "(?<!^)[A-Z]", " $0")).ToArray();
         private GUIStyle m_TitleStyle;
@@ -98,6 +100,7 @@ namespace Unity.MP_FPS.Cards.EditorTools
 
         private void OnEnable()
         {
+            wantsMouseMove = true;
             titleContent = new GUIContent("Card Workshop");
             minSize = new Vector2(760f, 520f);
             EditorApplication.projectChanged += HandleProjectChanged;
@@ -540,6 +543,11 @@ namespace Unity.MP_FPS.Cards.EditorTools
                             DrawEffectField(effect, "BounceCount", "Bounces per stack");
                             DrawEffectField(effect, "BounceRetention", "Speed retained after bouncing");
                             break;
+                        case WorkshopEffectKind.DamageFalloffOverDistance:
+                            DrawEffectField(effect, "DamageFalloffStart", "Falloff starts at (m)");
+                            DrawEffectField(effect, "DamageFalloffEnd", "Minimum damage reached at (m)");
+                            DrawEffectField(effect, "DamageFalloffMinimumPercent", "Minimum damage (%) per stack");
+                            break;
                         case WorkshopEffectKind.GrowthOverDistance:
                             DrawEffectField(effect, "GrowthPerMetre", "Size growth per metre per stack");
                             break;
@@ -755,6 +763,9 @@ namespace Unity.MP_FPS.Cards.EditorTools
             effect.FindPropertyRelative("BounceCount").intValue = 1;
             effect.FindPropertyRelative("BounceRetention").floatValue = 0.8f;
             effect.FindPropertyRelative("GrowthPerMetre").floatValue = 0.0075f;
+            effect.FindPropertyRelative("DamageFalloffStart").floatValue = 10f;
+            effect.FindPropertyRelative("DamageFalloffEnd").floatValue = 30f;
+            effect.FindPropertyRelative("DamageFalloffMinimumPercent").floatValue = 50f;
             effect.FindPropertyRelative("PenetrationCount").intValue = 1;
             effect.FindPropertyRelative("WallDamageRetention").floatValue = 0.5f;
             effect.FindPropertyRelative("EffectStrength").floatValue = kind switch
@@ -870,6 +881,87 @@ namespace Unity.MP_FPS.Cards.EditorTools
             }
         }
 
+        private void DrawDamageFalloffChart(RuntimeWeaponProfile baseline, RuntimeWeaponProfile one,
+            RuntimeWeaponProfile two)
+        {
+            float start = one.DamageFalloff.x;
+            float end = one.DamageFalloff.y;
+            float range = Mathf.Max(5f, Mathf.Ceil(end * 1.15f / 5f) * 5f);
+            float topDamage = Mathf.Max(1f, Mathf.Max(baseline.Damage, Mathf.Max(one.Damage, two.Damage)));
+            Color baseColor = EditorGUIUtility.isProSkin ? new Color(0.72f, 0.76f, 0.82f) : new Color(0.31f, 0.36f, 0.44f);
+            Color oneColor = EditorGUIUtility.isProSkin ? new Color(0.32f, 0.82f, 1f) : new Color(0.01f, 0.38f, 0.58f);
+            Color twoColor = EditorGUIUtility.isProSkin ? new Color(1f, 0.72f, 0.34f) : new Color(0.62f, 0.32f, 0.04f);
+
+            EditorGUILayout.Space(6f);
+            EditorGUILayout.LabelField("Damage vs. Distance", EditorStyles.boldLabel);
+            Rect area = GUILayoutUtility.GetRect(140f, 150f, GUILayout.ExpandWidth(true));
+            Rect plot = new Rect(area.x + 42f, area.y + 10f, Mathf.Max(1f, area.width - 56f), area.height - 32f);
+            EditorGUI.DrawRect(plot, EditorGUIUtility.isProSkin ? new Color(0.12f, 0.14f, 0.18f) : new Color(0.84f, 0.86f, 0.89f));
+
+            float hoverDistance = Mathf.Clamp01((Event.current.mousePosition.x - plot.x) / plot.width) * range;
+            bool hovering = plot.Contains(Event.current.mousePosition) && Event.current.type != EventType.MouseLeaveWindow;
+            if (Event.current.type is EventType.MouseMove or EventType.MouseLeaveWindow)
+                Repaint();
+
+            Vector2 PlotPoint(float distance, float damage) => new(
+                Mathf.Lerp(plot.xMin, plot.xMax, distance / range),
+                Mathf.Lerp(plot.yMax, plot.yMin, damage / topDamage * 0.93f));
+
+            float DamageAt(RuntimeWeaponProfile profile, float distance) =>
+                profile.Damage * WeaponModifierResolver.EvaluateDamageFalloff(profile.DamageFalloff, distance);
+
+            void DrawSeries(RuntimeWeaponProfile profile, Color tint, float thickness)
+            {
+                float first = profile.DamageFalloff.x;
+                float last = profile.DamageFalloff.y;
+                Handles.color = tint;
+                Handles.DrawAAPolyLine(thickness,
+                    PlotPoint(0f, DamageAt(profile, 0f)),
+                    PlotPoint(first, DamageAt(profile, first)),
+                    PlotPoint(last, DamageAt(profile, last)),
+                    PlotPoint(range, DamageAt(profile, range)));
+            }
+
+            if (Event.current.type == EventType.Repaint)
+            {
+                Handles.BeginGUI();
+                Color previous = Handles.color;
+                Handles.color = new Color(baseColor.r, baseColor.g, baseColor.b, 0.38f);
+                Handles.DrawDottedLine(PlotPoint(start, 0f), PlotPoint(start, topDamage), 3f);
+                Handles.DrawDottedLine(PlotPoint(end, 0f), PlotPoint(end, topDamage), 3f);
+                DrawSeries(baseline, baseColor, 5f);
+                DrawSeries(one, oneColor, 3.5f);
+                DrawSeries(two, twoColor, 2f);
+                if (hovering)
+                {
+                    Handles.color = new Color(baseColor.r, baseColor.g, baseColor.b, 0.65f);
+                    Handles.DrawLine(PlotPoint(hoverDistance, 0f), PlotPoint(hoverDistance, topDamage));
+                }
+                Handles.color = previous;
+                Handles.EndGUI();
+            }
+
+            GUI.Label(new Rect(area.x, plot.yMin, 42f, 18f), topDamage.ToString("0.##"), EditorStyles.miniLabel);
+            GUI.Label(new Rect(area.x, plot.yMax - 14f, 42f, 18f), "0", EditorStyles.miniLabel);
+            GUI.Label(new Rect(plot.xMin, plot.yMax + 1f, 42f, 18f), "0 m", EditorStyles.miniLabel);
+            GUI.Label(new Rect(plot.xMax - 48f, plot.yMax + 1f, 48f, 18f), $"{range:0.#} m", EditorStyles.miniLabel);
+            EditorGUILayout.LabelField($"Falloff starts at {start:0.##} m · Minimum at {end:0.##} m", EditorStyles.miniLabel);
+
+            float sample = hovering ? hoverDistance : end;
+            EditorGUILayout.LabelField($"{sample:0.##} m", EditorStyles.miniBoldLabel);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                Color previous = GUI.contentColor;
+                GUI.contentColor = baseColor;
+                GUILayout.Label($"Base  {DamageAt(baseline, sample):0.##}", EditorStyles.miniBoldLabel);
+                GUI.contentColor = oneColor;
+                GUILayout.Label($"1 stack  {DamageAt(one, sample):0.##}", EditorStyles.miniBoldLabel);
+                GUI.contentColor = twoColor;
+                GUILayout.Label($"2 stacks  {DamageAt(two, sample):0.##}", EditorStyles.miniBoldLabel);
+                GUI.contentColor = previous;
+            }
+        }
+
         private void DrawWeaponPreview()
         {
             var kind = m_SelectedCard.Kind;
@@ -918,6 +1010,8 @@ namespace Unity.MP_FPS.Cards.EditorTools
             DrawPreviewStat("Magazine (rounds)", baseline.MagazineSize, one.MagazineSize, two.MagazineSize);
             DrawPreviewStat("Shot interval (s)", baseline.FireInterval, one.FireInterval, two.FireInterval);
             DrawPreviewStat("Resolved damage", baseline.Damage, one.Damage, two.Damage);
+            if (one.DamageFalloff.y > one.DamageFalloff.x || two.DamageFalloff.y > two.DamageFalloff.x)
+                DrawDamageFalloffChart(baseline, one, two);
             if (workshop || m_SelectedCard.HasEnabledWorkshopEffect)
             {
                 DrawPreviewStat("Reload time (s)", baseline.ReloadTime, one.ReloadTime, two.ReloadTime);

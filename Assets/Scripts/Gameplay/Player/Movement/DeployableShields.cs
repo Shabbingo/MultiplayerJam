@@ -18,7 +18,36 @@ namespace Unity.MP_FPS
         public byte NullField;
     }
 
-    internal sealed class ShieldWallCollider : MonoBehaviour { }
+    internal sealed class ShieldWallCollider : MonoBehaviour
+    {
+        internal static bool AllowsOutgoing(float forwardComponent) => forwardComponent > 0f;
+
+        internal static bool TryCast(Vector3 origin, Vector3 direction, float distance, int mask,
+            RaycastHit[] hits, out RaycastHit closest, float radius = 0f)
+        {
+            int count = radius > 0f
+                ? UnityEngine.Physics.SphereCastNonAlloc(origin, radius, direction, hits, distance, mask,
+                    QueryTriggerInteraction.Ignore)
+                : UnityEngine.Physics.RaycastNonAlloc(origin, direction, hits, distance, mask,
+                    QueryTriggerInteraction.Ignore);
+            closest = default;
+            float nearest = float.PositiveInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                var hit = hits[i];
+                if (!hit.collider || hit.distance >= nearest)
+                    continue;
+
+                if (hit.collider.TryGetComponent<ShieldWallCollider>(out var wall) &&
+                    AllowsOutgoing(Vector3.Dot(direction, wall.transform.forward)))
+                    continue;
+
+                closest = hit;
+                nearest = hit.distance;
+            }
+            return closest.collider != null;
+        }
+    }
 
     internal sealed class DeployableShields
     {
@@ -74,6 +103,9 @@ namespace Unity.MP_FPS
         {
             var bubble = effects.BubbleShield;
             var wall = effects.ShieldWall;
+            float multiplier = GameSettings.Instance?.HostRules.ShieldHealthMultiplier ?? 1f;
+            bubble.Health *= multiplier;
+            wall.Health *= multiplier;
             byte parts = (byte)((bubble.Health > 0f ? Bubble : 0) | (wall.Health > 0f ? Wall : 0));
             if (parts == 0)
                 return;
@@ -196,7 +228,7 @@ namespace Unity.MP_FPS
                 Vector3 start = inverse * (origin - (Vector3)state.Feet);
                 Vector3 ray = inverse * direction;
                 float fraction = state.HealthFraction;
-                if ((state.Parts & Wall) != 0)
+                if ((state.Parts & Wall) != 0 && !ShieldWallCollider.AllowsOutgoing(ray.z))
                 {
                     float height = state.Dimensions.w * fraction;
                     var bounds = new Bounds(new Vector3(0f, height * 0.5f, WallDistance),

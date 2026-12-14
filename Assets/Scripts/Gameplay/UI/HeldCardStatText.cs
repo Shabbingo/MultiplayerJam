@@ -118,6 +118,8 @@ namespace Unity.MP_FPS.UI
             WorkshopEffectKind.ForwardCharge => $"Large form\n{e.EffectStrength:0.##} impact dmg",
             WorkshopEffectKind.MegaJump => $"Large form · works in air\n{e.EffectStrength:0.##}× jump height",
             WorkshopEffectKind.SmallDash => $"Small form\n{e.EffectStrength:0.##}× speed for {e.DurationSeconds:0.##} s",
+            WorkshopEffectKind.DamageFalloffOverDistance =>
+                $"Damage falls off after {e.DamageFalloffStart:0.#} m\n{e.DamageFalloffMinimumPercent:0.#}% at {Mathf.Max(e.DamageFalloffStart + 0.01f, e.DamageFalloffEnd):0.##} m",
             WorkshopEffectKind.BulletLifetime when e.BaseProjectileLifetime > 0f =>
                 $"Airburst after {e.BaseProjectileLifetime:0.##} s",
             WorkshopEffectKind.BulletLifetime => StatChange(e.StatMultiplier, "shot lifetime"),

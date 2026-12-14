@@ -57,6 +57,7 @@ public struct PredictedPlayerGhost : IComponentData
     [GhostField] public float CurrentHealth;
     [GhostField] public float MaxHealth;
     [GhostField] public float NormalSizeHealth;
+    [GhostField] public float BaseHealthMultiplier;
     [GhostField] public int SizeState;
 
     // Replicated and predicted so each player owns an authoritative shrink resource
