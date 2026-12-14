@@ -32,18 +32,23 @@ namespace Gameplay.Leaderboard
         private struct DraftTurnEntry
         {
             public int NetworkId;
-            public bool IsLateJoinCatchUp;
             public int CatchUpPickNumber;
         }
 
         private readonly List<DraftTurnEntry> _draftOrder = new();
-        private readonly HashSet<int> _lateJoinersAwaitingCatchUp = new();
+        private readonly Dictionary<int, int> _lateJoinersAwaitingCatchUp = new();
+        private bool _isCatchUpDraft;
+        private bool _regularDraftRevealed;
+        private bool _catchUpOffersPending;
+        private float _regularDraftSecondsRemaining;
         // Connected players who were not contestants when the current round began.
         // They may spectate and receive catch-up picks, but never participate in
         // survivor counting or winner selection until BeginNextRound clears this set.
         private readonly HashSet<int> _waitingForNextRound = new();
-        private readonly Dictionary<int, List<CardModifierDefinition>> _draftOffers = new();
-        private readonly Dictionary<int, (CardModifierDefinition Card, ModifierTarget Target)> _lockedPicks = new();
+        private Dictionary<int, List<CardModifierDefinition>> _draftOffers = new();
+        private Dictionary<int, (CardModifierDefinition Card, ModifierTarget Target)> _lockedPicks = new();
+        private Dictionary<int, List<CardModifierDefinition>> _pausedDraftOffers = new();
+        private Dictionary<int, (CardModifierDefinition Card, ModifierTarget Target)> _pausedLockedPicks = new();
         private readonly List<DraftCardRevealRpc> _revealedPicks = new();
         private readonly SortedDictionary<int, DraftCardRevealRpc> _clientRevealedPicks = new();
         private int _matchDraftSeed;
@@ -104,6 +109,8 @@ namespace Gameplay.Leaderboard
         public int ActiveDraftNetworkId => _activeDraftNetworkId;
         public uint DraftRevision => _draftTurnRevision;
         public bool IsOpeningDraft => _isOpeningDraft;
+        public bool IsCatchUpDraft => _isCatchUpDraft;
+        public int LocalCatchUpPicksRemaining { get; private set; }
         public IReadOnlyCollection<DraftCardRevealRpc> RevealedPicks => _clientRevealedPicks.Values;
         public bool HasLockedDraftPick(int id) => _clientReadyPlayers.Contains(id);
         public bool IsDraftParticipant(int id) => _clientDraftParticipants.Contains(id);
@@ -327,6 +334,8 @@ namespace Gameplay.Leaderboard
             _draftOrder.RemoveAll(entry => entry.NetworkId == networkId);
             _draftOffers.Remove(networkId);
             _lockedPicks.Remove(networkId);
+            _pausedDraftOffers.Remove(networkId);
+            _pausedLockedPicks.Remove(networkId);
             _lateJoinersAwaitingCatchUp.Remove(networkId);
             _waitingForNextRound.Remove(networkId);
         }
@@ -430,7 +439,8 @@ namespace Gameplay.Leaderboard
             _roundStateSyncTimer -= deltaTime;
             if (_roundStateSyncTimer <= 0f)
             {
-                RefreshScoreboardCards(buffer);
+                if (_phase != RoundPhase.Drafting || _pickRevealTimer > 0f)
+                    RefreshScoreboardCards(buffer);
                 BroadcastRoundState();
                 _roundStateSyncTimer = 0.5f;
             }
@@ -555,6 +565,8 @@ namespace Gameplay.Leaderboard
                 _currentRound = draftRpc.RoundNumber;
                 _activeDraftNetworkId = draftRpc.ActiveNetworkId;
                 _isOpeningDraft = draftRpc.IsOpeningDraft != 0;
+                _isCatchUpDraft = draftRpc.IsCatchUpDraft != 0;
+                LocalCatchUpPicksRemaining = draftRpc.CatchUpPicksRemaining;
                 LocalPickLocked = draftRpc.Locked != 0;
                 IsLocalRoundWinner = draftRpc.IsRoundWinner != 0;
                 DraftReadyCount = draftRpc.ReadyCount;
@@ -699,40 +711,15 @@ namespace Gameplay.Leaderboard
                     NetworkId = networkId,
                     PlayerName = playerName
                 });
-                if (_phase == RoundPhase.Combat)
+                if (_phase is RoundPhase.Combat or RoundPhase.Drafting)
                 {
                     _waitingForNextRound.Add(networkId);
-                    _lateJoinersAwaitingCatchUp.Add(networkId);
-                    Debug.Log($"[Server] Player {networkId} ({playerName}) joined " +
-                              "in progress, is waiting for the next round, and will " +
-                              "receive catch-up card picks after this round.");
+                    // One opening pick, plus one for each combat round the joiner missed.
+                    _lateJoinersAwaitingCatchUp.Add(networkId, _isOpeningDraft ? 1 : _currentRound + 1);
                 }
                 else if (_phase == RoundPhase.PreparingRound)
                 {
-                    // The combat round has not started yet, so this player may enter
-                    // it normally. They still need catch-up cards after the round.
-                    _lateJoinersAwaitingCatchUp.Add(networkId);
-                }
-                else if (_phase == RoundPhase.Drafting)
-                {
-                    _waitingForNextRound.Add(networkId);
-                    if (_isOpeningDraft)
-                    {
-                        if (_pickRevealTimer <= 0f)
-                            _draftOrder.Add(new DraftTurnEntry { NetworkId = networkId });
-                        else
-                            _lateJoinersAwaitingCatchUp.Add(networkId);
-                    }
-                    else
-                    {
-                        // A late joiner observes the in-progress draft and enters
-                        // with everyone else when the following round starts. Append
-                        // their catch-up event to the end of this draft.
-                        _lateJoinersAwaitingCatchUp.Add(networkId);
-                        if (_pickRevealTimer <= 0f)
-                            QueueLateJoinCatchUpTurns(buffer);
-                        _preparePlayersPending = true;
-                    }
+                    _lateJoinersAwaitingCatchUp.Add(networkId, _currentRound);
                 }
                 else if (_phase == RoundPhase.MatchEnded)
                 {
@@ -914,7 +901,6 @@ namespace Gameplay.Leaderboard
                     });
                 }
             }
-            QueueLateJoinCatchUpTurns(buffer);
             _beginDraftPending = true;
         }
 
@@ -954,6 +940,10 @@ namespace Gameplay.Leaderboard
                 _draftOffers.Clear();
                 _lockedPicks.Clear();
                 _revealedPicks.Clear();
+                _regularDraftRevealed = false;
+                _isCatchUpDraft = false;
+                _pausedDraftOffers.Clear();
+                _pausedLockedPicks.Clear();
                 _draftTurnRevision++;
                 _draftSecondsRemaining = GetRules().SecondsPerDraftTurn;
                 _draftSyncTimer = 0f;
@@ -966,7 +956,12 @@ namespace Gameplay.Leaderboard
                 _pickRevealTimer -= deltaTime;
                 if (_pickRevealTimer <= 0f)
                 {
-                    if (_isOpeningDraft)
+                    if (_lateJoinersAwaitingCatchUp.Count > 0)
+                    {
+                        _revealedPicks.Clear();
+                        StartCatchUpDraft();
+                    }
+                    else if (_isOpeningDraft)
                         BeginFirstRoundAfterOpeningDraft();
                     else
                         BeginNextRound();
@@ -976,31 +971,54 @@ namespace Gameplay.Leaderboard
                 return;
             }
 
-            foreach (var entry in _draftOrder)
+            if (!_isCatchUpDraft && _lateJoinersAwaitingCatchUp.Count > 0)
+                StartCatchUpDraft();
+
+            if (_isCatchUpDraft && _catchUpOffersPending)
             {
-                if (ContainsPlayer(buffer, entry.NetworkId) &&
-                    !_draftOffers.ContainsKey(entry.NetworkId))
+                _catchUpOffersPending = false;
+                foreach (var debt in _lateJoinersAwaitingCatchUp)
                 {
-                    var offers = GenerateDraftOffer(entry, buffer);
-                    if (offers.Count == 0)
-                        _lockedPicks[entry.NetworkId] = default;
-                    _draftOffers.Add(entry.NetworkId, offers);
-                    _draftSyncTimer = 0f;
+                    AddDraftOffer(new DraftTurnEntry
+                    {
+                        NetworkId = debt.Key,
+                        CatchUpPickNumber = debt.Value
+                    }, buffer);
                 }
             }
-
-            _draftSecondsRemaining = Mathf.Max(0f, _draftSecondsRemaining - deltaTime);
-            if (_draftSecondsRemaining <= 0f || _lockedPicks.Count == _draftOffers.Count)
+            else if (!_isCatchUpDraft)
             {
-                BeginDraftReveal(buffer);
-                return;
+                foreach (var entry in _draftOrder)
+                    AddDraftOffer(entry, buffer);
             }
 
+            // Send new offers before consuming any of their selection time.
             if (_draftSyncTimer <= 0f)
             {
                 SendPrivateDraftOffers();
                 _draftSyncTimer = 0.5f;
             }
+
+            _draftSecondsRemaining = Mathf.Max(0f, _draftSecondsRemaining - deltaTime);
+            if (_draftSecondsRemaining <= 0f || _lockedPicks.Count == _draftOffers.Count)
+            {
+                if (_isCatchUpDraft)
+                    CompleteCatchUpDraftTurn(buffer);
+                else
+                    BeginDraftReveal(buffer);
+            }
+        }
+
+        private void AddDraftOffer(DraftTurnEntry entry, DynamicBuffer<PlayerScoreEntry> buffer)
+        {
+            if (_draftOffers.ContainsKey(entry.NetworkId) || !ContainsPlayer(buffer, entry.NetworkId))
+                return;
+
+            var offers = GenerateDraftOffer(entry, buffer);
+            _draftOffers.Add(entry.NetworkId, offers);
+            if (offers.Count == 0)
+                _lockedPicks[entry.NetworkId] = default;
+            _draftSyncTimer = 0f;
         }
 
         private List<CardModifierDefinition> GenerateDraftOffer(DraftTurnEntry turn,
@@ -1072,6 +1090,8 @@ namespace Gameplay.Leaderboard
                     RoundNumber = _currentRound,
                     ActiveNetworkId = offers != null ? id : -1,
                     IsOpeningDraft = _isOpeningDraft ? (byte)1 : (byte)0,
+                    IsCatchUpDraft = _isCatchUpDraft ? (byte)1 : (byte)0,
+                    CatchUpPicksRemaining = _isCatchUpDraft ? _lateJoinersAwaitingCatchUp.GetValueOrDefault(id) : 0,
                     IsRoundWinner = !_isOpeningDraft && id == _roundWinnerNetworkId
                         ? (byte)1 : (byte)0,
                     Locked = _lockedPicks.ContainsKey(id) ? (byte)1 : (byte)0,
@@ -1119,25 +1139,31 @@ namespace Gameplay.Leaderboard
         private void BeginDraftReveal(DynamicBuffer<PlayerScoreEntry> buffer)
         {
             var store = World.GetExistingSystemManaged<PlayerRunModifierStoreSystem>();
-            var processed = new HashSet<int>();
             foreach (var turn in _draftOrder)
+                ApplyDraftPick(buffer, turn.NetworkId, store);
+
+            _regularDraftRevealed = true;
+            StartDraftReveal();
+        }
+
+        private void ApplyDraftPick(DynamicBuffer<PlayerScoreEntry> buffer, int id,
+            PlayerRunModifierStoreSystem store)
+        {
+            if (store == null || !_draftOffers.TryGetValue(id, out var offers))
+                return;
+
+            if (_lockedPicks.TryGetValue(id, out var locked) && locked.Card != null &&
+                store.TryApplyCard(id, locked.Card, locked.Target, out _))
             {
-                int id = turn.NetworkId;
-                if (!_draftOffers.TryGetValue(id, out var offers) || store == null)
-                    continue;
-
-                bool firstPick = processed.Add(id);
-                if (!firstPick)
-                    offers = GenerateDraftOffer(turn, buffer);
-                if (firstPick && _lockedPicks.TryGetValue(id, out var locked) &&
-                    locked.Card != null && store.TryApplyCard(id, locked.Card, locked.Target, out _))
-                {
-                    RecordRevealedPick(buffer, id, locked.Card, locked.Target);
-                    continue;
-                }
-
-                ApplyTimeoutPick(buffer, id, offers, store);
+                RecordRevealedPick(buffer, id, locked.Card, locked.Target);
+                return;
             }
+
+            ApplyTimeoutPick(buffer, id, offers, store);
+        }
+
+        private void StartDraftReveal()
+        {
 
             _draftSecondsRemaining = 0f;
             _pickRevealTimer = PickRevealDuration;
@@ -1184,6 +1210,7 @@ namespace Gameplay.Leaderboard
             foreach (var revealed in _revealedPicks)
             {
                 var result = revealed;
+                result.TurnRevision = _draftTurnRevision;
                 result.SecondsRemaining = _pickRevealTimer;
                 BroadcastRPC(result);
             }
@@ -1282,6 +1309,7 @@ namespace Gameplay.Leaderboard
 
         private void EliminateRemainingPlayerGhosts()
         {
+            World.GetExistingSystemManaged<ServerPlayerMovementSystem>()?.ClearShelters();
             var entityManager = World.EntityManager;
             using var query = entityManager.CreateEntityQuery(
                 ComponentType.ReadWrite<PredictedPlayerGhost>());
@@ -1417,63 +1445,51 @@ namespace Gameplay.Leaderboard
             return false;
         }
 
-        private void QueueLateJoinCatchUpTurns(
-            DynamicBuffer<PlayerScoreEntry> buffer)
+        private void StartCatchUpDraft()
         {
-            if (_lateJoinersAwaitingCatchUp.Count == 0 ||
-                _finishingOrder.Count == 0)
+            _isCatchUpDraft = true;
+            _regularDraftSecondsRemaining = _draftSecondsRemaining;
+            (_draftOffers, _pausedDraftOffers) = (_pausedDraftOffers, _draftOffers);
+            (_lockedPicks, _pausedLockedPicks) = (_pausedLockedPicks, _lockedPicks);
+            StartCatchUpTurn();
+        }
+
+        private void StartCatchUpTurn()
+        {
+            _catchUpOffersPending = true;
+            _draftOffers.Clear();
+            _lockedPicks.Clear();
+            _draftTurnRevision++;
+            _draftSecondsRemaining = GetRules().SecondsPerDraftTurn;
+            _draftSyncTimer = 0f;
+        }
+
+        private void CompleteCatchUpDraftTurn(DynamicBuffer<PlayerScoreEntry> buffer)
+        {
+            var store = World.GetExistingSystemManaged<PlayerRunModifierStoreSystem>();
+            foreach (int id in _draftOffers.Keys)
             {
+                ApplyDraftPick(buffer, id, store);
+                if (_lateJoinersAwaitingCatchUp[id] == 1)
+                    _lateJoinersAwaitingCatchUp.Remove(id);
+                else
+                    _lateJoinersAwaitingCatchUp[id]--;
+            }
+
+            if (_lateJoinersAwaitingCatchUp.Count > 0)
+            {
+                StartCatchUpTurn();
                 return;
             }
 
-            int loserNetworkId = _finishingOrder[0];
-            var store = World.GetExistingSystemManaged<PlayerRunModifierStoreSystem>();
-            if (store == null) return;
-
-            int loserProjectedCardCount = store.GetCardPickCount(loserNetworkId);
-            for (int i = 0; i < _draftOrder.Count; i++)
-            {
-                DraftTurnEntry pendingTurn = _draftOrder[i];
-                if (pendingTurn.NetworkId == loserNetworkId &&
-                    !pendingTurn.IsLateJoinCatchUp)
-                {
-                    loserProjectedCardCount++;
-                }
-            }
-
-            foreach (int lateJoinerNetworkId in _lateJoinersAwaitingCatchUp)
-            {
-                if (!ContainsPlayer(buffer, lateJoinerNetworkId)) continue;
-
-                int projectedJoinerCardCount =
-                    store.GetCardPickCount(lateJoinerNetworkId);
-                for (int i = 0; i < _draftOrder.Count; i++)
-                {
-                    if (_draftOrder[i].NetworkId == lateJoinerNetworkId)
-                        projectedJoinerCardCount++;
-                }
-
-                int catchUpPickTotal = Mathf.Max(1,
-                    loserProjectedCardCount - projectedJoinerCardCount);
-                for (int pick = 1; pick <= catchUpPickTotal; pick++)
-                {
-                    _draftOrder.Add(new DraftTurnEntry
-                    {
-                        NetworkId = lateJoinerNetworkId,
-                        IsLateJoinCatchUp = true,
-                        CatchUpPickNumber = pick
-                    });
-                }
-
-                if (catchUpPickTotal > 0)
-                {
-                    Debug.Log($"[Server] Queued {catchUpPickTotal} " +
-                              $"catch-up picks for late joiner {lateJoinerNetworkId} " +
-                              $"toward the round's {loserProjectedCardCount}-card catch-up target.");
-                }
-            }
-
-            _lateJoinersAwaitingCatchUp.Clear();
+            _isCatchUpDraft = false;
+            (_draftOffers, _pausedDraftOffers) = (_pausedDraftOffers, _draftOffers);
+            (_lockedPicks, _pausedLockedPicks) = (_pausedLockedPicks, _lockedPicks);
+            _draftTurnRevision++;
+            _draftSecondsRemaining = _regularDraftSecondsRemaining;
+            _draftSyncTimer = 0f;
+            if (_regularDraftRevealed)
+                StartDraftReveal();
         }
 
         private int GetLobbyPlayerCount()
@@ -1554,6 +1570,8 @@ namespace Gameplay.Leaderboard
         public int ActiveNetworkId;
         public byte IsOpeningDraft;
         public byte IsRoundWinner;
+        public byte IsCatchUpDraft;
+        public int CatchUpPicksRemaining;
         public float SecondsRemaining;
         public byte Locked;
         public int ReadyCount;

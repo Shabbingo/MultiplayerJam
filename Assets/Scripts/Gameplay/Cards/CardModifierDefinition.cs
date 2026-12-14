@@ -80,7 +80,9 @@ namespace Unity.MP_FPS.Cards
         ActiveCamoUtility,
         ForwardChargeUtility,
         MegaJumpUtility,
-        SmallDashUtility
+        SmallDashUtility,
+        DeployableBubbleShield,
+        DeployableShieldWall
     }
 
     public enum WorkshopEffectKind
@@ -130,7 +132,9 @@ namespace Unity.MP_FPS.Cards
         ForwardCharge = 42,
         MegaJump = 43,
         SmallDash = 44,
-        BulletLifetime = 45
+        BulletLifetime = 45,
+        DeployableBubble = 46,
+        DeployableWall = 47
     }
 
     [System.Serializable]
@@ -170,6 +174,10 @@ namespace Unity.MP_FPS.Cards
         public float MirageDistortion;
         public float MirageOpacity;
         public float MirageWobble;
+        [Min(0f)] public float ShieldHealth;
+        [Min(0f)] public float ShieldHeight;
+        [Min(0f)] public float ShieldWidth;
+        [Range(0f, 100f)] public float ReflectDurationReductionPercent;
     }
 
     public enum CardParticleTrigger

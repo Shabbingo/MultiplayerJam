@@ -60,9 +60,39 @@
 .lf-settings-body, .lf-page, .lf-spacer {
     flex-grow: 1;
 }
+.lf-settings-header {
+    min-height: 48px;
+    flex-shrink: 0;
+    margin-bottom: 8px;
+}
+.lf-settings-header .lf-title {
+    min-height: 38px;
+    -unity-text-align: middle-left;
+}
 .lf-settings-body {
     flex-direction: row;
+    flex-basis: 0;
     min-height: 0;
+}
+.lf-settings-body .lf-rail {
+    width: 26%;
+    max-width: 205px;
+    min-width: 124px;
+}
+.lf-settings-scroll .unity-scroller .unity-base-slider__tracker,
+.pause-scroll .unity-scroller .unity-base-slider__tracker {
+    background-color: rgb(41, 59, 82);
+    border-color: rgb(61, 82, 111);
+}
+.lf-settings-scroll .unity-scroller .unity-base-slider__dragger,
+.pause-scroll .unity-scroller .unity-base-slider__dragger {
+    background-color: rgb(90, 138, 189);
+    border-color: rgb(90, 138, 189);
+}
+.lf-settings-scroll .unity-scroller .unity-repeat-button,
+.pause-scroll .unity-scroller .unity-repeat-button {
+    background-color: rgb(20, 38, 64);
+    border-color: rgb(61, 82, 111);
 }
 .lf-settings-footer {
     margin-top: 12px;
@@ -151,6 +181,20 @@
 .controls-guide-loading .container {
     flex-shrink: 0;
     max-width: 100%;
+    background-color: #0c172b;
+    border-color: #325476;
+    border-radius: 8px;
+}
+.controls-guide-loading #LoadingStatus {
+    color: #eaf4ff;
+    -unity-text-align: middle-center;
+}
+.controls-guide-loading .unity-progress-bar__background {
+    background-color: #20354d;
+    border-color: #325476;
+}
+.controls-guide-loading .unity-progress-bar__progress {
+    background-color: #3bd8ef;
 }
 
 .lf-title {
@@ -248,6 +292,8 @@
 }
 
 .pause-title {
+    flex-shrink: 0;
+    min-height: 40px;
     padding-bottom: 9px;
     border-bottom-width: 1px;
     border-bottom-color: rgb(52, 77, 103);

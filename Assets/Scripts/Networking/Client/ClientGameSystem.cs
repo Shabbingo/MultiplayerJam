@@ -58,7 +58,7 @@ namespace Unity.MP_FPS
             }
 
             var clientJoinRequestRpc = new ClientJoinRequestRpc();
-            clientJoinRequestRpc.PlayerName.CopyFromTruncated(playerName);
+            clientJoinRequestRpc.PlayerName.CopyFromTruncated(GameSettings.LimitPlayerName(playerName));
             clientJoinRequestRpc.BuildVersion.CopyFromTruncated(UnityEngine.Application.version);
             clientJoinRequestRpc.GameProtocolVersion = NetworkCompatibility.GameProtocolVersion;
             clientJoinRequestRpc.CharacterIndex = GameSettings.Instance.PlayerCharacter;

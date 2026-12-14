@@ -20,9 +20,10 @@
             <ui:ScrollView name="InGamePanel" class="pause-scroll">
                 <ui:VisualElement name="PauseControlsPage" class="pause-columns">
                     <ui:VisualElement class="pause-section">
-                        <ui:Slider label="Mouse Sensitivity" low-value="0.1" high-value="5" value="1.5" show-input-field="true" name="MouseSensitivitySlider" />
+                        <ui:Slider label="Mouse sensitivity" low-value="0.1" high-value="5" value="1.5" show-input-field="true" name="MouseSensitivitySlider" />
                         <ui:Toggle label="Invert Y" name="PauseInvertY" />
-                        <ui:Toggle label="Toggle Resize Keys (Off = Hold)" value="true" name="ToggleSelfResize" />
+                        <ui:Toggle label="Toggle resize keys" value="true" name="ToggleSelfResize" />
+                        <ui:Label text="When off, hold the resize keys." class="lf-notice" />
                     </ui:VisualElement>
                     <ui:VisualElement class="pause-section pause-bindings">
                         <ui:Label text="Ability keybinds" class="pause-section-heading" />
@@ -39,12 +40,12 @@
                     <ui:Slider label="Effects volume" low-value="0" high-value="1" show-input-field="true" name="PauseEffectsVolume" />
                 </ui:VisualElement>
                 <ui:VisualElement name="PauseVideoPage" class="pause-section lf-hidden">
-                    <ui:Slider label="Camera FOV" low-value="40" high-value="110" value="40" show-input-field="true" name="CameraFovSlider" />
+                    <ui:Slider label="Camera FOV (°)" low-value="40" high-value="110" value="40" show-input-field="true" name="CameraFovSlider" />
                     <ui:Label text="Display mode, graphics quality and FPS cap are available from Main Menu settings." class="lf-notice" />
                 </ui:VisualElement>
                 <ui:VisualElement name="PauseAccessibilityPage" class="pause-section lf-hidden">
                     <ui:Label text="UI scale · WIP" class="lf-wip" />
-                    <ui:SliderInt name="PauseCameraShake" label="Camera Shake (%)" low-value="0" high-value="100" value="100" show-input-field="true" />
+                    <ui:SliderInt name="PauseCameraShake" label="Camera shake (%)" low-value="0" high-value="100" value="100" show-input-field="true" />
                     <ui:Label text="Reduced flashes · WIP" class="lf-wip" />
                 </ui:VisualElement>
             </ui:ScrollView>

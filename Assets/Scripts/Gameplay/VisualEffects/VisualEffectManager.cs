@@ -204,8 +204,36 @@ namespace Unity.MP_FPS
             });
         }
 
+        private readonly DeployableShields m_ClientShelters = new();
+        private readonly Dictionary<int, DeployableShieldStateRpc> m_ShieldUpdates = new();
+        internal bool TryGetBlockingShieldDistance(Vector3 origin, Vector3 direction, float distance,
+            int penetrations, out float shieldDistance)
+        {
+            shieldDistance = -1f;
+            while (m_ClientShelters.Cast(origin, direction, distance, 0f, out var hit, shieldDistance))
+            {
+                shieldDistance = hit.Distance;
+                if (!hit.IsWall || penetrations <= 0)
+                    return true;
+                penetrations--;
+            }
+            return false;
+        }
+
+        internal void PublishShield(DeployableShieldStateRpc state) => m_ShieldUpdates[state.DeploymentId] = state;
+
+        public override void OnGhostPreDestroy()
+        {
+            m_ClientShelters.Dispose();
+            base.OnGhostPreDestroy();
+        }
+
         public void UpdateServer(float deltaTime)
         {
+            foreach (var shield in m_ShieldUpdates.Values)
+                GhostGameObject.BroadcastRPC(shield);
+            m_ShieldUpdates.Clear();
+
             while (_vfxQueue.Count > 0)
             {
                 var vfxRequest = _vfxQueue.Dequeue();
@@ -242,6 +270,9 @@ namespace Unity.MP_FPS
 
         public void UpdateClient(float deltaTime)
         {
+            while (GhostGameObject.ConsumeRPC(out DeployableShieldStateRpc shield))
+                m_ClientShelters.Apply(shield, ServerInstance == null);
+
             while (GhostGameObject.ConsumeRPC(out ClientMirrorImageRpc image))
             {
                 if (!PlayerGhostManager.TryGetInstanceByRole(MultiplayerRole.ClientAll, out var manager) ||

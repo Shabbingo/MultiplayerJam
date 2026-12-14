@@ -7,6 +7,7 @@ Shader "MultiplayerJam/Reflect Energy Shield"
         _PulseSpeed ("Pulse Speed", Range(0, 20)) = 9
         _WaveScale ("Wave Scale", Range(0, 30)) = 8
         _ShellThickness ("Shell Thickness", Range(0, 0.08)) = 0
+        [Enum(UnityEngine.Rendering.CullMode)] _Cull ("Cull", Float) = 2
     }
 
     SubShader
@@ -25,7 +26,7 @@ Shader "MultiplayerJam/Reflect Energy Shield"
 
             Blend SrcAlpha One
             ZWrite Off
-            Cull Back
+            Cull [_Cull]
 
             HLSLPROGRAM
             #pragma vertex Vert

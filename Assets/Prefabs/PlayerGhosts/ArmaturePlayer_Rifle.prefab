@@ -354,8 +354,8 @@ MonoBehaviour:
   m_LargeJumpHeightMultiplier: 1.2
   m_SharedWeaponCooldown: 0.25
   m_AirShrinkPushSpeed: 7
-  m_ResizeBounceInputWindow: 0.3
-  m_ResizeBounceSpeed: 10
+  m_ResizeBounceInputWindow: 0.5
+  m_ResizeBounceSpeed: 12
   m_MaxConsecutiveResizePops: 1
   m_SelfResizeLensDistortion: 0.2
   m_InvertSelfResizeLensDirection: 1

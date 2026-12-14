@@ -58,6 +58,8 @@ namespace Unity.MP_FPS.UI
 
         private static string DescribeDraft(WorkshopEffect e) => e.Kind switch
         {
+            WorkshopEffectKind.DeployableBubble or WorkshopEffectKind.DeployableWall =>
+                $"{e.ShieldHealth:0.#} shield HP\n{e.DurationSeconds:0.#}s active",
             WorkshopEffectKind.Scatter =>
                 $"+{e.ExtraPellets} pellets\nWider spread" + AmmoTradeoff(e.MagazineDelta),
             WorkshopEffectKind.GravityPull => "Blasts pull enemies in",

@@ -380,11 +380,15 @@ namespace Unity.MP_FPS.UI
             bool canPick = manager.ActiveDraftNetworkId == manager.LocalNetworkId &&
                 manager.LocalNetworkId >= 0;
             _draftTitleLabel.text = reveal ? "UPGRADES REVEALED" :
+                manager.IsCatchUpDraft ? "CATCH-UP PICKS" :
                 canPick ? "CHOOSE YOUR UPGRADE" :
                 manager.IsLocalRoundWinner ? "YOU ARE MAGUS SUPREME" : "WAITING FOR PICKS";
             int remaining = Mathf.CeilToInt(reveal ? manager.RevealSecondsRemaining : manager.DraftSecondsRemaining);
             _draftTimerLabel.text = $"{remaining / 60:00}:{remaining % 60:00}";
             _draftPlayerLabel.text = reveal ? $"Next round begins in {remaining}s" :
+                manager.IsCatchUpDraft ? (canPick
+                    ? $"{manager.LocalCatchUpPicksRemaining} catch-up pick(s) remaining"
+                    : "Waiting for new mages to choose their catch-up cards.") :
                 manager.IsLocalRoundWinner ? "Allow the lesser mages to choose their spells." :
                 manager.LocalPickLocked ? "Pick locked in" :
                 manager.IsOpeningDraft ? "All players are choosing simultaneously" :
@@ -513,6 +517,7 @@ namespace Unity.MP_FPS.UI
                     StyleDraftCard(tile, card);
                 var player = new Label(isLocal ? "You" : pick.PlayerName.ToString());
                 player.AddToClassList("draft-card-name");
+                player.AddToClassList("draft-reveal-player");
                 tile.Add(player);
                 var icon = new VisualElement();
                 icon.AddToClassList("draft-icon");

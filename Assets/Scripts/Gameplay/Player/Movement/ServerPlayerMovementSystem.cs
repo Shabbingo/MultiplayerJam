@@ -72,6 +72,7 @@ namespace Unity.MP_FPS
         public Vector3 Point;
         public Vector3 Normal;
         public int WallsPenetrated;
+        public bool HitShelter;
     }
 
     [WorldSystemFilter(WorldSystemFilterFlags.ServerSimulation)]
@@ -108,6 +109,16 @@ namespace Unity.MP_FPS
             public float Radius;
             public float ExpiresAt;
         }
+
+        internal readonly DeployableShields Shelters = new();
+        private static void PublishShelter(DeployableShieldStateRpc state) =>
+            VisualEffectManager.ServerInstance?.PublishShield(state);
+
+        internal void DamageShelter(in DeployableShields.Contact hit, float damage, bool penetrated) =>
+            Shelters.Damage(in hit, Mathf.Abs(damage), penetrated, PublishShelter);
+
+        internal void ClearShelters() => Shelters.Clear(PublishShelter);
+        internal void RemoveShelter(int owner) => Shelters.RemoveOwner(owner, PublishShelter);
 
         private readonly Dictionary<int, float> m_ReflectActiveTimers = new();
         private readonly Dictionary<int, float> m_ReflectSizeMultipliers = new();
@@ -260,6 +271,7 @@ namespace Unity.MP_FPS
                 EntityManager.SetComponentData(entity, controllerLink);
             }
 
+            Shelters.Dispose();
             base.OnDestroy();
         }
 
@@ -272,6 +284,7 @@ namespace Unity.MP_FPS
             m_HitscanBloomByPlayer.Clear();
             m_ProjectileEmissionByPlayer.Clear();
             m_HitscanBloomPlayersScratch.Clear();
+            ClearShelters();
             m_ReflectActiveTimers.Clear();
             m_MirrorImages.Clear();
             m_ReflectSizeMultipliers.Clear();
@@ -309,6 +322,7 @@ namespace Unity.MP_FPS
             UpdateHitscanBloom(deltaTime);
             UpdateSecondChanceRoundState();
             UpdateReflectTimerDictionary(m_ReflectActiveTimers, deltaTime);
+            Shelters.Tick(deltaTime, PublishShelter);
             RemoveInactiveReflectSizeSnapshots();
             UpdateReflectTimerDictionary(m_SecondChanceInvulnerabilityTimers,
                 deltaTime);
@@ -834,7 +848,7 @@ namespace Unity.MP_FPS
                                     if (TryGetClosestHitscanCollision(eyePosition, hitscanDirection,
                                             weaponData.HitscanRange, shooterNetworkId, rewindTick,
                                             runtimeProfile.WallPenetrations,
-                                            out var hit))
+                                            out var hit, shotSignedSizeDelta, runtimeProfile.WallDamageRetention))
                                     {
                                         float distanceMultiplier = runtimeProfile.GrowsOverDistance
                                             ? 1f + Vector3.Distance((Vector3)eyePosition,
@@ -844,7 +858,7 @@ namespace Unity.MP_FPS
                                             shotSignedSizeDelta * distanceMultiplier *
                                             Mathf.Pow(runtimeProfile.WallDamageRetention,
                                                 hit.WallsPenetrated);
-                                        if (runtimeProfile.HasExplosion)
+                                        if (runtimeProfile.HasExplosion && !hit.HitShelter)
                                         {
                                             ApplyRuntimeAreaDamage(hit.Point,
                                                 shotOutput.ExplosionRadius,
@@ -1351,7 +1365,7 @@ namespace Unity.MP_FPS
 
         private bool TryGetClosestHitscanCollision(Vector3 origin, Vector3 direction, float range,
             int shooterNetworkId, uint rewindTick, int wallPenetrations,
-            out ShotCollision collision)
+            out ShotCollision collision, float shieldDamage, float wallDamageRetention = 1f)
         {
             int hitCount = UnityEngine.Physics.RaycastNonAlloc(
                 origin,
@@ -1392,93 +1406,63 @@ namespace Unity.MP_FPS
                 foundPlayer = true;
             }
 
-            int geometryBeforeTarget = 0;
-            bool hasNonPenetrableGeometry = false;
-            float nearestBlockingDistance = float.MaxValue;
-            for (int i = 0; i < hitCount; i++)
+            int passed = 0;
+            float afterDistance = -1f;
+            float rangeToTarget = Mathf.Min(range, closestPlayerDistance);
+            while (true)
             {
-                RaycastHit candidate = m_HitscanCastResults[i];
-                if (candidate.collider == null ||
-                    candidate.collider.GetComponentInParent<PlayerGhost>() != null ||
-                    candidate.distance >= closestPlayerDistance)
-                {
-                    continue;
-                }
-                geometryBeforeTarget++;
-                if (IsNonPenetrableGeometry(candidate.collider))
-                {
-                    hasNonPenetrableGeometry = true;
-                    nearestBlockingDistance = Mathf.Min(nearestBlockingDistance,
-                        candidate.distance);
-                }
-            }
-
-            int allowedPenetrations = Mathf.Max(0, wallPenetrations);
-            if (foundPlayer && !hasNonPenetrableGeometry &&
-                geometryBeforeTarget <= allowedPenetrations)
-            {
-                collision.WallsPenetrated = geometryBeforeTarget;
-                return true;
-            }
-
-            int penetrableBeforeGround = 0;
-            if (hasNonPenetrableGeometry)
-            {
+                RaycastHit geometry = default;
+                float limit = rangeToTarget;
                 for (int i = 0; i < hitCount; i++)
                 {
-                    RaycastHit candidate = m_HitscanCastResults[i];
-                    if (candidate.collider != null &&
-                        candidate.collider.GetComponentInParent<PlayerGhost>() == null &&
-                        !IsNonPenetrableGeometry(candidate.collider) &&
-                        candidate.distance < nearestBlockingDistance)
-                    {
-                        penetrableBeforeGround++;
-                    }
-                }
-            }
-            int stopIndex = hasNonPenetrableGeometry
-                ? Mathf.Min(allowedPenetrations, penetrableBeforeGround)
-                : Mathf.Min(allowedPenetrations, geometryBeforeTarget);
-            float previousDistance = -1f;
-            RaycastHit stoppingHit = default;
-            bool foundStoppingHit = false;
-            for (int selection = 0; selection <= stopIndex; selection++)
-            {
-                float nextDistance = float.MaxValue;
-                foundStoppingHit = false;
-                for (int i = 0; i < hitCount; i++)
-                {
-                    RaycastHit candidate = m_HitscanCastResults[i];
-                    if (candidate.collider == null ||
+                    var candidate = m_HitscanCastResults[i];
+                    if (!candidate.collider || candidate.distance <= afterDistance || candidate.distance > limit ||
                         candidate.collider.GetComponentInParent<PlayerGhost>() != null ||
-                        candidate.distance <= previousDistance ||
-                        candidate.distance >= nextDistance)
+                        candidate.collider.TryGetComponent<ShieldWallCollider>(out _))
+                        continue;
+
+                    geometry = candidate;
+                    limit = candidate.distance;
+                }
+
+                if (Shelters.Cast(origin, direction, limit, 0f, out var shelter, afterDistance))
+                {
+                    bool penetrated = shelter.IsWall && passed < wallPenetrations;
+                    DamageShelter(in shelter, shieldDamage * Mathf.Pow(wallDamageRetention, passed), penetrated);
+                    if (penetrated)
                     {
+                        passed++;
+                        afterDistance = shelter.Distance;
                         continue;
                     }
-                    nextDistance = candidate.distance;
-                    stoppingHit = candidate;
-                    foundStoppingHit = true;
+
+                    collision = new ShotCollision
+                    {
+                        Point = shelter.Point, Normal = shelter.Normal,
+                        WallsPenetrated = passed, HitShelter = true
+                    };
+                    return true;
                 }
-                if (!foundStoppingHit) break;
-                previousDistance = nextDistance;
-            }
 
-            if (!foundStoppingHit)
-            {
-                return false;
-            }
+                if (!geometry.collider)
+                {
+                    collision.WallsPenetrated = passed;
+                    return foundPlayer;
+                }
 
-            collision = new ShotCollision
-            {
-                PlayerEntity = Entity.Null,
-                Collider = stoppingHit.collider,
-                Point = stoppingHit.point,
-                Normal = stoppingHit.normal,
-                WallsPenetrated = Mathf.Min(allowedPenetrations,
-                    geometryBeforeTarget)
-            };
-            return true;
+                if (passed >= wallPenetrations || IsNonPenetrableGeometry(geometry.collider))
+                {
+                    collision = new ShotCollision
+                    {
+                        Collider = geometry.collider, Point = geometry.point, Normal = geometry.normal,
+                        WallsPenetrated = passed
+                    };
+                    return true;
+                }
+
+                passed++;
+                afterDistance = geometry.distance;
+            }
         }
 
         private static bool IsNonPenetrableGeometry(Collider collider)
@@ -2150,6 +2134,33 @@ namespace Unity.MP_FPS
                 }
             }
 
+            var effects = EntityManager.HasComponent<Cards.PlayerModifierStacks>(playerEntity)
+                ? Cards.PlayerEffectResolver.Resolve(EntityManager.GetComponentData<Cards.PlayerModifierStacks>(playerEntity),
+                    WeaponManager.Instance?.CardModifierCatalog)
+                : default;
+
+            reflectCooldown = Mathf.Max(reflectCooldown, effects.BubbleShield.Cooldown, effects.ShieldWall.Cooldown);
+            reflectDuration *= Mathf.Max(0.1f, 1f - effects.BubbleShield.ReflectReduction - effects.ShieldWall.ReflectReduction);
+
+            if (effects.HasDeployableShield)
+            {
+                Vector3 feet = predictedPlayer.ControllerState.CurrentPosition;
+                if (EntityManager.HasComponent<PlayerControllerLink>(playerEntity))
+                {
+                    var controller = EntityManager.GetComponentObject<PlayerControllerLink>(playerEntity)?.Controller;
+                    if (controller?.CharacterController != null)
+                    {
+                        var bounds = controller.CharacterController.bounds;
+                        feet = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+                    }
+                }
+
+                Vector3 forward = math.mul(predictedPlayer.ControllerState.CurrentRotation, new float3(0f, 0f, 1f));
+                forward.y = 0f;
+                Shelters.Deploy(playerNetworkId, feet,
+                    forward.sqrMagnitude > 0.001f ? forward.normalized : Vector3.forward, in effects, PublishShelter);
+            }
+
             m_ReflectActiveTimers[playerNetworkId] = reflectDuration;
             m_ReflectSizeMultipliers[playerNetworkId] =
                 GetSizeOutputMultiplier(playerEntity);
@@ -2277,7 +2288,7 @@ namespace Unity.MP_FPS
                     RequestMirrorCast(in image, target, weaponId);
                 Vector3 direction = Quaternion.FromToRotation(ownerAim, (target - image.Centre).normalized) * ownerPelletDirection;
                 if (TryGetClosestHitscanCollision(image.Centre, direction, weapon.HitscanRange, networkId, tick,
-                        0, out var hit) && hit.PlayerEntity != Entity.Null)
+                        0, out var hit, damage) && hit.PlayerEntity != Entity.Null)
                     ApplyIncomingWeaponDamage(hit.PlayerEntity, networkId, damage, weapon.ResizeEffect,
                         weapon.ResizeEffectDuration, 0f, 0f, 0f, 0f, 0f, tick, m_PlayerGhostLookup, ghostOwnerLookup);
             }
@@ -2378,6 +2389,11 @@ namespace Unity.MP_FPS
             {
                 return false;
             }
+
+            Vector3 travel = segmentEnd - segmentStart;
+            float distance = travel.magnitude;
+            if (distance > 0.001f && Shelters.Cast(segmentStart, travel / distance, distance, 0f, out var shelter))
+                segmentEnd = segmentStart + travel / distance * Mathf.Max(0f, shelter.Distance - 0.01f);
 
             int selectedNetworkId = -1;
             float selectedDurationBonus = 0f;
@@ -2810,7 +2826,7 @@ namespace Unity.MP_FPS
                 !EntityManager.Exists(sourceEntity) ||
                 !EntityManager.HasComponent<PredictedPlayerGhost>(sourceEntity))
             {
-                return blocked ? -5f : 5f;
+                return blocked ? -(PredictedPlayerGhost.DamageDirectionCount + 1) : PredictedPlayerGhost.DamageDirectionCount + 1;
             }
 
             PredictedPlayerGhost sourcePlayer = EntityManager
@@ -2821,7 +2837,7 @@ namespace Unity.MP_FPS
             direction = math.normalizesafe(direction);
             if (math.lengthsq(direction) <= 0.001f)
             {
-                return blocked ? -5f : 5f;
+                return blocked ? -(PredictedPlayerGhost.DamageDirectionCount + 1) : PredictedPlayerGhost.DamageDirectionCount + 1;
             }
 
             quaternion rotation = damagedPlayer.ControllerState.CurrentRotation;
@@ -2833,9 +2849,10 @@ namespace Unity.MP_FPS
             forward = math.normalizesafe(forward, new float3(0f, 0f, 1f));
             float sideAmount = math.dot(direction, right);
             float forwardAmount = math.dot(direction, forward);
-            int marker = math.abs(sideAmount) > math.abs(forwardAmount)
-                ? sideAmount < 0f ? 1 : 2
-                : forwardAmount >= 0f ? 3 : 4;
+            const int sectorCount = PredictedPlayerGhost.DamageDirectionCount;
+            float turns = math.atan2(sideAmount, forwardAmount) / (2f * math.PI);
+            int sector = (int)math.floor(turns * sectorCount + 0.5f);
+            int marker = (sector + sectorCount) % sectorCount + 1;
             return blocked ? -marker : marker;
         }
 
@@ -2865,7 +2882,8 @@ namespace Unity.MP_FPS
                     ownerLookup[hitGhost.LinkedEntity].NetworkId == attackerNetworkId ||
                     m_RuntimeAreaHitEntities.Contains(hitGhost.LinkedEntity) ||
                     UnityEngine.Physics.Linecast(sightOrigin, collider.bounds.center,
-                        coverMask, QueryTriggerInteraction.Ignore))
+                        coverMask, QueryTriggerInteraction.Ignore) ||
+                    Shelters.BlocksBlast(sightOrigin, collider.bounds.center))
                 {
                     continue;
                 }

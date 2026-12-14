@@ -25,7 +25,7 @@
                 <ui:Button name="LobbyBack" text="Back" />
             </ui:VisualElement>
             <ui:VisualElement class="lf-content">
-                <ui:TextField name="PlayerName" label="Player name" max-length="32" />
+                <ui:TextField name="PlayerName" label="Player name" tooltip="Up to 16 characters" />
                 <ui:Label name="Disconnect" class="lf-error" />
                 <ui:VisualElement name="BrowsePage" class="lf-page">
                     <ui:VisualElement class="lf-toolbar">
@@ -81,7 +81,7 @@
         </ui:VisualElement>
         <ui:VisualElement name="SettingsOverlay" class="lf-overlay lf-hidden">
             <ui:VisualElement class="lf-settings">
-                <ui:VisualElement class="lf-toolbar">
+                <ui:VisualElement class="lf-toolbar lf-settings-header">
                     <ui:Label text="Settings" class="lf-title lf-spacer" />
                     <ui:Button name="CloseSettings" text="×" tooltip="Close settings" />
                 </ui:VisualElement>
@@ -92,12 +92,13 @@
                         <ui:Button name="Video" text="Video" />
                         <ui:Button name="Accessibility" text="Accessibility" />
                     </ui:VisualElement>
-                    <ui:ScrollView class="lf-content">
+                    <ui:ScrollView class="lf-content lf-settings-scroll">
                         <ui:VisualElement name="ControlsPage">
                             <ui:Label text="Controls" class="lf-title" />
                             <ui:Slider name="Sensitivity" label="Mouse sensitivity" low-value="0.1" high-value="5" show-input-field="true" />
                             <ui:Toggle name="InvertY" label="Invert Y" />
                             <ui:Toggle name="Resize" label="Toggle resize keys" />
+                            <ui:Label text="When off, hold the resize keys." class="lf-notice" />
                             <ui:Label text="Keybinds" class="lf-subheading" />
                             <ui:Label text="Select a binding, then press a key or mouse button." class="lf-notice" />
                             <ui:VisualElement name="Keybinds" />
@@ -119,7 +120,7 @@
                         <ui:VisualElement name="AccessibilityPage" class="lf-hidden">
                             <ui:Label text="Accessibility" class="lf-title" />
                             <ui:Label text="UI scale · WIP" class="lf-wip" />
-                            <ui:SliderInt name="CameraShake" label="Camera Shake (%)" low-value="0" high-value="100" value="100" show-input-field="true" />
+                            <ui:SliderInt name="CameraShake" label="Camera shake (%)" low-value="0" high-value="100" value="100" show-input-field="true" />
                             <ui:Label text="Reduced flashes · WIP" class="lf-wip" />
                         </ui:VisualElement>
                     </ui:ScrollView>

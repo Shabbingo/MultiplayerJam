@@ -1,4 +1,7 @@
 using System;
+using System.Globalization;
+using System.Text;
+using Unity.Collections;
 using Gameplay.Leaderboard;
 using Unity.MP_FPS.UI;
 using System.Runtime.CompilerServices;
@@ -39,6 +42,7 @@ namespace Unity.MP_FPS
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void RuntimeInitializeOnLoad() => Instance = new GameSettings();
 
+        public const int MaxPlayerNameCharacters = 16;
         const string k_PlayerNameKey = "PlayerName";
         const string k_PlayerCharacterKey = "PlayerCharacer";
         const string k_ConnectionModeKey = "ConnectionMode";
@@ -55,7 +59,7 @@ namespace Unity.MP_FPS
 
         GameSettings()
         {
-            m_PlayerName = PlayerPrefs.GetString(k_PlayerNameKey, Environment.UserName);
+            m_PlayerName = LimitPlayerName(PlayerPrefs.GetString(k_PlayerNameKey, Environment.UserName));
             // There is currently one loadout: rifle primary and resize-gun secondary.
             m_PlayerCharacter = 0;
             m_ConnectionMode = PlayerPrefs.GetInt(k_ConnectionModeKey, 0);
@@ -241,6 +245,7 @@ namespace Unity.MP_FPS
             get => m_PlayerName;
             set
             {
+                value = LimitPlayerName(value);
                 if (m_PlayerName == value)
                 {
                     return;
@@ -249,6 +254,26 @@ namespace Unity.MP_FPS
                 m_PlayerName = value;
                 PlayerPrefs.SetString(k_PlayerNameKey, value);
             }
+        }
+
+        internal static string LimitPlayerName(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return string.Empty;
+
+            var characters = StringInfo.GetTextElementEnumerator(name);
+            int bytes = 0;
+            int end = 0;
+            for (int count = 0; count < MaxPlayerNameCharacters && characters.MoveNext(); count++)
+            {
+                string character = characters.GetTextElement();
+                bytes += Encoding.UTF8.GetByteCount(character);
+                if (bytes > FixedString64Bytes.UTF8MaxLengthInBytes)
+                    break;
+                end += character.Length;
+            }
+
+            return name.Substring(0, end);
         }
 
         private int m_PlayerCharacter = 0;

@@ -49,6 +49,10 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
   - Kind: 12
     Enabled: 1
     ExtraPellets: 0
@@ -83,6 +87,10 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
   - Kind: 6
     Enabled: 1
     ExtraPellets: 0
@@ -117,6 +125,10 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
   - Kind: 26
     Enabled: 1
     ExtraPellets: 0
@@ -151,6 +163,48 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
+  - Kind: 10
+    Enabled: 1
+    ExtraPellets: 5
+    SpreadDegrees: 7.5
+    MagazineDelta: 6
+    PullStrength: 6
+    DamageMultiplier: 0.45
+    IntervalMultiplier: 0.5
+    ReloadMultiplier: 1.2
+    StatMultiplier: 0.8
+    DownwardAcceleration: 16
+    BlastRadius: 1.5
+    ApplyOnce: 0
+    LinearStacking: 0
+    MinimumMultiplier: 0.25
+    BounceCount: 1
+    BounceRetention: 0.8
+    GrowthPerMetre: 0.0075
+    PenetrationCount: 1
+    WallDamageRetention: 0.5
+    EffectStrength: 0.35
+    DurationSeconds: 2
+    BaseProjectileLifetime: 0
+    SecondaryRadius: 1
+    Force: 30
+    CooldownSeconds: 0
+    ForwardSpeed: 18
+    PushForce: 12
+    UpForce: 8
+    FrontDot: 0.35
+    MirageTint: {r: 0.35, g: 0.85, b: 1, a: 1}
+    MirageDistortion: 0.012
+    MirageOpacity: 0.78
+    MirageWobble: 0.009
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
   m_ParticleLayers:
   - Trigger: 4
     Prefab: {fileID: 4715912098946727167, guid: e10fa0dacdc10ca43bc773d9719093a5, type: 3}
@@ -164,6 +218,7 @@ MonoBehaviour:
   m_Description: Adds five pellets per shot, widens projectile spread, and removes
     one round from the selected weapon's magazine per stack. Also grants +10% maximum
     health at all sizes per stack.
+  m_DraftTextOverride: 
   m_Icon: {fileID: 21300000, guid: c6951c20ac93edf40895fbbc6f4959d8, type: 3}
   m_Rarity: 2
   m_BaseOfferWeight: 1

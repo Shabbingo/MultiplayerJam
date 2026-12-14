@@ -587,6 +587,15 @@ namespace Unity.MP_FPS.Cards.EditorTools
                         case WorkshopEffectKind.SwapOnReflect:
                             DrawEffectField(effect, "DurationSeconds", "Teleport freeze on reflect (s)");
                             break;
+                        case WorkshopEffectKind.DeployableBubble:
+                        case WorkshopEffectKind.DeployableWall:
+                            DrawEffectField(effect, "CooldownSeconds", "Cooldown (s)");
+                            DrawEffectField(effect, "DurationSeconds", "Active time (s)");
+                            DrawEffectField(effect, "ShieldHealth", "Shield HP");
+                            DrawEffectField(effect, "ShieldHeight", "Vertical size (m)");
+                            DrawEffectField(effect, "ShieldWidth", "Horizontal size (m)");
+                            DrawEffectField(effect, "ReflectDurationReductionPercent", "Reflect duration reduction (%)");
+                            break;
                         case WorkshopEffectKind.ShieldDecoys:
                             DrawEffectField(effect, "EffectStrength", "Decoys per stack (whole number)");
                             DrawEffectField(effect, "DurationSeconds", "Decoy lifetime (s)");
@@ -837,7 +846,8 @@ namespace Unity.MP_FPS.Cards.EditorTools
                 GUI.contentColor = HeldCardStatText.GetDraftTypeColor(type);
                 GUILayout.Label(type, EditorStyles.boldLabel);
                 GUI.contentColor = original;
-                if (m_SelectedCard.Icon is { } icon && icon.texture != null)
+                Sprite icon = m_SelectedCard.Icon;
+                if (icon != null && icon.texture != null)
                 {
                     Rect preview = GUILayoutUtility.GetRect(56f, 56f, GUILayout.ExpandWidth(false));
                     Rect source = icon.rect;

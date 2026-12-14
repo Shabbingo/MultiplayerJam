@@ -428,15 +428,22 @@ namespace Unity.MP_FPS
         {
             Vector3 displacement = position - previous;
             float distance = displacement.magnitude;
-            if (distance <= 0.001f ||
-                !UnityEngine.Physics.Raycast(previous, displacement / distance, out RaycastHit hit,
-                    distance, _homingObstructionLayerMask, QueryTriggerInteraction.Ignore) ||
-                CanPenetrateGeometry(hit.collider))
-            {
+            if (distance <= 0.001f)
                 return position;
-            }
 
-            return previous + displacement / distance * Mathf.Max(0f, hit.distance - 0.01f);
+            Vector3 direction = displacement / distance;
+            float end = distance;
+            if (UnityEngine.Physics.Raycast(previous, direction, out RaycastHit hit,
+                    distance, _homingObstructionLayerMask, QueryTriggerInteraction.Ignore) &&
+                !CanPenetrateGeometry(hit.collider))
+                end = hit.distance;
+
+            if (VisualEffectManager.ClientInstance is { } effects &&
+                effects.TryGetBlockingShieldDistance(previous, direction, end, _remainingWallPenetrations,
+                    out float shieldDistance))
+                end = Mathf.Min(end, shieldDistance);
+
+            return end < distance ? previous + direction * Mathf.Max(0f, end - 0.01f) : position;
         }
 
         internal void FinishDefaultSpellTrace(Vector3 impact)
@@ -1016,7 +1023,7 @@ namespace Unity.MP_FPS
                     displacement.magnitude,
                     LayerMask.GetMask("Ground", "Default"),
                     QueryTriggerInteraction.Ignore) &&
-                !IsPlayerCollider(hit.collider))
+                !IsPlayerCollider(hit.collider) && !hit.collider.TryGetComponent<ShieldWallCollider>(out _))
             {
                 float previousElapsed = Mathf.Max(0f,
                     _localTime - _trajectoryAgeOffset);
@@ -1261,7 +1268,8 @@ namespace Unity.MP_FPS
                 {
                     return;
                 }
-                if (TryBounce(hit.collider, hit.point, hit.normal, weaponData))
+                if (!hit.collider.TryGetComponent<ShieldWallCollider>(out _) &&
+                    TryBounce(hit.collider, hit.point, hit.normal, weaponData))
                 {
                     return;
                 }
@@ -1312,7 +1320,8 @@ namespace Unity.MP_FPS
             for (int i = 0; i < overlapCount; i++)
             {
                 var hitCollider = _overlapResults[i];
-                if (hitCollider == null || IsOwnerCollider(hitCollider, projectileData, ghostOwnerLookup))
+                if (hitCollider == null || hitCollider.TryGetComponent<ShieldWallCollider>(out _) ||
+                    IsOwnerCollider(hitCollider, projectileData, ghostOwnerLookup))
                 {
                     continue;
                 }
@@ -1370,7 +1379,7 @@ namespace Unity.MP_FPS
             for (int i = 0; i < castCount; i++)
             {
                 var candidate = _castResults[i];
-                if (candidate.collider == null ||
+                if (candidate.collider == null || candidate.collider.TryGetComponent<ShieldWallCollider>(out _) ||
                     IsOwnerCollider(candidate.collider, projectileData, ghostOwnerLookup) ||
                     candidate.distance >= closestDistance)
                 {
@@ -1380,6 +1389,28 @@ namespace Unity.MP_FPS
                 closestHit = candidate;
                 closestDistance = candidate.distance;
                 foundHit = true;
+            }
+
+            if (movementSystem.Shelters.Cast(transform.position, travelDirection,
+                    Mathf.Min(distanceThisFrame, closestDistance), CurrentCollisionRadius, out var shelterHit))
+            {
+                float damage = GetSignedSizeDelta(weaponData, projectileData);
+                var barrier = shelterHit.IsWall ? shelterHit.Shelter.Barrier.GetComponent<Collider>() : null;
+                Vector3 exit = transform.position + travelDirection * (shelterHit.ExitDistance + BounceSurfaceOffset);
+                bool penetrated = barrier && TryPenetrateGeometry(barrier, shelterHit.Point, travelDirection,
+                    exitPosition: exit);
+                movementSystem.DamageShelter(in shelterHit, damage, penetrated);
+                if (penetrated)
+                {
+                    PublishServerTrajectorySegment(weaponData, -1f);
+                    return true;
+                }
+
+                RequestCardParticles(in projectileData, Cards.CardParticleTrigger.Impact, shelterHit.Point, shelterHit.Normal);
+                RequestImpactSound(shelterHit.Point, weaponData, projectileData);
+                SpawnImpactEffect(weaponData, shelterHit.Point, shelterHit.Normal, 0f, damage, CurrentProjectileScale);
+                HandleGeometryImpact(shelterHit.Point);
+                return true;
             }
 
             if (projectileData.TracksPlayers != 0 && movementSystem.TryHitMirrorImage(
@@ -1434,7 +1465,7 @@ namespace Unity.MP_FPS
             !IsOnLayerInHierarchy(geometry, "Ground") && !HasTagInHierarchy(geometry, UnpenetrableTag);
 
         private bool TryPenetrateGeometry(Collider geometry, Vector3 impactPosition,
-            Vector3 travelDirection, bool publishServerState = true)
+            Vector3 travelDirection, bool publishServerState = true, Vector3? exitPosition = null)
         {
             if (!CanPenetrateGeometry(geometry))
             {
@@ -1452,9 +1483,10 @@ namespace Unity.MP_FPS
             float collisionRadius = CurrentCollisionRadius;
             float clearance = Mathf.Max(collisionRadius * 2f,
                 projectedThickness + collisionRadius + BounceSurfaceOffset);
-            transform.position = impactPosition + direction * clearance;
+            transform.position = exitPosition ?? impactPosition + direction * clearance;
             _remainingWallPenetrations--;
-            _collisionGraceTimer = BounceCollisionGrace;
+            if (!exitPosition.HasValue)
+                _collisionGraceTimer = BounceCollisionGrace;
 
             if (publishServerState && GhostGameObject != null &&
                 GhostGameObject.IsGhostLinked())

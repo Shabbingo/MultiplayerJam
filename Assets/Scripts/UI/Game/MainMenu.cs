@@ -88,7 +88,13 @@ namespace Unity.MP_FPS.Client
 
             var player = Element<TextField>("PlayerName");
             player.SetValueWithoutNotify(GameSettings.Instance.PlayerName);
-            player.RegisterValueChangedCallback(evt => GameSettings.Instance.PlayerName = evt.newValue);
+            player.RegisterValueChangedCallback(evt =>
+            {
+                GameSettings.Instance.PlayerName = evt.newValue;
+                string acceptedName = GameSettings.Instance.PlayerName;
+                if (evt.newValue != acceptedName)
+                    player.SetValueWithoutNotify(acceptedName);
+            });
             Element<TextField>("SessionName").value = GameSettings.Instance.SessionName;
             var visibility = Element<DropdownField>("Visibility");
             visibility.choices = new List<string> { "Public", "Private (code only)" };

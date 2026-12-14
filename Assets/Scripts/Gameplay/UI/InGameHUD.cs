@@ -29,14 +29,11 @@ namespace Unity.MP_FPS
         private float m_NextCardRefresh;
         private Label m_GraceShieldLabel;
         private ProgressBar m_GraceShieldBar;
-        private VisualElement m_DamageIndicatorLeft;
         private Label m_CombatHitMarker;
         private Label m_CombatReflectConfirmation;
-        private VisualElement m_DamageIndicatorRight;
-        private VisualElement m_DamageIndicatorFront;
-        private VisualElement m_DamageIndicatorRear;
-        private VisualElement[] m_DamageIndicators;
-        private bool[] m_ActiveDamageIndicators;
+        private VisualElement m_DamageIndicator;
+        private int m_DamageDirection;
+        private bool m_DamageBlocked;
         private Label m_ShrinkAmmoLabel;
         private Label m_ResizeClearanceStatus;
         private VisualElement m_UtilityAbilityContainer;
@@ -48,7 +45,13 @@ namespace Unity.MP_FPS
         private float m_UtilityActiveProgress;
         private float m_UtilityActiveDuration;
         private VisualElement m_ReflectReticle;
+        private int m_ReflectCapacity;
+        private int m_ReflectReadyCharges;
+        private int m_ReflectRechargeStep;
+        private const int k_ReflectRechargeSteps = 64;
+        private bool m_ReflectActive;
         private float m_DeflectPulseUntil;
+        private const int k_MaxVisibleReflectArcs = 10;
         private const float k_DeflectPulseDuration = 0.23f;
         private Label m_UtilityStatusLabel;
         private VisualElement m_Reticle;
@@ -85,22 +88,8 @@ namespace Unity.MP_FPS
             m_ReflectChargeLabel = m_RootElement.Q<Label>("reflect-charge-label");
             m_GraceShieldLabel = m_RootElement.Q<Label>("grace-shield-label");
             m_GraceShieldBar = m_RootElement.Q<ProgressBar>("grace-shield-bar");
-            m_DamageIndicatorLeft = m_RootElement.Q<VisualElement>(
-                "damage-indicator-left");
-            m_DamageIndicatorRight = m_RootElement.Q<VisualElement>(
-                "damage-indicator-right");
-            m_DamageIndicatorFront = m_RootElement.Q<VisualElement>(
-                "damage-indicator-front");
-            m_DamageIndicatorRear = m_RootElement.Q<VisualElement>(
-                "damage-indicator-rear");
-            m_DamageIndicators = new[]
-            {
-                m_DamageIndicatorLeft,
-                m_DamageIndicatorRight,
-                m_DamageIndicatorFront,
-                m_DamageIndicatorRear
-            };
-            m_ActiveDamageIndicators = new bool[m_DamageIndicators.Length];
+            m_DamageIndicator = m_RootElement.Q("damage-indicator-layer");
+            m_DamageIndicator.generateVisualContent += DrawDamageIndicator;
             if (m_HealthBar != null)
             {
                 m_PlayerHealthBarFill = m_HealthBar.Q<VisualElement>(null, "unity-progress-bar__progress");
@@ -144,6 +133,8 @@ namespace Unity.MP_FPS
                 m_UtilityActiveRing.generateVisualContent -= DrawUtilityActiveRing;
             if (m_ReflectReticle != null)
                 m_ReflectReticle.generateVisualContent -= DrawReflectReticle;
+            if (m_DamageIndicator != null)
+                m_DamageIndicator.generateVisualContent -= DrawDamageIndicator;
             m_CardTestingPanel?.Dispose();
             m_CardTestingPanel = null;
         }
@@ -188,6 +179,7 @@ namespace Unity.MP_FPS
                 ResetReloadRing();
                 ResetUtilityActiveRing();
                 ResetReflectReticle();
+                HideDamageIndicator();
                 return;
             }
 
@@ -205,6 +197,7 @@ namespace Unity.MP_FPS
                 ResetReloadRing();
                 ResetUtilityActiveRing();
                 ResetReflectReticle();
+                HideDamageIndicator();
                 return;
             }
 
@@ -273,87 +266,52 @@ namespace Unity.MP_FPS
 
         private void UpdateDamageIndicator(in PredictedPlayerGhost playerData)
         {
-            if (m_DamageIndicators == null)
-            {
-                return;
-            }
-
-            if (playerData.LastHitTick != 0 &&
-                playerData.LastHitTick != m_LastProcessedHitTick)
+            if (playerData.LastHitTick != 0 && playerData.LastHitTick != m_LastProcessedHitTick)
             {
                 m_LastProcessedHitTick = playerData.LastHitTick;
-                HideDamageIndicators();
-
-                bool damageWasBlocked = playerData.LastDamageAmount < 0f;
-                int directionMarker = Mathf.RoundToInt(
-                    Mathf.Abs(playerData.LastDamageAmount));
-                if (directionMarker >= 1 && directionMarker <= 4)
-                {
-                    ShowDamageIndicator(directionMarker - 1, damageWasBlocked);
-                }
-                else
-                {
-                    ShowAllDamageIndicators(damageWasBlocked);
-                }
-
+                m_DamageBlocked = playerData.LastDamageAmount < 0f;
+                int marker = Mathf.RoundToInt(Mathf.Abs(playerData.LastDamageAmount));
+                m_DamageDirection = marker >= 1 && marker <= PredictedPlayerGhost.DamageDirectionCount
+                    ? marker - 1 : -1;
                 m_DamageIndicatorTimer = k_DamageIndicatorDuration;
+                m_DamageIndicator.style.display = DisplayStyle.Flex;
+                m_DamageIndicator.MarkDirtyRepaint();
             }
 
             if (m_DamageIndicatorTimer <= 0f)
-            {
-                HideDamageIndicators();
                 return;
-            }
 
-            m_DamageIndicatorTimer = Mathf.Max(0f,
-                m_DamageIndicatorTimer - Time.unscaledDeltaTime);
-            float opacity = Mathf.Clamp01(m_DamageIndicatorTimer / 0.45f);
-            for (int i = 0; i < m_DamageIndicators.Length; i++)
-            {
-                if (m_ActiveDamageIndicators[i] && m_DamageIndicators[i] != null)
-                {
-                    m_DamageIndicators[i].style.opacity = opacity;
-                }
-            }
+            m_DamageIndicatorTimer = Mathf.Max(0f, m_DamageIndicatorTimer - Time.unscaledDeltaTime);
+            m_DamageIndicator.style.opacity = Mathf.Clamp01(m_DamageIndicatorTimer / 0.45f);
+            if (m_DamageIndicatorTimer <= 0f)
+                HideDamageIndicator();
         }
 
-        private void ShowDamageIndicator(int index, bool damageWasBlocked)
+        private void HideDamageIndicator()
         {
-            if (index < 0 || index >= m_DamageIndicators.Length ||
-                m_DamageIndicators[index] == null)
-            {
-                return;
-            }
-
-            VisualElement indicator = m_DamageIndicators[index];
-            m_ActiveDamageIndicators[index] = true;
-            indicator.EnableInClassList("damage-blocked", damageWasBlocked);
-            indicator.style.display = DisplayStyle.Flex;
-            indicator.style.opacity = 1f;
+            m_DamageIndicatorTimer = 0f;
+            m_DamageIndicator.style.display = DisplayStyle.None;
         }
 
-        private void ShowAllDamageIndicators(bool damageWasBlocked)
+        private void DrawDamageIndicator(MeshGenerationContext context)
         {
-            for (int i = 0; i < m_DamageIndicators.Length; i++)
+            var painter = context.painter2D;
+            painter.lineCap = LineCap.Round;
+            Vector2 center = m_DamageIndicator.contentRect.center;
+            const float sector = 360f / PredictedPlayerGhost.DamageDirectionCount;
+            Color hit = m_DamageBlocked ? new Color(0.35f, 0.9f, 1f) : new Color(1f, 0.31f, 0.30f);
+            for (int i = 0; i < PredictedPlayerGhost.DamageDirectionCount; i++)
             {
-                ShowDamageIndicator(i, damageWasBlocked);
-            }
-        }
-
-        private void HideDamageIndicators()
-        {
-            if (m_DamageIndicators == null)
-            {
-                return;
-            }
-
-            for (int i = 0; i < m_DamageIndicators.Length; i++)
-            {
-                m_ActiveDamageIndicators[i] = false;
-                if (m_DamageIndicators[i] != null)
-                {
-                    m_DamageIndicators[i].style.display = DisplayStyle.None;
-                }
+                float angle = i * sector - 90f;
+                float gap = i % 3 == 2 ? 7f : 3f;
+                float endGap = i % 3 == 1 ? 7f : 3f;
+                bool highlighted = m_DamageDirection < 0 || i == m_DamageDirection;
+                painter.lineWidth = highlighted ? 3.5f : 1.6f;
+                painter.strokeColor = highlighted ? hit : new Color(hit.r, hit.g, hit.b, 0.18f);
+                painter.BeginPath();
+                painter.Arc(center, 67f, Angle.Degrees(angle - sector / 2f + gap),
+                    Angle.Degrees(angle + sector / 2f - endGap));
+                painter.Stroke();
             }
         }
 
@@ -434,11 +392,15 @@ namespace Unity.MP_FPS
             in Cards.PlayerModifierStacks modifiers)
         {
             int charges = playerData.ReflectCharges;
+            bool sharedShield = Cards.PlayerEffectResolver.Resolve(in modifiers,
+                WeaponManager.Instance?.CardModifierCatalog).HasDeployableShield;
             string status = playerData.ReflectShieldTimeRemaining > 0f
-                ? $"REFLECT ACTIVE  {playerData.ReflectShieldTimeRemaining:0.0}s"
+                ? $"REFLECT ACTIVE  {charges}/{playerData.MaxReflectCharges}  ·  {playerData.ReflectShieldTimeRemaining:0.0}s"
                 : charges > 0
                     ? $"REFLECT READY  {charges}/{Mathf.Max(1, playerData.MaxReflectCharges)}"
-                    : $"REFLECT  {playerData.ReflectCooldownTimeRemaining:0.0}s";
+                    : $"REFLECT  {charges}/{playerData.MaxReflectCharges}  ·  {playerData.ReflectCooldownTimeRemaining:0.0}s";
+            if (sharedShield)
+                status = status.Replace("REFLECT", "SHIELD");
             if (modifiers.SecondChance > 0 && playerData.SecondChanceUsesRemaining >= 0)
                 status += $"  ·  SECOND CHANCE {playerData.SecondChanceUsesRemaining}";
             m_ReflectChargeLabel.text = status;
@@ -499,55 +461,106 @@ namespace Unity.MP_FPS
 
         private void UpdateReflectReticle(in PredictedPlayerGhost playerData)
         {
-            float remaining = playerData.ReflectShieldTimeRemaining;
-            bool active = remaining > 0f;
-            if (active && VisualEffectManager.ClientInstance is { } effects)
-                m_DeflectPulseUntil = effects.LastLocalDeflectTime + k_DeflectPulseDuration;
-            m_ReflectReticle.style.display = active ? DisplayStyle.Flex : DisplayStyle.None;
-            if (!active)
-            {
-                m_DeflectPulseUntil = 0f;
-                return;
-            }
-
-            m_ReflectReticle.style.opacity = Mathf.Clamp01(remaining / 0.12f);
-            m_ReflectReticle.MarkDirtyRepaint();
+            int capacity = Mathf.Max(0, playerData.MaxReflectCharges);
+            bool active = playerData.ReflectShieldTimeRemaining > 0f;
+            float now = Time.unscaledTime;
+            float pulseUntil = (VisualEffectManager.ClientInstance?.LastLocalDeflectTime ??
+                                float.NegativeInfinity) + k_DeflectPulseDuration;
+            int rechargeStep = playerData.ReflectCooldownDuration > 0f
+                ? Mathf.RoundToInt(k_ReflectRechargeSteps * Mathf.Clamp01(1f - playerData.ReflectCooldownTimeRemaining /
+                    playerData.ReflectCooldownDuration))
+                : 0;
+            bool repaint = capacity != m_ReflectCapacity || active != m_ReflectActive ||
+                           playerData.ReflectCharges != m_ReflectReadyCharges ||
+                           rechargeStep != m_ReflectRechargeStep ||
+                           pulseUntil > now || m_DeflectPulseUntil > 0f;
+            m_ReflectCapacity = capacity;
+            m_ReflectReadyCharges = playerData.ReflectCharges;
+            m_ReflectRechargeStep = rechargeStep;
+            m_ReflectActive = active;
+            m_DeflectPulseUntil = pulseUntil > now ? pulseUntil : 0f;
+            m_ReflectReticle.style.display = capacity > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            if (capacity > 0 && repaint)
+                m_ReflectReticle.MarkDirtyRepaint();
         }
 
         private void DrawReflectReticle(MeshGenerationContext context)
         {
+            int count = Mathf.Min(m_ReflectCapacity, k_MaxVisibleReflectArcs);
             float x = m_ReflectReticle.contentRect.center.x;
-            float pulse = Mathf.Clamp01((m_DeflectPulseUntil - Time.unscaledTime) / k_DeflectPulseDuration);
+            float pulse = m_DeflectPulseUntil > 0f
+                ? Mathf.Clamp01((m_DeflectPulseUntil - Time.unscaledTime) / k_DeflectPulseDuration)
+                : 0f;
             var painter = context.painter2D;
-            var ice = new Color(0.71f, 0.91f, 1f);
             painter.lineCap = LineCap.Round;
-            for (int i = 0; i < 2; i++)
+            var shieldCyan = new Color(0.37f, 0.84f, 1f);
+            float width = Mathf.Lerp(2.8f, 1.5f, (count - 1f) / (k_MaxVisibleReflectArcs - 1f));
+            float spacing = Mathf.Min(8f, 42f / Mathf.Max(1, count - 1));
+            for (int i = 0; i < count; i++)
             {
-                float spread = 21f - i * 4f;
-                float y = 28f + i * 8f;
+                float spread = 24f + i * 2.8f;
+                float y = 66f - i * spacing;
+                Vector2 left = new(x - spread, y);
+                Vector2 right = new(x + spread, y);
+                float fill = i < m_ReflectReadyCharges ? 1f : i == m_ReflectReadyCharges
+                    ? (float)m_ReflectRechargeStep / k_ReflectRechargeSteps : 0f;
+
                 if (pulse > 0f)
                 {
-                    DrawReflectArc(painter, x, y, spread, 9f,
-                        new Color(0.30f, 0.75f, 1f, pulse * 0.22f));
-                    DrawReflectArc(painter, x, y, spread, 5f,
-                        new Color(ice.r, ice.g, ice.b, pulse * 0.48f));
+                    DrawReflectArc(painter, left, right, 6f,
+                        new Color(0.25f, 0.74f, 1f, pulse * 0.35f));
                 }
 
-                Color line = Color.Lerp(ice, Color.white, pulse);
-                line.a = Mathf.Lerp(i == 0 ? 0.9f : 0.65f, 1f, pulse);
-                DrawReflectArc(painter, x, y, spread, 1.6f, line);
+                if (fill > 0f)
+                {
+                    Color line = Color.Lerp(shieldCyan, Color.white, pulse);
+                    line.a = Mathf.Lerp(0.9f, 1f, pulse);
+                    DrawReflectArc(painter, left, right, width, line, fill);
+                }
+
+                if (m_ReflectActive && fill > 0f)
+                {
+                    DrawReflectTip(painter, left, pulse);
+                    DrawReflectTip(painter, right, pulse);
+                }
             }
         }
 
-        private static void DrawReflectArc(Painter2D painter, float x, float y,
-            float spread, float width, Color color)
+        private static void DrawReflectArc(Painter2D painter, Vector2 left, Vector2 right,
+            float width, Color color, float fill = 1f)
         {
+            Vector2 control = (left + right) * 0.5f - new Vector2(0f, 14f);
             painter.lineWidth = width;
             painter.strokeColor = color;
             painter.BeginPath();
-            painter.MoveTo(new Vector2(x - spread, y));
-            painter.QuadraticCurveTo(new Vector2(x, y - 10f), new Vector2(x + spread, y));
+            painter.MoveTo(left);
+            if (fill >= 1f)
+            {
+                painter.QuadraticCurveTo(control, right);
+            }
+            else
+            {
+                // Split the same curve from each tip so the two fills meet at its midpoint.
+                float t = fill * 0.5f;
+                Vector2 leftControl = Vector2.Lerp(left, control, t);
+                Vector2 rightControl = Vector2.Lerp(right, control, t);
+                painter.QuadraticCurveTo(leftControl, Vector2.Lerp(leftControl, Vector2.Lerp(control, right, t), t));
+                painter.MoveTo(right);
+                painter.QuadraticCurveTo(rightControl, Vector2.Lerp(rightControl, Vector2.Lerp(control, left, t), t));
+            }
             painter.Stroke();
+        }
+
+        private static void DrawReflectTip(Painter2D painter, Vector2 tip, float pulse)
+        {
+            painter.fillColor = new Color(0.26f, 0.76f, 1f, 0.24f + pulse * 0.28f);
+            painter.BeginPath();
+            painter.Arc(tip, 4.5f, Angle.Degrees(0), Angle.Degrees(360));
+            painter.Fill();
+            painter.fillColor = new Color(0.79f, 0.96f, 1f);
+            painter.BeginPath();
+            painter.Arc(tip, 1.5f, Angle.Degrees(0), Angle.Degrees(360));
+            painter.Fill();
         }
 
         private void UpdateMatchReadouts(in Cards.PlayerModifierStacks modifiers)

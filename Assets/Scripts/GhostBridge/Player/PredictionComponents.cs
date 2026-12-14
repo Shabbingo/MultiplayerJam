@@ -145,6 +145,7 @@ public struct PredictedPlayerGhost : IComponentData
     [GhostField] public int CurrentAmmo;
     // Directional hit marker: +/-1 left, +/-2 right, +/-3 front,
     // +/-4 rear, +/-5 unknown. Negative values mean the hit was blocked.
+    public const int DamageDirectionCount = 12;
     [GhostField] public float LastDamageAmount;
     [GhostField] public uint LastHitTick;
     [GhostField] public int KillerNetworkId;

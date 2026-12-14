@@ -152,6 +152,7 @@ namespace Unity.MP_FPS
                     }
 
                     RemovePlayerFromLeaderboard(networkId);
+                    state.World.GetExistingSystemManaged<ServerPlayerMovementSystem>()?.RemoveShelter(networkId);
                     state.World.GetExistingSystemManaged<PlayerRunModifierStoreSystem>()
                         ?.Remove(networkId);
                     // A connection can fail before its map entry has completed setup.
@@ -508,7 +509,8 @@ namespace Unity.MP_FPS
                      SystemAPI.Query<RefRO<ClientJoinRequestRpc>, RefRW<ReceiveRpcCommandRequest>>().WithEntityAccess())
             {
                 Entity connection = rpcReceive.ValueRW.SourceConnection;
-                string requestedName = request.ValueRO.PlayerName.ToString().Trim();
+                string requestedName = GameSettings.LimitPlayerName(
+                    request.ValueRO.PlayerName.ToString().Trim()).TrimEnd();
                 string clientBuildVersion = request.ValueRO.BuildVersion.ToString();
 
                 if (request.ValueRO.GameProtocolVersion != NetworkCompatibility.GameProtocolVersion ||

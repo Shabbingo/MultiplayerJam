@@ -2,10 +2,27 @@ using UnityEngine;
 
 namespace Unity.MP_FPS.Cards
 {
+    public struct DeployableShieldValues
+    {
+        public float Health, Height, Width, Lifetime, Cooldown, ReflectReduction;
+
+        internal void Add(in WorkshopEffect effect, int count)
+        {
+            Health += Mathf.Max(1f, effect.ShieldHealth) * (1f + 0.25f * (count - 1));
+            Width = Mathf.Max(Width, Mathf.Max(effect.ShieldWidth, 0.25f));
+            Height = Mathf.Max(Height, Mathf.Max(effect.ShieldHeight, 0.25f));
+            Lifetime = Mathf.Max(Lifetime, Mathf.Max(effect.DurationSeconds, 0.1f));
+            Cooldown = Mathf.Max(Cooldown, effect.CooldownSeconds);
+            ReflectReduction = Mathf.Max(ReflectReduction, Mathf.Clamp01(effect.ReflectDurationReductionPercent / 100f));
+        }
+    }
+
     public struct PlayerEffectValues
     {
         public float HealthBonus;
         public int ExtraReflectCharges;
+        public DeployableShieldValues BubbleShield, ShieldWall;
+        public bool HasDeployableShield => BubbleShield.Health > 0f || ShieldWall.Health > 0f;
         public int LethalHitUses;
         public float LethalHitProtectionSeconds;
         public float ShieldSpeedBonus;
@@ -135,6 +152,12 @@ namespace Unity.MP_FPS.Cards
                     continue;
                 switch (effect.Kind)
                 {
+                    case WorkshopEffectKind.DeployableBubble:
+                        values.BubbleShield.Add(in effect, count);
+                        break;
+                    case WorkshopEffectKind.DeployableWall:
+                        values.ShieldWall.Add(in effect, count);
+                        break;
                     case WorkshopEffectKind.MaximumHealth:
                         values.HealthBonus += count * Mathf.Max(0f, effect.EffectStrength);
                         break;
