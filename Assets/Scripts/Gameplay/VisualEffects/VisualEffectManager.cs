@@ -204,6 +204,9 @@ namespace Unity.MP_FPS
             });
         }
 
+        [SerializeField] private Material m_DeployableShieldMaterial;
+        [SerializeField] private Material m_NullFieldDeployableShieldMaterial;
+
         private readonly DeployableShields m_ClientShelters = new();
         private readonly Dictionary<int, DeployableShieldStateRpc> m_ShieldUpdates = new();
         internal bool TryGetBlockingShieldDistance(Vector3 origin, Vector3 direction, float distance,
@@ -271,7 +274,11 @@ namespace Unity.MP_FPS
         public void UpdateClient(float deltaTime)
         {
             while (GhostGameObject.ConsumeRPC(out DeployableShieldStateRpc shield))
-                m_ClientShelters.Apply(shield, ServerInstance == null);
+            {
+                Material material = shield.NullField != 0 && m_NullFieldDeployableShieldMaterial
+                    ? m_NullFieldDeployableShieldMaterial : m_DeployableShieldMaterial;
+                m_ClientShelters.Apply(shield, ServerInstance == null, material);
+            }
 
             while (GhostGameObject.ConsumeRPC(out ClientMirrorImageRpc image))
             {

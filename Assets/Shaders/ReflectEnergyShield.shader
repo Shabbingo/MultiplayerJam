@@ -3,6 +3,8 @@ Shader "MultiplayerJam/Reflect Energy Shield"
     Properties
     {
         _ShieldColor ("Shield Color", Color) = (0.15, 0.7, 1, 0.38)
+        _ShieldOpacity ("Opacity", Range(0, 1)) = 1
+        _ShieldTexture ("Shield Texture", 2D) = "white" {}
         _RimPower ("Rim Power", Range(0.5, 8)) = 2.4
         _PulseSpeed ("Pulse Speed", Range(0, 20)) = 9
         _WaveScale ("Wave Scale", Range(0, 30)) = 8
@@ -38,6 +40,7 @@ Shader "MultiplayerJam/Reflect Energy Shield"
             {
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
+                float2 uv : TEXCOORD0;
             };
 
             struct Varyings
@@ -45,10 +48,16 @@ Shader "MultiplayerJam/Reflect Energy Shield"
                 float4 positionHCS : SV_POSITION;
                 float3 positionWS : TEXCOORD0;
                 half3 normalWS : TEXCOORD1;
+                float2 uv : TEXCOORD2;
             };
+
+            TEXTURE2D(_ShieldTexture);
+            SAMPLER(sampler_ShieldTexture);
 
             CBUFFER_START(UnityPerMaterial)
                 half4 _ShieldColor;
+                float _ShieldOpacity;
+                float4 _ShieldTexture_ST;
                 float _RimPower;
                 float _PulseSpeed;
                 float _WaveScale;
@@ -67,6 +76,7 @@ Shader "MultiplayerJam/Reflect Energy Shield"
                 output.positionHCS = positionInputs.positionCS;
                 output.positionWS = positionInputs.positionWS;
                 output.normalWS = normalInputs.normalWS;
+                output.uv = TRANSFORM_TEX(input.uv, _ShieldTexture);
                 return output;
             }
 
@@ -80,8 +90,9 @@ Shader "MultiplayerJam/Reflect Energy Shield"
                 half wave = 0.78h + 0.22h * sin(
                     _Time.y * _PulseSpeed + input.positionWS.y * _WaveScale);
                 half energy = saturate(fresnel * 1.35h + 0.1h) * wave;
-                half alpha = _ShieldColor.a * energy;
-                half3 color = _ShieldColor.rgb *
+                half4 pattern = SAMPLE_TEXTURE2D(_ShieldTexture, sampler_ShieldTexture, input.uv);
+                half alpha = _ShieldColor.a * _ShieldOpacity * pattern.a * energy;
+                half3 color = _ShieldColor.rgb * pattern.rgb *
                     (1.25h + fresnel * 2.5h) * wave;
                 return half4(color, alpha);
             }

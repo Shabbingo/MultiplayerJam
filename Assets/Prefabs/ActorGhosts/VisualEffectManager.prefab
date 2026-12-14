@@ -57,6 +57,8 @@ MonoBehaviour:
   m_MediumProjectileImpactSound: {fileID: 11400000, guid: 8bf0a979c6a64db194f6888b180bf2d3, type: 2}
   m_LargeProjectileImpactSound: {fileID: 11400000, guid: d5cc91f1e5d848d1974cc36b1e94b2ec, type: 2}
   m_MuzzleFlashScale: 0.1
+  m_DeployableShieldMaterial: {fileID: 2100000, guid: d16d660d35c54699a82ba057beea9459, type: 2}
+  m_NullFieldDeployableShieldMaterial: {fileID: 2100000, guid: 921eb21031bb450bb5fc5f2ae46ca6bc, type: 2}
 --- !u!114 &2887222517406463671
 MonoBehaviour:
   m_ObjectHideFlags: 0

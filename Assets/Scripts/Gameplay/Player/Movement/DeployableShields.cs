@@ -27,10 +27,8 @@ namespace Unity.MP_FPS
         private const float WallThickness = 0.18f;
         private const float WallDistance = 1f;
         private const float MaximumLifetimeExtension = 3f;
-        private const string ShaderName = "MultiplayerJam/Reflect Energy Shield";
         private readonly Dictionary<int, Shelter> m_Shelters = new();
         private readonly List<int> m_Expired = new();
-        private Material m_Material;
         private float m_SyncTime;
         private int m_NextDeploymentId;
 
@@ -126,7 +124,7 @@ namespace Unity.MP_FPS
                 m_SyncTime = 0.5f;
         }
 
-        internal void Apply(DeployableShieldStateRpc state, bool collider)
+        internal void Apply(DeployableShieldStateRpc state, bool collider, Material material)
         {
             if (state.Parts == 0)
             {
@@ -151,7 +149,7 @@ namespace Unity.MP_FPS
                 return;
             }
             shelter.State = state;
-            UpdateObjects(shelter, true, collider);
+            UpdateObjects(shelter, true, collider, material);
         }
 
         internal void Damage(in Contact hit, float damage, bool penetrated,
@@ -251,7 +249,7 @@ namespace Unity.MP_FPS
         private static Vector3 Divide(Vector3 numerator, Vector3 divisor) =>
             new(numerator.x / divisor.x, numerator.y / divisor.y, numerator.z / divisor.z);
 
-        private void UpdateObjects(Shelter shelter, bool render, bool collision)
+        private void UpdateObjects(Shelter shelter, bool render, bool collision, Material material = null)
         {
             var state = shelter.State;
             if (state.Parts == 0)
@@ -304,7 +302,7 @@ namespace Unity.MP_FPS
                         shelter.Dome.GetComponent<MeshFilter>().sharedMesh = shelter.DomeMesh;
                     }
                     shelter.Dome.localScale = new Vector3(radius, state.Dimensions.y * state.HealthFraction, radius);
-                    Style(shelter.Dome, state.NullField != 0);
+                    Style(shelter.Dome, material);
                 }
             }
 
@@ -315,33 +313,16 @@ namespace Unity.MP_FPS
                 shelter.Barrier.localPosition = new Vector3(0f, height * 0.5f, WallDistance);
                 shelter.Barrier.localScale = new Vector3(state.Dimensions.z, height, WallThickness);
                 if (render)
-                    Style(shelter.Barrier, state.NullField != 0);
+                    Style(shelter.Barrier, material);
             }
         }
 
-        private void Style(Transform part, bool nullField)
+        private static void Style(Transform part, Material material)
         {
             var renderer = part.GetComponent<MeshRenderer>();
-            if (!m_Material)
-            {
-                var shader = Shader.Find(ShaderName);
-                if (shader)
-                {
-                    m_Material = new Material(shader);
-                    m_Material.SetFloat("_Cull", (float)CullMode.Off);
-                }
-            }
-            if (!m_Material)
-            {
-                renderer.enabled = false;
-                return;
-            }
-            renderer.sharedMaterial = m_Material;
+            renderer.enabled = material != null;
+            renderer.sharedMaterial = material;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
-            var properties = new MaterialPropertyBlock();
-            properties.SetColor("_ShieldColor", nullField ? new Color(0.62f, 0.22f, 1f, 0.62f)
-                : new Color(0.15f, 0.75f, 1f, 0.60f));
-            renderer.SetPropertyBlock(properties);
         }
 
         private static Mesh CreateDome(float front)
@@ -349,6 +330,7 @@ namespace Unity.MP_FPS
             const int rings = 8;
             const int sides = 32;
             var vertices = new Vector3[(rings + 1) * (sides + 1)];
+            var uv = new Vector2[vertices.Length];
             var triangles = new int[rings * sides * 6];
             int triangle = 0;
             for (int y = 0; y <= rings; y++)
@@ -360,6 +342,7 @@ namespace Unity.MP_FPS
                     int index = y * (sides + 1) + x;
                     vertices[index] = new Vector3(Mathf.Sin(angle) * Mathf.Cos(pitch), Mathf.Sin(pitch),
                         Mathf.Min(front, Mathf.Cos(angle) * Mathf.Cos(pitch)));
+                    uv[index] = new Vector2((float)x / sides, (float)y / rings);
                     if (x == sides || y == rings) continue;
                     int next = index + sides + 1;
                     triangles[triangle++] = index;
@@ -370,7 +353,7 @@ namespace Unity.MP_FPS
                     triangles[triangle++] = next;
                 }
             }
-            var mesh = new Mesh { name = "Deployable Bubble", vertices = vertices, triangles = triangles };
+            var mesh = new Mesh { name = "Deployable Bubble", vertices = vertices, uv = uv, triangles = triangles };
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             return mesh;
@@ -415,7 +398,6 @@ namespace Unity.MP_FPS
         internal void Dispose()
         {
             Clear();
-            if (m_Material) Object.Destroy(m_Material);
         }
     }
 }
