@@ -58,6 +58,32 @@ MonoBehaviour:
   m_LargeProjectileImpactSound: {fileID: 11400000, guid: d5cc91f1e5d848d1974cc36b1e94b2ec, type: 2}
   m_MuzzleFlashScale: 0.1
   m_DeployableShieldMaterial: {fileID: 2100000, guid: d16d660d35c54699a82ba057beea9459, type: 2}
+  m_OrbitalRuneMaterial: {fileID: 2100000, guid: caa77fc7717cc1b4ab4fb3117d246b52, type: 2}
+  m_ScorchedRingMaterial: {fileID: 2100000, guid: 8bd376e254b545c408ea6e39ce291d61, type: 2}
+  m_FrozenScorchedMaterial: {fileID: 2100000, guid: db72a5d564574fb4ae371a70505748c1, type: 2}
+  m_SolarImpact: {fileID: 8926484042661614526, guid: 8e22809ab1674d59a05ad6a2da80efe4, type: 3}
+  m_RicochetFlash: {fileID: 8926484042661614526, guid: f8e2b6c572024f52a5bb54f07408fbb9, type: 3}
+  m_ReloadGlyphs: {fileID: 8926484042661614526, guid: 75bf155aff37453b8c24d0047814fbb2, type: 3}
+  m_PayloadClouds:
+  - {fileID: 8926484042661614526, guid: 55fcf8dd4e3240d198e2af96ed209cee, type: 3}
+  - {fileID: 8926484042661614526, guid: 66157cc89aa8498888751e9e058fd1ad, type: 3}
+  - {fileID: 8926484042661614526, guid: b3970843d14d4692855df252331b43ff, type: 3}
+  m_AirburstClouds:
+  - {fileID: 8926484042661614526, guid: 6a671f8f2af84720a2b4d9e7d880ee1a, type: 3}
+  - {fileID: 8926484042661614526, guid: 642951fddada4a2ab1448848c30b28eb, type: 3}
+  - {fileID: 8926484042661614526, guid: 34bfff8f44ad44b1974983b4f9d16449, type: 3}
+  m_GrenadeClouds:
+  - {fileID: 8926484042661614526, guid: a9b5a138f048458db7f042cc399f73ee, type: 3}
+  - {fileID: 8926484042661614526, guid: 4f66c6babf1d4e1e8f1494117daabeca, type: 3}
+  - {fileID: 8926484042661614526, guid: 1fcdbb1c94cf413e816e504feed65215, type: 3}
+  m_GravityCollapse: {fileID: 8926484042661614526, guid: e1b7ed630fe04b57a0fcfc0d2b5b63dd, type: 3}
+  m_IceImpact: {fileID: 8926484042661614526, guid: 59159d34959647819fd82a98ffe62f2a, type: 3}
+  m_OrbitalMist: {fileID: 2100000, guid: 7ae69c56514de734da5be4fc1d495dfa, type: 2}
+  m_ScorchEmbers: {fileID: 2100000, guid: da5731f1552094b4a9c4c824ef39fe41, type: 2}
+  m_FrostEmbers: {fileID: 2100000, guid: 0c41a2dc5c6df87469e76fef7e3dee88, type: 2}
+  m_BloodDrops: {fileID: 2100000, guid: 2f2a12e5cd910954d92e93d3607b423e, type: 2}
+  m_GrenadeSmoke: {fileID: 2100000, guid: 73921208a44c0414c977f76994529e65, type: 2}
+  m_PiercingHeat: {fileID: 2100000, guid: 6ed6c32771e06cf4699a32c51109ba4f, type: 2}
   m_NullFieldDeployableShieldMaterial: {fileID: 2100000, guid: 921eb21031bb450bb5fc5f2ae46ca6bc, type: 2}
 --- !u!114 &2887222517406463671
 MonoBehaviour:

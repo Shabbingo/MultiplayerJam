@@ -263,7 +263,7 @@ MonoBehaviour:
     ReflectDurationReductionPercent: 0
   m_ParticleLayers:
   - Trigger: 4
-    Prefab: {fileID: 4715912098946727167, guid: e10fa0dacdc10ca43bc773d9719093a5, type: 3}
+    Prefab: {fileID: 4715912098946727167, guid: 455948c06de788b4391014e6dbe58bf8, type: 3}
     Offset: {x: 0, y: 0, z: 0}
     Scale: 1
     CleanupSeconds: 3
@@ -313,3 +313,8 @@ MonoBehaviour:
   m_UtilityMirageDistortion: 0.012
   m_UtilityMirageOpacity: 0.78
   m_UtilityMirageWobble: 0.009
+  m_PortalSize: 5
+  m_PortalProjectileAoeRadius: 3
+  m_PortalOpeningTime: 0.5
+  m_ScorchedEarthTickInterval: 0.25
+  m_PortalOpenSkyHeight: 15

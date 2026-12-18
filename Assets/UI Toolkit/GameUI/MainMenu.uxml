@@ -135,6 +135,8 @@
                             <ui:Slider name="Fov" label="Camera FOV (°)" low-value="40" high-value="110" show-input-field="true" />
                             <ui:DropdownField name="DisplayMode" label="Display mode" />
                             <ui:DropdownField name="Quality" label="Graphics quality" />
+                            <ui:DropdownField name="ParticleCulling" label="Particle culling" choices="Off,Less,Default" index="2" />
+                            <ui:Label text="Less keeps more effects in busy fights. Off removes effect-count limits." class="lf-notice" />
                             <ui:SliderInt name="FrameLimit" label="FPS cap (0 = default)" low-value="0" high-value="360" show-input-field="true" />
                             <ui:Label text="Resolution selection · WIP" class="lf-wip" />
                         </ui:VisualElement>

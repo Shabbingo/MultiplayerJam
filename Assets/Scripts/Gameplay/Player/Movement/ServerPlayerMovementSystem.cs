@@ -287,6 +287,8 @@ namespace Unity.MP_FPS
             m_ForcedFullSizeEntitiesScratch.Clear();
             m_HitscanBloomByPlayer.Clear();
             m_ProjectileEmissionByPlayer.Clear();
+            m_OrbitalBarrages.Clear();
+            m_ScorchedZones.Clear();
             m_HitscanBloomPlayersScratch.Clear();
             ClearShelters();
             m_ReflectActiveTimers.Clear();
@@ -325,6 +327,7 @@ namespace Unity.MP_FPS
             UpdateForcedFullSizeEffects(deltaTime);
             UpdateHitscanBloom(deltaTime);
             UpdateSecondChanceRoundState();
+            UpdateOrbitalLifecycle();
             UpdateReflectTimerDictionary(m_ReflectActiveTimers, deltaTime);
             Shelters.Tick(deltaTime, PublishShelter);
             RemoveInactiveReflectSizeSnapshots();
@@ -478,6 +481,7 @@ namespace Unity.MP_FPS
                 m_PlayerEntitiesByNetworkId[owner.ValueRO.NetworkId] = entity;
             }
 
+            TickScorchedEarth(serverTick);
             UpdateReflectChargeTimers(deltaTime);
             m_MirrorImages.RemoveAll(image => !IsMirrorImageActive(in image));
 
@@ -661,6 +665,26 @@ namespace Unity.MP_FPS
                     Direction = math.mul(liveAimRotation, new float3(0f, 0f, 1f))
                 };
                 var predictedClient = predictedClientInputComponentLookup[inputLookup.ValueRO.ClientCommandInputEntity];
+                if (modifiers.ValueRO.OrbitalBarrage > 0 || predictedPlayer.ValueRO.OrbitalBarrageActive)
+                {
+                    var cast = GetOrbitalCast(entity);
+                    for (int index = 0; index < predictedClient.InputCount; index++)
+                    {
+                        var command = commands[predictedClient.BeginInputIndex + index];
+                        if (!command.TryGetPlayerMovementInput(predictedPlayer.ValueRO.InputIndex, out var input))
+                            continue;
+
+                        playerGhost.ServerMovementInput = input;
+                        ReadOrbitalInput(cast, in input, playerGhost, ref predictedPlayer.ValueRW,
+                            in modifiers.ValueRO);
+                    }
+
+                    predictedPlayer.ValueRW.ControllerState.Shoot = false;
+                    TickOrbitalCast(entity, playerNetworkId, playerGhost, ref predictedPlayer.ValueRW,
+                        in modifiers.ValueRO, cast, serverTick, ref projectileSpawnList);
+                    continue;
+                }
+
                 if (predictedClient.InputCount > 0)
                 {
                     // get movement index for the last frame we are going to process
@@ -829,7 +853,8 @@ namespace Unity.MP_FPS
                             uint shotTick = commandInput.Tick.TickIndexForValidTick;
                             var cardParticleStacks = Cards.CardParticleEffects.ResolveStacks(
                                 WeaponManager.Instance.CardModifierCatalog, in modifiers.ValueRO,
-                                runtimeProfile.Hand == Cards.WeaponHand.Right ? Cards.ModifierTarget.RightHand : Cards.ModifierTarget.LeftHand);
+                                runtimeProfile.Hand == Cards.WeaponHand.Right ? Cards.ModifierTarget.RightHand : Cards.ModifierTarget.LeftHand,
+                                isFinalMagazineRound);
                             uint sourceWeaponId = WeaponManager.Instance.GetWeaponId(
                                 runtimeProfile.SourceProfile,
                                 abilityWeaponId);
@@ -1001,57 +1026,10 @@ namespace Unity.MP_FPS
                                                 $"firstShootTick={firstShootTick}");
                                         }
 #endif
-                                        var shot = new ProjectileSpawnData
-                                        {
-                                            Prefab = prefabEntity,
-                                            Position = shotOriginPosition,
-                                            Rotation = spawnRotation,
-                                            OwnerNetworkId = ghostOwnerLookup[entity].NetworkId,
-                                            SpawnTick = commandInput.Tick.TickIndexForValidTick,
-                                            WeaponId = sourceWeaponId,
-                                            PelletIndex = pelletIndex,
-                                            TargetPosition = targetPoint,
-                                            SignedSizeDelta = shotSignedSizeDelta,
-                                            IsHoming = runtimeProfile.IsHoming ? (byte)1 : (byte)0,
-                                            HasHomingTarget = runtimeProfile.IsHoming &&
-                                                (runtimeProfile.TracksAim || !runtimeProfile.TracksPlayers) ? (byte)1 : (byte)0,
-                                            TracksPlayers = runtimeProfile.TracksPlayers ? (byte)1 : (byte)0,
-                                            TracksAim = runtimeProfile.TracksAim ? (byte)1 : (byte)0,
-                                            HomingTurnSpeed = runtimeProfile.HomingTurnSpeed,
-                                            HasExplosion = runtimeProfile.HasExplosion ? (byte)1 : (byte)0,
-                                            ExplosionRadius = shotOutput.ExplosionRadius,
-                                            AppliesSlow = runtimeProfile.AppliesSlow ? (byte)1 : (byte)0,
-                                            SlowPercent = runtimeProfile.SlowPercent,
-                                            SlowDuration = runtimeProfile.SlowDuration,
-                                            ProjectileSpeed = runtimeProfile.ProjectileSpeed,
-                                            ProjectileLifetime = runtimeProfile.ProjectileLifetime,
-                                            CardParticleStacks = cardParticleStacks,
-                                            MaxBounces = runtimeProfile.MaxBounces,
-                                            ProjectileScale = shotOutput.ProjectileScale,
-                                            GrowsOverDistance = runtimeProfile.GrowsOverDistance ? (byte)1 : (byte)0,
-                                            BleedDamagePerSecond = shotOutput.BleedDamagePerSecond,
-                                            BleedDuration = runtimeProfile.BleedDuration,
-                                            LifeStealPercent = runtimeProfile.LifeStealPercent,
-                                            GrowthPerMetre = runtimeProfile.GrowthPerMetre,
-                                            DamageFalloff = runtimeProfile.DamageFalloff,
-                                            BounceVelocityRetention = runtimeProfile.BounceVelocityRetention,
-                                            WallPenetrations = runtimeProfile.WallPenetrations,
-                                            WallDamageRetention = runtimeProfile.WallDamageRetention,
-                                            GravityWellPullStrength = shotOutput.GravityWellPullStrength,
-                                            UsesTrajectory = Projectile.SupportsTrajectory(
-                                                runtimeProfile.IsHoming,
-                                                runtimeProfile.WallPenetrations,
-                                                shotOutput.GravityWellPullStrength)
-                                                ? (byte)1
-                                                : (byte)0,
-                                            TrajectoryOrigin = shotOriginPosition,
-                                            TrajectoryInitialVelocity = shotSpec.InitialVelocity,
-                                            TrajectoryAcceleration = shotSpec.Acceleration,
-                                            TrajectoryStartTick =
-                                                commandInput.Tick.TickIndexForValidTick,
-                                            TrajectoryAgeOffset = 0f,
-                                            TrajectoryDistanceOffset = 0f
-                                        };
+                                        var shot = CreateProjectileSpawn(prefabEntity, shotOriginPosition,
+                                            spawnRotation, shooterNetworkId, shotTick, sourceWeaponId, pelletIndex,
+                                            targetPoint, shotSignedSizeDelta, in runtimeProfile, in shotOutput,
+                                            cardParticleStacks, in shotSpec);
                                         projectileSpawnList.Add(shot);
                                         CastMirrorProjectiles(entity, in shot, aimDirection, shotDirection,
                                             weaponData, serverTick, ref projectileSpawnList);

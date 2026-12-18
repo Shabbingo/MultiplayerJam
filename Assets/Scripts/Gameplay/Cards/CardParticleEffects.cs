@@ -20,7 +20,7 @@ namespace Unity.MP_FPS.Cards
         private const float EmissionBonusPerStack = 0.1f;
 
         public static CardParticleStacks ResolveStacks(CardModifierCatalog catalog,
-            in PlayerModifierStacks stacks, ModifierTarget hand)
+            in PlayerModifierStacks stacks, ModifierTarget hand, bool finalRound = true)
         {
             var result = new CardParticleStacks();
             if (catalog == null) return result;
@@ -28,7 +28,8 @@ namespace Unity.MP_FPS.Cards
             {
                 var card = catalog.Cards[i];
                 // Keep cards without particle prefabs in the shot snapshot for the ribbon colour.
-                if (card == null) continue;
+                if (card == null || (!finalRound && !card.IsWorkshopCard && card.Kind == CardModifierKind.LastWord))
+                    continue;
                 int count = Mathf.Min(3, stacks.GetCardStacks(card, hand) + stacks.GetCardStacks(card, ModifierTarget.Self));
                 if ((count & 1) != 0) result.Low |= 1UL << i;
                 if ((count & 2) != 0) result.High |= 1UL << i;

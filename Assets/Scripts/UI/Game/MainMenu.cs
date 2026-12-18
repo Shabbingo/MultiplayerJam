@@ -430,6 +430,7 @@ namespace Unity.MP_FPS.Client
             var quality = Element<DropdownField>("Quality");
             quality.choices = new List<string>(QualitySettings.names);
             quality.index = QualitySettings.GetQualityLevel();
+            Element<DropdownField>("ParticleCulling").index = (int)ParticleCullingSettings.Mode;
             Element<SliderInt>("FrameLimit").value = Mathf.Max(0, Application.targetFrameRate);
             SelectPage(SettingsPages, "Controls");
             Element<Button>("Controls").Focus();
@@ -458,6 +459,7 @@ namespace Unity.MP_FPS.Client
             PlayerPrefs.SetInt("LobbyQuality", quality);
             PlayerPrefs.SetInt("LobbyDisplay", display);
             PlayerPrefs.SetInt("LobbyFrameLimit", cap);
+            ParticleCullingSettings.Set(Element<DropdownField>("ParticleCulling").index);
             PlayerPrefs.Save();
             ShowSettings(false);
         }

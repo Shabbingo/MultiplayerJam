@@ -65,6 +65,8 @@ namespace Unity.MP_FPS.Cards
         [GhostField] public byte RightLastWord;
         [GhostField] public byte LeftBloodReload;
         [GhostField] public byte RightBloodReload;
+        [GhostField] public byte OrbitalBarrage;
+        [GhostField] public byte ScorchedEarth;
         [GhostField] public byte LeftGrenadeLauncher;
         [GhostField] public byte RightGrenadeLauncher;
         [GhostField] public byte ActiveCamoUtility;
@@ -221,6 +223,8 @@ namespace Unity.MP_FPS.Cards
                 (CardModifierKind.LastWord, ModifierTarget.RightHand) => RightLastWord,
                 (CardModifierKind.BloodReload, ModifierTarget.LeftHand) => LeftBloodReload,
                 (CardModifierKind.BloodReload, ModifierTarget.RightHand) => RightBloodReload,
+                (CardModifierKind.OrbitalBarrage, ModifierTarget.LeftHand) => OrbitalBarrage,
+                (CardModifierKind.ScorchedEarth, ModifierTarget.LeftHand) => ScorchedEarth,
                 (CardModifierKind.GrenadeLauncher, ModifierTarget.LeftHand) => LeftGrenadeLauncher,
                 (CardModifierKind.GrenadeLauncher, ModifierTarget.RightHand) => RightGrenadeLauncher,
                 (CardModifierKind.ActiveCamoUtility, ModifierTarget.Self) => ActiveCamoUtility,
@@ -406,6 +410,10 @@ namespace Unity.MP_FPS.Cards
                     return Increment(ref LeftBloodReload);
                 case (CardModifierKind.BloodReload, ModifierTarget.RightHand):
                     return Increment(ref RightBloodReload);
+                case (CardModifierKind.ScorchedEarth, ModifierTarget.LeftHand):
+                    return Increment(ref ScorchedEarth);
+                case (CardModifierKind.OrbitalBarrage, ModifierTarget.LeftHand):
+                    return Increment(ref OrbitalBarrage);
                 case (CardModifierKind.GrenadeLauncher, ModifierTarget.LeftHand):
                     return Increment(ref LeftGrenadeLauncher);
                 case (CardModifierKind.GrenadeLauncher, ModifierTarget.RightHand):

@@ -33,6 +33,9 @@ MonoBehaviour:
     BounceCount: 0
     BounceRetention: 0
     GrowthPerMetre: 0
+    DamageFalloffStart: 0
+    DamageFalloffEnd: 0
+    DamageFalloffMinimumPercent: 0
     PenetrationCount: 0
     WallDamageRetention: 0
     EffectStrength: 0.35
@@ -49,6 +52,10 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
   - Kind: 3
     Enabled: 1
     ExtraPellets: 0
@@ -67,6 +74,9 @@ MonoBehaviour:
     BounceCount: 0
     BounceRetention: 0
     GrowthPerMetre: 0
+    DamageFalloffStart: 0
+    DamageFalloffEnd: 0
+    DamageFalloffMinimumPercent: 0
     PenetrationCount: 0
     WallDamageRetention: 0
     EffectStrength: 0
@@ -83,6 +93,10 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
   - Kind: 26
     Enabled: 1
     ExtraPellets: 0
@@ -101,6 +115,9 @@ MonoBehaviour:
     BounceCount: 0
     BounceRetention: 0
     GrowthPerMetre: 0
+    DamageFalloffStart: 0
+    DamageFalloffEnd: 0
+    DamageFalloffMinimumPercent: 0
     PenetrationCount: 0
     WallDamageRetention: 0
     EffectStrength: 0.1
@@ -117,9 +134,13 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
   m_ParticleLayers:
   - Trigger: 1
-    Prefab: {fileID: 2019784690544053151, guid: ede8af5d254c8ba4595eb60c7890cc26, type: 3}
+    Prefab: {fileID: 2019784690544053151, guid: 3021469f9abc08a4d82e7a918f8f90c8, type: 3}
     Offset: {x: 0, y: 0, z: 0}
     Scale: 0.85
     CleanupSeconds: 3
@@ -129,6 +150,7 @@ MonoBehaviour:
   m_DisplayName: Slow Target
   m_Description: Hits slow the target by 35% for two seconds, but increase that hand's
     reload time by 15%. Also grants +10% maximum health at all sizes per stack.
+  m_DraftTextOverride: 
   m_Icon: {fileID: 21300000, guid: 7a846898c9fc00545a4d15827de52938, type: 3}
   m_Rarity: 2
   m_BaseOfferWeight: 1
@@ -167,3 +189,8 @@ MonoBehaviour:
   m_UtilityMirageDistortion: 0.012
   m_UtilityMirageOpacity: 0.78
   m_UtilityMirageWobble: 0.009
+  m_PortalSize: 5
+  m_PortalProjectileAoeRadius: 3
+  m_PortalOpeningTime: 0.5
+  m_ScorchedEarthTickInterval: 0.25
+  m_PortalOpenSkyHeight: 15

@@ -274,7 +274,7 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                         predictedPlayer.ValueRW.GrowShotPending = false;
                         predictedPlayer.ValueRW.GrowShotReleaseTimer = 0f;
 
-                        predictedPlayer.ValueRW.ShrinkCastHeld = input.Shoot &&
+                        predictedPlayer.ValueRW.ShrinkCastHeld = modifiers.ValueRO.OrbitalBarrage == 0 && input.Shoot &&
                             controllerLink.Controller.CanUseWeapon(
                                 in predictedPlayer.ValueRO,
                                 WeaponManager.PrimaryWeaponId) &&
@@ -282,7 +282,7 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                             !predictedPlayer.ValueRO.ControllerState.IsReloadingState;
                         var weaponBeforeAbility = default(WeaponManager.TemporaryWeaponState);
                         uint abilityWeaponId = WeaponManager.PrimaryWeaponId;
-                        bool wantsToShoot = input.Shoot;
+                        bool wantsToShoot = modifiers.ValueRO.OrbitalBarrage == 0 && input.Shoot;
                         bool restoreWeaponAfterAbility = wantsToShoot &&
                             WeaponManager.Instance.TryBeginTemporaryWeapon(
                                 ref predictedPlayer.ValueRW,
@@ -399,7 +399,8 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                     var cardParticleStacks = Unity.MP_FPS.Cards.CardParticleEffects.ResolveStacks(
                                         WeaponManager.Instance.CardModifierCatalog, in modifiers.ValueRO,
                                         runtimeProfile.Hand == Unity.MP_FPS.Cards.WeaponHand.Right ?
-                                            Unity.MP_FPS.Cards.ModifierTarget.RightHand : Unity.MP_FPS.Cards.ModifierTarget.LeftHand);
+                                            Unity.MP_FPS.Cards.ModifierTarget.RightHand : Unity.MP_FPS.Cards.ModifierTarget.LeftHand,
+                                        autoReloadRequested);
                                     if (!m_ProjectileEmissionByPlayer.TryGetValue(localNetworkId, out var emissionBudget))
                                     {
                                         emissionBudget = new Unity.MP_FPS.Cards.ProjectileEmissionBudget();
@@ -486,7 +487,7 @@ public partial class PlayerPredictionSystem : SingletonSystem<PlayerPredictionSy
                                             runtimeProfile.WallDamageRetention,
                                             runtimeProfile.IsHoming &&
                                                 (runtimeProfile.TracksAim || !runtimeProfile.TracksPlayers),
-                                            shotOutput.GravityWellPullStrength, cardParticleStacks, launch, localNetworkId);
+                                            shotOutput.GravityWellPullStrength, cardParticleStacks, launch);
                                     }
 #if UNITY_EDITOR && ENABLE_SCATTER_DIAGNOSTICS
                                     if (traceScatter)

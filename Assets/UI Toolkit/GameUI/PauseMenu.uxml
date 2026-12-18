@@ -41,6 +41,8 @@
                 </ui:VisualElement>
                 <ui:VisualElement name="PauseVideoPage" class="pause-section lf-hidden">
                     <ui:Slider label="Camera FOV (°)" low-value="40" high-value="110" value="40" show-input-field="true" name="CameraFovSlider" />
+                    <ui:DropdownField name="ParticleCulling" label="Particle culling" choices="Off,Less,Default" index="2" />
+                    <ui:Label text="Less keeps more effects in busy fights. Off removes effect-count limits." class="lf-notice" />
                     <ui:Label text="Display mode, graphics quality and FPS cap are available from Main Menu settings." class="lf-notice" />
                 </ui:VisualElement>
                 <ui:VisualElement name="PauseAccessibilityPage" class="pause-section lf-hidden">

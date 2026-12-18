@@ -153,6 +153,7 @@ public struct PredictedPlayerGhost : IComponentData
     [GhostField] public byte DeathVariant;
     [GhostField] public uint LastShotTick;
     [GhostField] public bool ShrinkCastHeld;
+    [GhostField] public bool OrbitalBarrageActive;
     [GhostField] public bool GrowShotPending;
     [GhostField] public float GrowShotReleaseTimer;
     [GhostField] public uint LastJumpTick;

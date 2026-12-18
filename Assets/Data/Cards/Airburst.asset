@@ -33,6 +33,9 @@ MonoBehaviour:
     BounceCount: 1
     BounceRetention: 0.8
     GrowthPerMetre: 0.0075
+    DamageFalloffStart: 0
+    DamageFalloffEnd: 0
+    DamageFalloffMinimumPercent: 0
     PenetrationCount: 1
     WallDamageRetention: 0.5
     EffectStrength: 0.35
@@ -49,6 +52,10 @@ MonoBehaviour:
     MirageDistortion: 0.012
     MirageOpacity: 0.78
     MirageWobble: 0.009
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
   - Kind: 9
     Enabled: 1
     ExtraPellets: 5
@@ -67,6 +74,9 @@ MonoBehaviour:
     BounceCount: 1
     BounceRetention: 0.8
     GrowthPerMetre: 0.0075
+    DamageFalloffStart: 0
+    DamageFalloffEnd: 0
+    DamageFalloffMinimumPercent: 0
     PenetrationCount: 1
     WallDamageRetention: 0.5
     EffectStrength: 0.35
@@ -83,6 +93,10 @@ MonoBehaviour:
     MirageDistortion: 0.012
     MirageOpacity: 0.78
     MirageWobble: 0.009
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
   - Kind: 4
     Enabled: 1
     ExtraPellets: 5
@@ -101,6 +115,9 @@ MonoBehaviour:
     BounceCount: 1
     BounceRetention: 0.8
     GrowthPerMetre: 0.0075
+    DamageFalloffStart: 0
+    DamageFalloffEnd: 0
+    DamageFalloffMinimumPercent: 0
     PenetrationCount: 1
     WallDamageRetention: 0.5
     EffectStrength: 0.35
@@ -117,37 +134,20 @@ MonoBehaviour:
     MirageDistortion: 0.012
     MirageOpacity: 0.78
     MirageWobble: 0.009
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
   m_ParticleLayers:
-  - Trigger: 0
-    Prefab: {fileID: 4028616657745616023, guid: 7e75aacead5ea1549b1cc99251be421b, type: 3}
-    Offset: {x: 0, y: 0, z: 0}
-    Scale: 1
-    CleanupSeconds: 3
-    MatchAreaRadius: 0
-    AuthoredRadius: 0
   - Trigger: 1
-    Prefab: {fileID: 649247832744640727, guid: eea6e6cce73ad4046af6985a05347159, type: 3}
+    Prefab: {fileID: 649247832744640727, guid: 7404eb80402ec794cac848350a1ac601, type: 3}
     Offset: {x: 0, y: 0, z: 0}
     Scale: 1
-    CleanupSeconds: 3
-    MatchAreaRadius: 0
-    AuthoredRadius: 0
-  - Trigger: 0
-    Prefab: {fileID: 0}
-    Offset: {x: 0, y: 0, z: 0}
-    Scale: 1
-    CleanupSeconds: 3
-    MatchAreaRadius: 0
-    AuthoredRadius: 0
-  - Trigger: 4
-    Prefab: {fileID: 6747130659126990015, guid: 1e81c09c5878c7040918549848422f6c, type: 3}
-    Offset: {x: 0, y: 0, z: 0}
-    Scale: 0.85
     CleanupSeconds: 3
     MatchAreaRadius: 0
     AuthoredRadius: 0
   - Trigger: 2
-    Prefab: {fileID: 2583665452634203413, guid: b38588c6eaa526c47af86b7a5fd4a0d2, type: 3}
+    Prefab: {fileID: 2583665452634203413, guid: 3e01565151aa8ae45ae934d8af7f1dcd, type: 3}
     Offset: {x: 0, y: 0, z: 0}
     Scale: 1
     CleanupSeconds: 3
@@ -156,6 +156,7 @@ MonoBehaviour:
   m_CardId: 41
   m_DisplayName: Airburst
   m_Description: 'Bullet explodes mid-air '
+  m_DraftTextOverride: 
   m_Icon: {fileID: 21300000, guid: 082542fe428416c4f8f2a6b0017e19cd, type: 3}
   m_Rarity: 2
   m_BaseOfferWeight: 1
@@ -194,3 +195,8 @@ MonoBehaviour:
   m_UtilityMirageDistortion: 0.012
   m_UtilityMirageOpacity: 0.78
   m_UtilityMirageWobble: 0.009
+  m_PortalSize: 5
+  m_PortalProjectileAoeRadius: 3
+  m_PortalOpeningTime: 0.5
+  m_ScorchedEarthTickInterval: 0.25
+  m_PortalOpenSkyHeight: 15

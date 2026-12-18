@@ -33,6 +33,9 @@ MonoBehaviour:
     BounceCount: 0
     BounceRetention: 0
     GrowthPerMetre: 0
+    DamageFalloffStart: 0
+    DamageFalloffEnd: 0
+    DamageFalloffMinimumPercent: 0
     PenetrationCount: 0
     WallDamageRetention: 0
     EffectStrength: 0.2
@@ -49,6 +52,10 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
   - Kind: 26
     Enabled: 1
     ExtraPellets: 0
@@ -67,6 +74,9 @@ MonoBehaviour:
     BounceCount: 0
     BounceRetention: 0
     GrowthPerMetre: 0
+    DamageFalloffStart: 0
+    DamageFalloffEnd: 0
+    DamageFalloffMinimumPercent: 0
     PenetrationCount: 0
     WallDamageRetention: 0
     EffectStrength: 0.1
@@ -83,11 +93,23 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
-  m_ParticleLayers: []
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
+  m_ParticleLayers:
+  - Trigger: 4
+    Prefab: {fileID: 6934959390124702744, guid: 7d9a0727d8dd94c49b0fc565df27a80b, type: 3}
+    Offset: {x: 0, y: 0, z: 0}
+    Scale: 1
+    CleanupSeconds: 0.65
+    MatchAreaRadius: 0
+    AuthoredRadius: 1
   m_CardId: 33
   m_DisplayName: Last Word
   m_Description: The final round in the selected hand's magazine deals 20% bonus
     damage per stack. Also grants +10% maximum health at all sizes per stack.
+  m_DraftTextOverride: 
   m_Icon: {fileID: 21300000, guid: 29a6872437d2eda4b8f3004ef9fc70d7, type: 3}
   m_Rarity: 1
   m_BaseOfferWeight: 1
@@ -126,3 +148,8 @@ MonoBehaviour:
   m_UtilityMirageDistortion: 0.012
   m_UtilityMirageOpacity: 0.78
   m_UtilityMirageWobble: 0.009
+  m_PortalSize: 5
+  m_PortalProjectileAoeRadius: 3
+  m_PortalOpeningTime: 0.5
+  m_ScorchedEarthTickInterval: 0.25
+  m_PortalOpenSkyHeight: 15

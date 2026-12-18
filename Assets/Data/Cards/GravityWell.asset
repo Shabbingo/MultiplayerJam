@@ -33,6 +33,9 @@ MonoBehaviour:
     BounceCount: 0
     BounceRetention: 0
     GrowthPerMetre: 0
+    DamageFalloffStart: 0
+    DamageFalloffEnd: 0
+    DamageFalloffMinimumPercent: 0
     PenetrationCount: 0
     WallDamageRetention: 0
     EffectStrength: 0
@@ -49,6 +52,10 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
   - Kind: 26
     Enabled: 1
     ExtraPellets: 0
@@ -67,6 +74,9 @@ MonoBehaviour:
     BounceCount: 0
     BounceRetention: 0
     GrowthPerMetre: 0
+    DamageFalloffStart: 0
+    DamageFalloffEnd: 0
+    DamageFalloffMinimumPercent: 0
     PenetrationCount: 0
     WallDamageRetention: 0
     EffectStrength: 0.1
@@ -83,16 +93,20 @@ MonoBehaviour:
     MirageDistortion: 0
     MirageOpacity: 0
     MirageWobble: 0
+    ShieldHealth: 0
+    ShieldHeight: 0
+    ShieldWidth: 0
+    ReflectDurationReductionPercent: 0
   m_ParticleLayers:
   - Trigger: 0
-    Prefab: {fileID: 7604546518615135368, guid: 8f15e055f6c838f45adb4b154055cb66, type: 3}
+    Prefab: {fileID: 7604546518615135368, guid: bf4d6f29948417641bd8743ef7204885, type: 3}
     Offset: {x: 0, y: 0, z: 0}
     Scale: 0.75
     CleanupSeconds: 3
     MatchAreaRadius: 0
     AuthoredRadius: 0
   - Trigger: 2
-    Prefab: {fileID: 3744275282894187618, guid: ab700d17469917b45b65b3e226d7e989, type: 3}
+    Prefab: {fileID: 3744275282894187618, guid: d0cd3209759529f4e9bbd49f7416471e, type: 3}
     Offset: {x: 0, y: 0, z: 0}
     Scale: 1
     CleanupSeconds: 3
@@ -103,6 +117,7 @@ MonoBehaviour:
   m_Description: Explosions pull affected players toward their centre before dealing
     damage. Pull force increases per stack. Also grants +10% maximum health at all
     sizes per stack.
+  m_DraftTextOverride: 
   m_Icon: {fileID: 21300000, guid: 0fb5347e48af5864dab672d56d3cbb30, type: 3}
   m_Rarity: 2
   m_BaseOfferWeight: 1
@@ -141,3 +156,8 @@ MonoBehaviour:
   m_UtilityMirageDistortion: 0.012
   m_UtilityMirageOpacity: 0.78
   m_UtilityMirageWobble: 0.009
+  m_PortalSize: 5
+  m_PortalProjectileAoeRadius: 3
+  m_PortalOpeningTime: 0.5
+  m_ScorchedEarthTickInterval: 0.25
+  m_PortalOpenSkyHeight: 15

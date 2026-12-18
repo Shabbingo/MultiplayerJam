@@ -82,7 +82,9 @@ namespace Unity.MP_FPS.Cards
         MegaJumpUtility,
         SmallDashUtility,
         DeployableBubbleShield,
-        DeployableShieldWall
+        DeployableShieldWall,
+        OrbitalBarrage,
+        ScorchedEarth
     }
 
     public enum WorkshopEffectKind
@@ -348,6 +350,17 @@ namespace Unity.MP_FPS.Cards
         [SerializeField, Range(0f, 0.04f), Tooltip("Animated surface wobble in metres used by Active Camo.")]
         private float m_UtilityMirageWobble = 0.009f;
 
+        [SerializeField, Min(0.1f)] private float m_PortalSize = 5f;
+        [SerializeField, Min(0f)] private float m_PortalProjectileAoeRadius = 3f;
+        [SerializeField, Min(0f)] private float m_PortalOpeningTime = 0.5f;
+        [SerializeField, Min(0.01f)] private float m_ScorchedEarthTickInterval = 0.25f;
+        [SerializeField, Min(0.25f)] private float m_PortalOpenSkyHeight = 15f;
+
+        public float PortalSize => Mathf.Max(0.1f, m_PortalSize);
+        public float PortalProjectileAoeRadius => Mathf.Max(0f, m_PortalProjectileAoeRadius);
+        public float PortalOpeningTime => Mathf.Max(0f, m_PortalOpeningTime);
+        public float ScorchedEarthTickInterval => Mathf.Max(0.01f, m_ScorchedEarthTickInterval);
+        public float PortalOpenSkyHeight => Mathf.Max(0.25f, m_PortalOpenSkyHeight);
         public int CardId => m_CardId;
         public string DisplayName => m_DisplayName;
         public string Description => m_Description;

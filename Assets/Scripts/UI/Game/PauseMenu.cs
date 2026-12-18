@@ -32,6 +32,7 @@ namespace Unity.MP_FPS
         Button m_QuitButton;
         Slider m_SensitivitySlider;
         Slider m_CameraFovSlider;
+        DropdownField m_ParticleCulling;
         SliderInt m_CameraShakeSlider;
         Toggle m_ToggleSelfResize;
         Button m_SelfShrinkBindingButton;
@@ -83,6 +84,9 @@ namespace Unity.MP_FPS
             m_CameraFovSlider = root.Q<Slider>(UIElementNames.CameraFovSlider);
             RefreshCameraFovSlider();
             m_CameraFovSlider.RegisterValueChangedCallback(OnCameraFovChanged);
+            m_ParticleCulling = root.Q<DropdownField>("ParticleCulling");
+            RefreshParticleCulling();
+            m_ParticleCulling.RegisterValueChangedCallback(OnParticleCullingChanged);
 
             m_CameraShakeSlider = root.Q<SliderInt>("PauseCameraShake");
             RefreshCameraShakeSlider();
@@ -142,6 +146,7 @@ namespace Unity.MP_FPS
             m_QuitButton.clicked -= OnQuitPressed;
             m_SensitivitySlider.UnregisterValueChangedCallback(OnSensitivityChanged);
             m_CameraFovSlider.UnregisterValueChangedCallback(OnCameraFovChanged);
+            m_ParticleCulling.UnregisterValueChangedCallback(OnParticleCullingChanged);
             m_CameraShakeSlider.UnregisterValueChangedCallback(OnCameraShakeChanged);
             m_ToggleSelfResize.UnregisterValueChangedCallback(OnToggleSelfResizeChanged);
             m_SelfShrinkBindingButton.clicked -= StartSelfShrinkRebind;
@@ -196,6 +201,7 @@ namespace Unity.MP_FPS
         {
             RefreshSensitivitySlider();
             RefreshCameraFovSlider();
+            RefreshParticleCulling();
             RefreshCameraShakeSlider();
             RefreshToggleSelfResize();
             RefreshBindings();
@@ -270,6 +276,15 @@ namespace Unity.MP_FPS
         {
             GameSettings.Instance.CameraFov = evt.newValue;
             m_CameraFovSlider.label = $"Camera FOV: {GameSettings.Instance.CameraFov:0}";
+        }
+
+        void RefreshParticleCulling() => m_ParticleCulling.SetValueWithoutNotify(
+            m_ParticleCulling.choices[(int)ParticleCullingSettings.Mode]);
+
+        void OnParticleCullingChanged(ChangeEvent<string> evt)
+        {
+            ParticleCullingSettings.Set(m_ParticleCulling.index);
+            PlayerPrefs.Save();
         }
 
         void RefreshCameraShakeSlider()

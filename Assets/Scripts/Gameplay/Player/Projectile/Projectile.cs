@@ -323,8 +323,10 @@ namespace Unity.MP_FPS
                 ? 1f + _distanceTravelled * _growthPerMetre
                 : 1f));
 
-        private float CurrentCollisionRadius =>
-            ProjectileRadius * CurrentProjectileScale;
+        private float CurrentCollisionRadius => GetCollisionRadius(CurrentProjectileScale);
+
+        internal static float GetCollisionRadius(float projectileScale) =>
+            ProjectileRadius * Mathf.Max(0.1f, projectileScale);
 
         public void SetGuidedTarget(Vector3 targetPosition, bool isActive = true)
         {
@@ -396,14 +398,17 @@ namespace Unity.MP_FPS
 
         [Header("Default Projectile Trail")]
         [SerializeField] private Shader _defaultSpellTraceShader;
+        [SerializeField] private UnityEngine.VFX.VisualEffectAsset[] _spellIonWakes;
         [SerializeField] private DefaultSpellTraceSettings _defaultSpellTraceSettings = new();
         private DefaultSpellTrace _defaultSpellTrace;
         private Transform _defaultSpellTraceHead;
         private bool _defaultSpellTraceEnded;
         private SpellTraceStyle _defaultSpellTraceStyle;
-        private int _traceCasterId;
         private ulong _traceCardsLow;
         private ulong _traceCardsHigh;
+        private float _traceFuseLifetime;
+
+        internal float TraceFuseRemaining => _traceFuseLifetime > 0f ? _traceFuseLifetime - _localTime : float.MaxValue;
 
         private void OnDisable()
         {
@@ -412,6 +417,7 @@ namespace Unity.MP_FPS
             _defaultSpellTrace = null;
             _defaultSpellTraceHead = null;
             _defaultSpellTraceEnded = false;
+            _traceFuseLifetime = 0f;
         }
 
         private void StartDefaultSpellTrace(Vector3 origin)
@@ -419,7 +425,7 @@ namespace Unity.MP_FPS
             if (_defaultSpellTraceEnded || _defaultSpellTrace || !_defaultSpellTraceHead || !_defaultSpellTraceShader)
                 return;
 
-            _defaultSpellTrace = DefaultSpellTrace.Follow(_defaultSpellTraceShader, _defaultSpellTraceSettings,
+            _defaultSpellTrace = DefaultSpellTrace.Follow(_defaultSpellTraceShader, _defaultSpellTraceSettings, _spellIonWakes,
                 this, _defaultSpellTraceHead, origin, in _defaultSpellTraceStyle);
             if (GhostGameObject != null && GhostGameObject.IsGhostLinked())
                 _defaultSpellTrace.BindProjectile(GhostGameObject.Guid);
@@ -455,17 +461,16 @@ namespace Unity.MP_FPS
             _defaultSpellTrace = null;
         }
 
-        internal void SetDefaultTraceStyle(int casterId, in Cards.CardParticleStacks stacks)
+        internal void SetDefaultTraceStyle(in Cards.CardParticleStacks stacks)
         {
-            if (!_defaultSpellTraceShader || (_traceCasterId == casterId &&
+            if (!_defaultSpellTraceShader || (
                 _traceCardsLow == stacks.Low && _traceCardsHigh == stacks.High))
                 return;
 
-            _traceCasterId = casterId;
             _traceCardsLow = stacks.Low;
             _traceCardsHigh = stacks.High;
             _defaultSpellTraceStyle = SpellTraceStyle.Resolve(WeaponManager.Instance?.CardModifierCatalog,
-                casterId, in stacks);
+                in stacks, _spellIonWakes);
             if (_defaultSpellTrace)
                 _defaultSpellTrace.ApplyStyle(in _defaultSpellTraceStyle);
         }
@@ -549,6 +554,7 @@ namespace Unity.MP_FPS
             var projectileData = GhostGameObject.ReadGhostComponentData<ProjectileData>();
             if (GhostGameObject.Role != MultiplayerRole.Server)
             {
+                _traceFuseLifetime = projectileData.ProjectileLifetime;
                 if (GhostGameObject.Role == MultiplayerRole.ClientOwned &&
                     !PlayerGhost.UsesOrbProjectileLaunch(projectileData.WeaponID) &&
                     !_trajectoryInitialized && projectileData.Age <= MaxRemoteHandLaunchAge &&
@@ -585,7 +591,7 @@ namespace Unity.MP_FPS
                 if (_defaultSpellTrace)
                     _defaultSpellTrace.BindProjectile(GhostGameObject.Guid);
                 var stacks = GetCardParticleStacks(in projectileData);
-                SetDefaultTraceStyle(projectileData.OwnerNetworkId, in stacks);
+                SetDefaultTraceStyle(in stacks);
                 SetCardParticleTrails(stacks);
                 // A remote ghost can first show up a few metres into its flight.
                 // Seed a fresh, unbounced shot from the server's release point.
@@ -1698,7 +1704,7 @@ namespace Unity.MP_FPS
             Vector3 detonationPosition = transform.position;
             RequestCardParticles(in projectileData, Cards.CardParticleTrigger.Expiry,
                 detonationPosition, -transform.forward, GetExplosionRadius(weaponData, projectileData));
-            RequestImpactSound(detonationPosition, weaponData, projectileData);
+            RequestImpactSound(detonationPosition, weaponData, projectileData, fuseDetonation: true);
 
             if (HasExplosion(weaponData, projectileData))
             {
@@ -1758,6 +1764,11 @@ namespace Unity.MP_FPS
             ComponentLookup<GhostOwner> ghostOwnerLookup, bool bounced = false)
         {
             var hitObject = hitCollider.gameObject;
+            if (impactNormal.y >= 0.65f && !IsPlayerCollider(hitCollider))
+            {
+                world.GetExistingSystemManaged<ServerPlayerMovementSystem>()?.TryPlaceScorchedEarth(
+                    projectileData.OwnerNetworkId, impactPosition, projectileData.AppliesSlow != 0);
+            }
             if (bounced)
                 RequestCardParticles(in projectileData, Cards.CardParticleTrigger.Bounce, impactPosition, impactNormal);
 
@@ -1864,14 +1875,84 @@ namespace Unity.MP_FPS
                 EmissionPercent = data.CardParticleEmissionPercent };
 
         private void RequestImpactSound(Vector3 impactPosition,
-            WeaponData weaponData, in ProjectileData projectileData, bool bounced = false)
+            WeaponData weaponData, in ProjectileData projectileData, bool bounced = false,
+            bool fuseDetonation = false)
         {
             if (VisualEffectManager.ServerInstance != null)
             {
+                float radius = GetExplosionRadius(weaponData, projectileData);
+                var stacks = GetCardParticleStacks(in projectileData);
+                var catalog = WeaponManager.Instance?.CardModifierCatalog;
+                var cloud = radius > 0f && !bounced
+                    ? ResolveExplosionCloud(catalog, stacks, fuseDetonation)
+                    : SpellCloudFamily.None;
                 VisualEffectManager.ServerInstance.Server_RequestProjectileImpactSound(
                     impactPosition, GetImpactSizeTier(weaponData, projectileData),
-                    GetExplosionRadius(weaponData, projectileData), bounced ? default : GhostGameObject.Guid);
+                    radius, bounced ? default : GhostGameObject.Guid, bounced, (byte)cloud,
+                    radius > 0f && !bounced && projectileData.GravityWellPullStrength > 0f,
+                    radius > 0f && !bounced && projectileData.AppliesSlow != 0, radius,
+                    radius > 0f && !bounced
+                        ? ResolveSmokeAccent(catalog, stacks)
+                        : 0u);
             }
+        }
+
+        private static uint ResolveSmokeAccent(Cards.CardModifierCatalog catalog, Cards.CardParticleStacks stacks)
+        {
+            if (catalog == null || stacks.Mask == 0)
+                return 0;
+
+            Color32 selected = default;
+            int best = -1;
+            for (int i = 0; i < catalog.Cards.Count && i < Cards.CardParticleEffects.CatalogCapacity; i++)
+            {
+                var card = catalog.Cards[i];
+                int stackCount = stacks.CountAt(i);
+                if (card == null || stackCount == 0 || card.CardId is 7 or 35 or 41)
+                    continue;
+
+                Color colour = SpellTraceStyle.GetCardColour(card);
+                int priority = stackCount * 4 + (int)card.Rarity;
+                if (colour.a <= 0 || priority <= best)
+                    continue;
+
+                selected = colour;
+                best = priority;
+            }
+
+            return best < 0 ? 0u : 0xff000000u | ((uint)selected.r << 16) |
+                ((uint)selected.g << 8) | selected.b;
+        }
+
+        private static SpellCloudFamily ResolveExplosionCloud(Cards.CardModifierCatalog catalog,
+            Cards.CardParticleStacks stacks, bool fuseDetonation)
+        {
+            if (catalog == null || stacks.Mask == 0)
+                return SpellCloudFamily.None;
+
+            var family = SpellCloudFamily.None;
+            bool hasAirburst = false;
+            for (int i = 0; i < catalog.Cards.Count && i < Cards.CardParticleEffects.CatalogCapacity; i++)
+            {
+                var card = catalog.Cards[i];
+                if (card == null || stacks.CountAt(i) == 0)
+                    continue;
+
+                // Airburst takes priority on fuse detonation, including combined builds.
+                if (card.CardId == 41)
+                {
+                    if (fuseDetonation)
+                        return SpellCloudFamily.Airburst;
+                    hasAirburst = true;
+                }
+                if (!card.IsWorkshopCard && card.Kind == Cards.CardModifierKind.GrenadeLauncher)
+                    family = SpellCloudFamily.Grenade;
+                else if (!card.IsWorkshopCard && card.Kind == Cards.CardModifierKind.ExplosionRadius &&
+                    family == SpellCloudFamily.None)
+                    family = SpellCloudFamily.Payload;
+            }
+
+            return hasAirburst && family == SpellCloudFamily.None ? SpellCloudFamily.Airburst : family;
         }
 
         private byte GetImpactSizeTier(WeaponData weaponData,

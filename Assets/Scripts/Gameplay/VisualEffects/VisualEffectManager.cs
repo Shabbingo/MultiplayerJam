@@ -29,6 +29,20 @@ namespace Unity.MP_FPS
         public byte SizeTier;
         public float ExplosionRadius;
         public Unity.Entities.Hash128 FinishedProjectile;
+        public bool Bounced;
+        public byte CloudFamily;
+        public bool Gravity;
+        public bool Ice;
+        public float GravityReach;
+        public uint SmokeAccent;
+    }
+
+    internal enum SpellCloudFamily : byte
+    {
+        None,
+        Payload,
+        Airburst,
+        Grenade
     }
 
     public struct ClientMirrorImageRpc : IRpcCommand
@@ -139,14 +153,21 @@ namespace Unity.MP_FPS
         }
 
         public void Server_RequestProjectileImpactSound(Vector3 position,
-            byte sizeTier, float explosionRadius, Unity.Entities.Hash128 finishedProjectile)
+            byte sizeTier, float explosionRadius, Unity.Entities.Hash128 finishedProjectile, bool bounced,
+            byte cloudFamily, bool gravity, bool ice, float gravityReach, uint smokeAccent)
         {
             m_ProjectileImpactSoundQueue.Enqueue(new ClientProjectileImpactSoundRpc
             {
                 Position = position,
                 SizeTier = sizeTier,
                 ExplosionRadius = explosionRadius,
-                FinishedProjectile = finishedProjectile
+                FinishedProjectile = finishedProjectile,
+                Bounced = bounced,
+                CloudFamily = cloudFamily,
+                Gravity = gravity,
+                Ice = ice,
+                GravityReach = gravityReach,
+                SmokeAccent = smokeAccent
             });
         }
 
@@ -205,7 +226,101 @@ namespace Unity.MP_FPS
         }
 
         [SerializeField] private Material m_DeployableShieldMaterial;
+        [SerializeField] private Material m_OrbitalRuneMaterial;
+        [SerializeField] private Material m_ScorchedRingMaterial;
+        [SerializeField] private Material m_FrozenScorchedMaterial;
+        [SerializeField] private UnityEngine.VFX.VisualEffectAsset m_SolarImpact;
+        [SerializeField] private UnityEngine.VFX.VisualEffectAsset m_RicochetFlash;
+        [SerializeField] private UnityEngine.VFX.VisualEffectAsset m_ReloadGlyphs;
+        [SerializeField] private UnityEngine.VFX.VisualEffectAsset[] m_PayloadClouds;
+        [SerializeField] private UnityEngine.VFX.VisualEffectAsset[] m_AirburstClouds;
+        [SerializeField] private UnityEngine.VFX.VisualEffectAsset[] m_GrenadeClouds;
+        [SerializeField] private UnityEngine.VFX.VisualEffectAsset m_GravityCollapse;
+        [SerializeField] private UnityEngine.VFX.VisualEffectAsset m_IceImpact;
+        [SerializeField] private Material m_OrbitalMist;
+        [SerializeField] private Material m_ScorchEmbers;
+        [SerializeField] private Material m_FrostEmbers;
+        [SerializeField] private Material m_BloodDrops;
+        [SerializeField] private Material m_GrenadeSmoke;
+        [SerializeField] private Material m_PiercingHeat;
+        private readonly CHATGPT_Spell_Bursts_ m_SpellBursts = new();
+        private readonly Dictionary<uint, Gradient> m_SmokeAccents = new();
+        private uint m_CloudVariant;
+
+        internal void PlayReloadGlyphs(Vector3 position) => m_SpellBursts.Play(m_ReloadGlyphs, position, 0.45f);
+
+        private void PlayExplosionCloud(in ClientProjectileImpactSoundRpc impact)
+        {
+            var family = (SpellCloudFamily)impact.CloudFamily;
+            var variants = family switch
+            {
+                SpellCloudFamily.Payload => m_PayloadClouds,
+                SpellCloudFamily.Airburst => m_AirburstClouds,
+                SpellCloudFamily.Grenade => m_GrenadeClouds,
+                _ => m_PayloadClouds
+            };
+            if (variants == null || variants.Length == 0)
+                return;
+
+            bool fullSmoke = family is SpellCloudFamily.Airburst or SpellCloudFamily.Payload or SpellCloudFamily.Grenade;
+            float radius = Mathf.Max(0.15f, impact.ExplosionRadius) * (fullSmoke ? 1f : .58f);
+            int desiredLayers = fullSmoke ? (impact.ExplosionRadius >= 2f ? 3 : 2) : 1;
+            // Preserve slots for flashes, ricochets, Gravity Well, and ice during a busy fight.
+            int count = Mathf.Clamp(ParticleCullingSettings.Limits.Smoke - m_SpellBursts.ActiveCount, 0, desiredLayers);
+            float phase = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            int firstVariant = (int)(m_CloudVariant++ % (uint)variants.Length);
+            for (int i = 0; i < count; i++)
+            {
+                var graph = variants[(firstVariant + i) % variants.Length];
+                bool centre = i == 0;
+                float angle = phase + i * 2.7f;
+                float reach = centre ? 0f : radius * UnityEngine.Random.Range(0.46f, 0.53f);
+                float rise = family == SpellCloudFamily.Grenade ? 0.40f : 0.25f;
+                Vector3 offset = new(Mathf.Cos(angle) * reach, radius * (centre ? rise * 0.65f : rise), Mathf.Sin(angle) * reach);
+                float spin = UnityEngine.Random.Range(16f, 38f) * (i % 2 == 0 ? 1f : -1f);
+                Gradient accent = impact.SmokeAccent == 0 ? null : GetSmokeAccent(impact.SmokeAccent);
+                // Contact flash leads. The centre ignites first, then the outer banks roll out.
+                float delay = centre ? 0.025f : 0.065f + 0.055f * (i - 1);
+                m_SpellBursts.Play(graph, impact.Position, radius * (centre ? 1.72f : 1.02f),
+                    spin, offset, accent, delay);
+            }
+        }
+
+        private Gradient GetSmokeAccent(uint packed)
+        {
+            if (m_SmokeAccents.TryGetValue(packed, out var gradient))
+                return gradient;
+
+            Color tint = new Color32((byte)(packed >> 16), (byte)(packed >> 8), (byte)packed, 255);
+            Color flame = Color.Lerp(tint.linear, Color.white, .15f);
+            gradient = new Gradient();
+            gradient.SetKeys(new[] {
+                new GradientColorKey(flame * 1.85f, 0f),
+                new GradientColorKey(flame * 3.1f, .12f),
+                new GradientColorKey(flame * 2.45f, .24f),
+                new GradientColorKey(Color.Lerp(new Color(.52f, .54f, .58f), tint * 1.08f, .78f), .48f),
+                new GradientColorKey(Color.Lerp(new Color(.25f, .27f, .30f), tint * .65f, .72f), 1f)
+            }, new[] {
+                new GradientAlphaKey(.94f, 0f), new GradientAlphaKey(.94f, .37f),
+                new GradientAlphaKey(.65f, .77f), new GradientAlphaKey(0f, 1f)
+            });
+            m_SmokeAccents.Add(packed, gradient);
+            return gradient;
+        }
+
+        internal Material TrailAccentMaterial(CHATGPT_Trail_Accent_ accent) => accent switch
+        {
+            CHATGPT_Trail_Accent_.Bleed => m_BloodDrops,
+            CHATGPT_Trail_Accent_.Smoke => m_GrenadeSmoke,
+            CHATGPT_Trail_Accent_.Heat => m_PiercingHeat,
+            CHATGPT_Trail_Accent_.Ice => m_FrostEmbers,
+            _ => null
+        };
         [SerializeField] private Material m_NullFieldDeployableShieldMaterial;
+
+        private readonly OrbitalPortalVisuals m_OrbitalPortalVisuals = new();
+        private readonly Queue<OrbitalPortalViewRpc> m_OrbitalPortalMessages = new();
+        internal void PublishOrbitalPortal(OrbitalPortalViewRpc portal) => m_OrbitalPortalMessages.Enqueue(portal);
 
         private readonly DeployableShields m_ClientShelters = new();
         private readonly Dictionary<int, DeployableShieldStateRpc> m_ShieldUpdates = new();
@@ -228,11 +343,16 @@ namespace Unity.MP_FPS
         public override void OnGhostPreDestroy()
         {
             m_ClientShelters.Dispose();
+            m_OrbitalPortalVisuals.Dispose();
+            m_SpellBursts.Dispose();
             base.OnGhostPreDestroy();
         }
 
         public void UpdateServer(float deltaTime)
         {
+            while (m_OrbitalPortalMessages.Count > 0)
+                GhostGameObject.BroadcastRPC(m_OrbitalPortalMessages.Dequeue());
+
             foreach (var shield in m_ShieldUpdates.Values)
                 GhostGameObject.BroadcastRPC(shield);
             m_ShieldUpdates.Clear();
@@ -273,6 +393,15 @@ namespace Unity.MP_FPS
 
         public void UpdateClient(float deltaTime)
         {
+            while (GhostGameObject.ConsumeRPC(out OrbitalPortalViewRpc portal))
+                m_OrbitalPortalVisuals.Apply(in portal, m_OrbitalRuneMaterial,
+                    portal.Frost && m_FrozenScorchedMaterial ? m_FrozenScorchedMaterial : m_ScorchedRingMaterial,
+                    portal.Phase == OrbitalPortalPhase.ScorchedEarth
+                        ? (portal.Frost ? m_FrostEmbers : m_ScorchEmbers)
+                        : m_OrbitalMist);
+            m_OrbitalPortalVisuals.Tick(deltaTime);
+            m_SpellBursts.Tick();
+
             while (GhostGameObject.ConsumeRPC(out DeployableShieldStateRpc shield))
             {
                 Material material = shield.NullField != 0 && m_NullFieldDeployableShieldMaterial
@@ -362,9 +491,22 @@ namespace Unity.MP_FPS
                 }
 
                 float blastRadius = impactSoundRpc.ExplosionRadius;
+                if (impactSoundRpc.Bounced)
+                    m_SpellBursts.Play(m_RicochetFlash, impactSoundRpc.Position, 0.65f);
+                if (impactSoundRpc.Gravity)
+                    m_SpellBursts.Play(m_GravityCollapse, impactSoundRpc.Position,
+                        Mathf.Clamp(Mathf.Max(blastRadius, impactSoundRpc.GravityReach) * 0.8f, 1.1f, 3.5f));
+                else if (blastRadius > 0f && !impactSoundRpc.Bounced)
+                {
+                    m_SpellBursts.Play(m_SolarImpact, impactSoundRpc.Position, Mathf.Max(0.7f, blastRadius * 0.92f));
+                    PlayExplosionCloud(in impactSoundRpc);
+                }
+                if (impactSoundRpc.Ice)
+                    m_SpellBursts.Play(m_IceImpact, impactSoundRpc.Position, Mathf.Clamp(blastRadius * 0.45f, 0.55f, 2.1f),
+                        delay: blastRadius > 0f && !impactSoundRpc.Bounced && !impactSoundRpc.Gravity ? 0.065f : 0f);
                 float shakeRange = blastRadius > 0f ? blastRadius + 4f : 4f;
                 float shakeStrength = blastRadius > 0f
-                    ? Mathf.Clamp(0.36f + blastRadius * 0.075f, 0.36f, 0.9f)
+                    ? Mathf.Clamp(0.41f + blastRadius * 0.082f, 0.41f, 0.9f)
                     : 0.13f + impactSoundRpc.SizeTier * 0.07f;
                 GameplayCameraShake.Blast(impactSoundRpc.Position, shakeRange, shakeStrength);
                 SoundDef impactSound = m_MediumProjectileImpactSound;

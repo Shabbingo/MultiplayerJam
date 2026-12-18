@@ -149,7 +149,8 @@ public partial class ClientInputReaderSystem : SystemBase
                 // Capture the launch pose on the client at input-sampling time.
                 // Prediction and the server will consume these exact values from
                 // the tick command instead of independently rebuilding the shot.
-                if (playerInput.Shoot && currentLocalPlayerController != null)
+                if (playerInput.Shoot && currentLocalPlayerController != null &&
+                    currentLocalModifiers.OrbitalBarrage == 0)
                 {
                     PlayerGhost playerGhost = currentLocalPlayerController
                         .GetComponent<PlayerGhost>();

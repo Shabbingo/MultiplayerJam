@@ -969,6 +969,19 @@ namespace Unity.MP_FPS.Cards.EditorTools
 
             EditorGUILayout.Space(8f);
             GUILayout.Label("Orb & caster tuning", EditorStyles.boldLabel);
+            if (kind == CardModifierKind.ScorchedEarth)
+            {
+                EditorGUILayout.LabelField("Scorched Earth", "1 stack   →   2 stacks");
+                float radius = m_SelectedCard.EffectRadiusMetres;
+                float damage = m_SelectedCard.AreaDamagePerStack;
+                float duration = m_SelectedCard.EffectDurationSeconds;
+                float interval = m_SelectedCard.ScorchedEarthTickInterval;
+                EditorGUILayout.LabelField("Starting radius (m)", $"{radius:0.###}   →   {radius:0.###}");
+                EditorGUILayout.LabelField("Damage per tick", $"{damage:0.###}   →   {2f * damage:0.###}");
+                EditorGUILayout.LabelField("Duration (s)", $"{duration:0.###}   →   {duration:0.###}");
+                EditorGUILayout.LabelField("Damage tick interval (s)", $"{interval:0.###}   →   {interval:0.###}");
+                EditorGUILayout.Space(4f);
+            }
             if (m_PreviewWeaponManager == null && !m_PreviewScene.IsValid())
             {
                 m_PreviewScene = EditorSceneManager.OpenPreviewScene("Assets/Scenes/Persistents.unity");
@@ -1138,6 +1151,18 @@ namespace Unity.MP_FPS.Cards.EditorTools
                         "Fire Interval Multiplier");
                     DrawProperty("m_MagazineDeltaPerStack",
                         "Magazine Delta / Stack");
+                    break;
+                case CardModifierKind.ScorchedEarth:
+                    DrawProperty("m_ScorchedEarthTickInterval", "Damage Tick Interval (seconds)");
+                    DrawProperty("m_EffectRadiusMetres", "Starting Radius (m)");
+                    DrawProperty("m_AreaDamagePerStack", "Damage per Tick / Stack");
+                    DrawProperty("m_EffectDurationSeconds", "Duration (seconds)");
+                    break;
+                case CardModifierKind.OrbitalBarrage:
+                    DrawProperty("m_PortalSize", "Portal Size");
+                    DrawProperty("m_PortalProjectileAoeRadius", "Portal Projectile AOE Radius");
+                    DrawProperty("m_PortalOpeningTime", "Portal Opening Time");
+                    DrawProperty("m_PortalOpenSkyHeight", "Open-Sky Portal Height");
                     break;
                 case CardModifierKind.GrenadeLauncher:
                     DrawProperty("m_ProjectileSpeedMultiplierPerStack",

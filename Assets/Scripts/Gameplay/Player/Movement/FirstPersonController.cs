@@ -1312,7 +1312,7 @@ public class FirstPersonController : MonoBehaviour
                           WeaponManager.PrimaryWeaponId
             ? predictedPlayer.CurrentAmmo
             : predictedPlayer.ControllerState.PrimaryWeaponAmmo;
-        if (primaryProfile.SourceProfile != null &&
+        if (!predictedPlayer.OrbitalBarrageActive && primaryProfile.SourceProfile != null &&
             primaryAmmo < primaryProfile.MagazineSize &&
             !predictedPlayer.ControllerState.IsReloadingState)
         {
@@ -1766,6 +1766,13 @@ public class FirstPersonController : MonoBehaviour
         // Reloading
         if (ghostState.LastReloadTick > _lastAnimatedReloadTick)
         {
+            if (orbViewmodel && m_PlayerGhost != null && m_PlayerGhost.CameraTarget != null)
+            {
+                var view = m_PlayerGhost.CameraTarget;
+                Vector3 glyphPosition = view.position + view.forward * 0.85f - view.up * 0.28f - view.right * 0.22f;
+                VisualEffectManager.ClientInstance?.PlayReloadGlyphs(glyphPosition);
+            }
+
             if (m_EnableAnimationLogging)
             {
                 Debug.Log($"[ANIMATION] Firing RELOAD trigger at Tick: {ghostState.LastReloadTick.ToString()}");
@@ -2254,8 +2261,7 @@ public class FirstPersonController : MonoBehaviour
         int wallPenetrations = 0, float wallDamageRetention = 0.4f,
         bool hasHomingTarget = true,
         float gravityWellPullStrength = 0f, Unity.MP_FPS.Cards.CardParticleStacks cardParticleStacks = default,
-        System.Threading.Tasks.Task<PlayerGhost.FirstPersonLaunchPose> firstPersonLaunch = null,
-        int casterNetworkId = 0)
+        System.Threading.Tasks.Task<PlayerGhost.FirstPersonLaunchPose> firstPersonLaunch = null)
     {
         try
         {
@@ -2327,7 +2333,7 @@ public class FirstPersonController : MonoBehaviour
                     projectile.SetLaunchVisualOrigin(playerGhost.GetVisualShotOrigin(weaponId, true), playerGhost);
             }
             projectile.SetWeaponId(weaponId);
-            projectile.SetDefaultTraceStyle(casterNetworkId, in cardParticleStacks);
+            projectile.SetDefaultTraceStyle(in cardParticleStacks);
             projectile.SetCardParticleTrails(cardParticleStacks);
             projectile.EnableDefaultTracer(projectileSpeed);
             projectile.SetDebugPelletIndex(pelletIndex);
